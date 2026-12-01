@@ -5,28 +5,50 @@ compose_cli_have_cmd() {
   command -v "$1" >/dev/null 2>&1
 }
 
+# One readiness probe per backend: the CLI is installed, it can do compose,
+# and its daemon or VM answers. Each stops at the first failing check.
+_compose_cli_docker_ready() {
+  compose_cli_have_cmd docker && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1
+}
+
+_compose_cli_nerdctl_ready() {
+  compose_cli_have_cmd nerdctl && nerdctl version >/dev/null 2>&1 && nerdctl info >/dev/null 2>&1
+}
+
+_compose_cli_colima_ready() {
+  compose_cli_have_cmd colima && colima nerdctl info >/dev/null 2>&1
+}
+
+_compose_cli_podman_ready() {
+  compose_cli_have_cmd podman && podman compose version >/dev/null 2>&1 && podman info >/dev/null 2>&1
+}
+
+_compose_cli_podman_compose_ready() {
+  compose_cli_have_cmd podman-compose && podman info >/dev/null 2>&1
+}
+
 compose_cli_backend() {
-  if compose_cli_have_cmd docker && docker compose version >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  if _compose_cli_docker_ready; then
     printf 'docker compose\n'
     return 0
   fi
 
-  if compose_cli_have_cmd nerdctl && nerdctl version >/dev/null 2>&1 && nerdctl info >/dev/null 2>&1; then
+  if _compose_cli_nerdctl_ready; then
     printf 'nerdctl compose\n'
     return 0
   fi
 
-  if compose_cli_have_cmd colima && colima nerdctl info >/dev/null 2>&1; then
+  if _compose_cli_colima_ready; then
     printf 'colima nerdctl compose\n'
     return 0
   fi
 
-  if compose_cli_have_cmd podman && podman compose version >/dev/null 2>&1 && podman info >/dev/null 2>&1; then
+  if _compose_cli_podman_ready; then
     printf 'podman compose\n'
     return 0
   fi
 
-  if compose_cli_have_cmd podman-compose && podman info >/dev/null 2>&1; then
+  if _compose_cli_podman_compose_ready; then
     printf 'podman-compose\n'
     return 0
   fi

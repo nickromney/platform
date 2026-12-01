@@ -10,6 +10,32 @@
 
 _MUTATION_TAB="$(printf '\t')"
 
+# Consume one character inside a quote for mutation_strip_comment. Clears
+# _MUTATION_QUOTE when the quote closes and sets _MUTATION_STEP to the number of
+# characters consumed (2 for a backslash escape inside double quotes).
+_mutation_quoted_step() {
+  local ch="$1"
+  _MUTATION_STEP=1
+  if [ "${_MUTATION_QUOTE}" = "'" ]; then
+    if [ "${ch}" = "'" ]; then
+      _MUTATION_QUOTE=""
+    fi
+    return 0
+  fi
+  case "${ch}" in
+    "\\") _MUTATION_STEP=2 ;;
+    '"') _MUTATION_QUOTE="" ;;
+  esac
+}
+
+# A '#' starts a comment only at the start of the line or after whitespace.
+_mutation_comment_may_start_after() {
+  case "$1" in
+    ''|' '|"${_MUTATION_TAB}") return 0 ;;
+  esac
+  return 1
+}
+
 # Print the line truncated at the start of an unquoted comment, if any.
 # A '#' opens a comment only at a word boundary, so ${var#prefix} and $#
 # survive; quoted hashes survive too.
@@ -17,39 +43,28 @@ mutation_strip_comment() {
   local line="$1"
   local len=${#line}
   local i=0
-  local ch="" prev="" quote=""
+  local ch="" prev=""
+  _MUTATION_QUOTE=""
+  _MUTATION_STEP=1
 
   while [ "${i}" -lt "${len}" ]; do
     ch="${line:${i}:1}"
-    if [ -n "${quote}" ]; then
-      if [ "${quote}" = "'" ]; then
-        if [ "${ch}" = "'" ]; then
-          quote=""
-        fi
-        i=$((i + 1))
-        continue
-      fi
-      if [ "${ch}" = "\\" ]; then
-        i=$((i + 2))
-        continue
-      fi
-      if [ "${ch}" = '"' ]; then
-        quote=""
-      fi
-      i=$((i + 1))
+    if [ -n "${_MUTATION_QUOTE}" ]; then
+      _mutation_quoted_step "${ch}"
+      i=$((i + _MUTATION_STEP))
       continue
     fi
 
     case "${ch}" in
       "'"|'"')
-        quote="${ch}"
+        _MUTATION_QUOTE="${ch}"
         ;;
       "\\")
         i=$((i + 2))
         continue
         ;;
       '#')
-        if [ -z "${prev}" ] || [ "${prev}" = " " ] || [ "${prev}" = "${_MUTATION_TAB}" ]; then
+        if _mutation_comment_may_start_after "${prev}"; then
           printf '%s\n' "${line:0:${i}}"
           return 0
         fi
@@ -137,11 +152,31 @@ mutation_emit_swaps() {
   done
 }
 
+# Succeed when the '!' at pos in line stands alone: whitespace or a line edge
+# on both sides.
+_mutation_bang_is_standalone() {
+  local line="$1"
+  local pos="$2"
+  local before=""
+
+  if [ "${pos}" -gt 0 ]; then
+    before="${line:$((pos - 1)):1}"
+  fi
+  case "${before}" in
+    ''|' '|"${_MUTATION_TAB}") ;;
+    *) return 1 ;;
+  esac
+  case "${line:$((pos + 1)):1}" in
+    ''|' '|"${_MUTATION_TAB}") return 0 ;;
+  esac
+  return 1
+}
+
 # Append NEGATION_DROP records deleting each standalone '!' token.
 mutation_emit_negation_drops() {
   local line="$1"
   local off=0
-  local rest="" trimmed="" before="" after=""
+  local rest="" trimmed=""
   local rel=0 pos=0 nxt=0
 
   while :; do
@@ -154,12 +189,7 @@ mutation_emit_negation_drops() {
     rel=$((${#rest} - ${#trimmed} - 1))
     pos=$((off + rel))
     nxt=$((pos + 1))
-    if [ "${pos}" -gt 0 ]; then
-      before="${line:$((pos - 1)):1}"
-    fi
-    after="${line:${nxt}:1}"
-    if { [ -z "${before}" ] || [ "${before}" = " " ] || [ "${before}" = "${_MUTATION_TAB}" ]; } \
-      && { [ -z "${after}" ] || [ "${after}" = " " ] || [ "${after}" = "${_MUTATION_TAB}" ]; }; then
+    if _mutation_bang_is_standalone "${line}" "${pos}"; then
       MUTATION_RECORDS="${MUTATION_RECORDS}NEGATION_DROP"$'\t'"${line:0:${pos}}${line:${nxt}}"$'\n'
     fi
     off=$((pos + 1))

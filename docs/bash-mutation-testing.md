@@ -129,7 +129,7 @@ expected to kill them, never silently dropped from the score.
   when `body` is empty, so the next line returns 1 either way. The guard cannot
   change a status or a byte of output; it only keeps an errexit caller from
   aborting one line earlier than it already does.
-- `mutation.sh:22` — the `-lt` bound on the `mutation_strip_comment` scan loop.
+- `mutation.sh:50` — the `-lt` bound on the `mutation_strip_comment` scan loop.
   Under `-le` the loop runs one extra iteration at `i == len`, where
   `${line:len:1}` is unavoidably the empty string. An empty `ch` matches no arm
   of the `case`, and the only early return is the `'#'` arm, so the extra pass

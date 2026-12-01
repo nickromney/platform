@@ -115,7 +115,7 @@ FIX
 }
 
 @test "scan_plain reports success on an empty needle and on an exhausted haystack" {
-  # Kills RETURN_CODE at mutation.sh:73 (nothing to search for) and :76 (the
+  # Kills RETURN_CODE at mutation.sh:88 (nothing to search for) and :91 (the
   # scan ran off the end of the haystack). Both mean "nothing more to find",
   # which every caller reads as success. Flipped to `return 1` a finished scan
   # becomes a failed one, and mutation_heredoc_tag bails on the first line that
@@ -135,7 +135,7 @@ FIX
 }
 
 @test "boolean literal swaps fire on a token in the first column" {
-  # Kills BOUNDARY_CHECK at mutation.sh:93. At offset 0 there is no preceding
+  # Kills BOUNDARY_CHECK at mutation.sh:108. At offset 0 there is no preceding
   # character to inspect, which is why the guard is `-gt 0`. Under `-ge 0` the
   # lookup becomes ${hay:-1:1} -- the `:-` default form, not a negative offset
   # -- so `before` comes back as the whole haystack, and every line whose first
@@ -147,7 +147,7 @@ FIX
 }
 
 @test "boolean literal swaps skip a token glued to a following word character" {
-  # Kills RETURN_CODE at mutation.sh:101, the trailing half of the word-boundary
+  # Kills RETURN_CODE at mutation.sh:116, the trailing half of the word-boundary
   # check. Without it `trueish` matches `true` at a word start and is rewritten
   # to `falseish`, which is the identifier corruption the boundary rule exists
   # to prevent. The existing boundary test only covers the leading side.
@@ -164,7 +164,7 @@ FIX
 }
 
 @test "emit_swaps reports success on an empty needle" {
-  # Kills RETURN_CODE at mutation.sh:118. mutation_generate_line_mutants calls
+  # Kills RETURN_CODE at mutation.sh:133. mutation_generate_line_mutants calls
   # emit_swaps sixteen times in a row and checks none of their statuses, so a
   # nonzero return is invisible there and only shows up in a caller that does.
   run bash -c "source '${LIB}'; MUTATION_RECORDS=''; mutation_emit_swaps 'a&&b' '' '||' LOGICAL_AND_OR plain; printf 'st=%s' \"\$?\""
@@ -174,7 +174,7 @@ FIX
 }
 
 @test "emit_swaps reports success from both loop exits" {
-  # Kills RETURN_CODE at mutation.sh:121 and :124 -- the two ways the scan ends.
+  # Kills RETURN_CODE at mutation.sh:136 and :139 -- the two ways the scan ends.
   # 'a&&' stops because the line ended on the match and the remainder is empty;
   # 'a&&b' stops because the trailing text holds no further match.
   run bash -c "source '${LIB}'; MUTATION_RECORDS=''; mutation_emit_swaps 'a&&' '&&' '||' LOGICAL_AND_OR plain; printf 'st=%s' \"\$?\""
@@ -189,8 +189,8 @@ FIX
 }
 
 @test "negation drop fires on a bang in the first column" {
-  # Kills BOUNDARY_CHECK at mutation.sh:157, the negation-drop copy of the
-  # offset-zero guard covered at :93. A line that opens with `!` has no
+  # Kills BOUNDARY_CHECK at mutation.sh:162, the negation-drop copy of the
+  # offset-zero guard covered at :108. A line that opens with `!` has no
   # preceding character, and under `-ge 0` the ${line:-1:1} lookup returns the
   # whole line, fails the "preceded by whitespace" test, and drops the site.
   local out
@@ -200,7 +200,7 @@ FIX
 }
 
 @test "emit_negation_drops reports success from both loop exits" {
-  # Kills RETURN_CODE at mutation.sh:149 and :152. 'foo !' ends on the bang so
+  # Kills RETURN_CODE at mutation.sh:184 and :187. 'foo !' ends on the bang so
   # the remainder is empty; '! foo' has trailing text holding no further bang.
   run bash -c "source '${LIB}'; MUTATION_RECORDS=''; mutation_emit_negation_drops 'foo !'; printf 'st=%s' \"\$?\""
 
