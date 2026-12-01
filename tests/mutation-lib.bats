@@ -213,6 +213,26 @@ FIX
   [ "${output}" = "st=0" ]
 }
 
+@test "strip_comment scans a single-quoted span under an errexit caller" {
+  # Kills RETURN_CODE at mutation.sh:23. _mutation_quoted_step is called as a
+  # bare command once per character inside a quote, so its status only shows
+  # under errexit: returning 1 there aborts the caller mid-line with no output.
+  run bash -ec "source '${LIB}'; mutation_strip_comment \"echo 'a b' # c\""
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "echo 'a b' " ]
+}
+
+@test "negation drop skips a bang glued to a preceding word" {
+  # Kills RETURN_CODE at mutation.sh:167. `x! y` has whitespace after the bang
+  # but a word character before it, so it is not a standalone token; accepting
+  # it would mutate history expansions and `$!` into different commands.
+  run bash -c "source '${LIB}'; MUTATION_RECORDS=''; mutation_emit_negation_drops 'x! y'; printf 'records=[%s]' \"\${MUTATION_RECORDS}\""
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "records=[]" ]
+}
+
 @test "mutation_counts_reconcile accepts books that balance" {
   run bash -c "source '${LIB}'; mutation_counts_reconcile 16 6 22"
   [ "${status}" -eq 0 ]
