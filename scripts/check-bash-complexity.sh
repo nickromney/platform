@@ -3,10 +3,11 @@ set -euo pipefail
 #
 # Report cyclomatic complexity per bash function, highest first.
 #
-# The threshold is a conversation opener, not a build break. This is not wired
-# into `make lint` on purpose: three functions in scripts/lib/ sit above the
-# default today, and a gate that fails on arrival gets suppressed rather than
-# fixed. Ratchet it down as functions get split.
+# `make lint` runs this as lint-complexity, so a function in scripts/lib/ above
+# the default threshold fails the gate. It was left out at first on purpose:
+# three functions sat above the default when it landed, and a gate that fails on
+# arrival gets suppressed rather than fixed. It was wired in once all three had
+# been split. Split the function rather than raising --max.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"

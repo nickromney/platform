@@ -136,7 +136,7 @@ EOF
 }
 
 @test "skips nerdctl when the version probe fails" {
-  # Kills LOGICAL_AND_OR at compose-cli.sh:14. ORed, an installed nerdctl short
+  # Kills LOGICAL_AND_OR at compose-cli.sh:15. ORed, an installed nerdctl short
   # -circuits past its own version probe, so a nerdctl too old for `nerdctl
   # compose` is still chosen as the backend as long as its daemon answers.
   write_stub nerdctl 'info'
@@ -162,7 +162,7 @@ EOF
 }
 
 @test "does not offer podman-compose when podman itself is unavailable" {
-  # Kills LOGICAL_AND_OR at compose-cli.sh:29. podman-compose is a front end; it
+  # Kills LOGICAL_AND_OR at compose-cli.sh:27. podman-compose is a front end; it
   # cannot do anything without a podman to drive. ORed, its mere presence wins
   # the chain and compose_cli then hands work to a backend that cannot run it.
   write_stub podman-compose 'version'

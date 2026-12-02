@@ -102,7 +102,7 @@ Score = killed / (killed + survived). Timeouts count as killed.
 |---|---|---|---|---|---|
 | `semver.sh` | 3 | 3 | 0 | 100% | `tests/semver-lib.bats` |
 | `http-fetch.sh` | 13 | 11 | 2 | 85% (2 accepted equivalents) | `tests/http-fetch.bats` |
-| `mutation.sh` | 30 | 29 | 1 | 97% (1 accepted equivalent) | `tests/mutation-lib.bats` |
+| `mutation.sh` | 29 | 28 | 1 | 97% (1 accepted equivalent) | `tests/mutation-lib.bats` |
 | `host-port-listeners.sh` | 50 | 48 | 2 | 96% (2 accepted equivalents) | `tests/host-port-listeners.bats` |
 | `parallel.sh` | 9 | 9 | 0 | 100% | `tests/parallel.bats` |
 | `timeout.sh` | 6 | 2 | 4 | 33% (4 accepted equivalents) | `tests/timeout-lib.bats` |
@@ -129,7 +129,7 @@ expected to kill them, never silently dropped from the score.
   when `body` is empty, so the next line returns 1 either way. The guard cannot
   change a status or a byte of output; it only keeps an errexit caller from
   aborting one line earlier than it already does.
-- `mutation.sh:22` — the `-lt` bound on the `mutation_strip_comment` scan loop.
+- `mutation.sh:50` — the `-lt` bound on the `mutation_strip_comment` scan loop.
   Under `-le` the loop runs one extra iteration at `i == len`, where
   `${line:len:1}` is unavoidably the empty string. An empty `ch` matches no arm
   of the `case`, and the only early return is the `'#'` arm, so the extra pass
