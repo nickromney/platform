@@ -14,6 +14,13 @@ MAKEFLAGS += --no-builtin-rules
 # docs/plans/omarchy-portability-followups.md.
 SHELL := /bin/bash
 
+# AUTO_APPROVE=1 is the non-interactive flag. AUTO_APPLY reads as if it should
+# work and is silently ignored, which leaves an agent waiting on a prompt it
+# cannot see, so refuse it outright rather than documenting it in prose.
+ifneq ($(filter command line environment,$(origin AUTO_APPLY)),)
+$(error AUTO_APPLY is not a flag in this repo. Use AUTO_APPROVE=1 for non-interactive runs)
+endif
+
 MAKE_HELP_WIDTH ?= 24
 MAKE_KNOWN_GOALS ?=
 MAKE_INTERNAL_GOALS ?= check-platform-env-file check-platform-env variant-contract-print __platform_noop __platform_make_surface_noop

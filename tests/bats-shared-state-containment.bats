@@ -30,7 +30,7 @@ from tests.bats_shared_state import bats_files_writing_real_tree, exempt_files, 
 repo_root = Path(os.environ["REPO_ROOT"])
 tracked = tuple(
     subprocess.run(
-        ["git", "-C", str(repo_root), "ls-files", "*.bats"],
+        ["git", "-C", str(repo_root), "ls-files", "--cached", "--others", "--exclude-standard", "*.bats"],
         capture_output=True,
         text=True,
         check=True,

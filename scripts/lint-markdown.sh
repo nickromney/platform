@@ -80,7 +80,7 @@ markdownlint_version() {
 
 list_markdown_files() {
   if tool_exists "${GIT_BIN}" && "${GIT_BIN}" -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    "${GIT_BIN}" -C "${REPO_ROOT}" ls-files -z -- \
+    "${GIT_BIN}" -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -z -- \
       '*.md' \
       '*.markdown' \
       ':(exclude)apps/apim-simulator/**' \

@@ -176,11 +176,11 @@ list_shell_scripts() {
         if [[ "${rel}" == *.sh ]]; then
           printf '%s\0' "${rel}"
         fi
-      done < <(git -C "${REPO_ROOT}" ls-files -z -- "${scope_paths[@]}")
+      done < <(git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -z -- "${scope_paths[@]}")
       return 0
     fi
 
-    git -C "${REPO_ROOT}" ls-files -z -- \
+    git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -z -- \
       '*.sh' \
       ':(exclude)apps/apim-simulator/**'
     return 0

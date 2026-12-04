@@ -74,6 +74,7 @@ OIDC_RECOVERY_FORMAT ?= text
 OIDC_RECOVERY_FORCE_MODE ?= kyverno-rollout
 TFSTATE_SNAPSHOT_KEEP ?= 5
 READONLY_MODE_FLAG := $(if $(filter 1,$(DRY_RUN)),--dry-run,--execute)
+STATE_RESTORE_COMMAND := make -C kubernetes/kind state-restore AUTO_APPROVE=1
 STATE_RESTORE_MODE_FLAG := $(if $(filter 1,$(AUTO_APPROVE)),--execute,--dry-run)
 IDP_PUBLIC_URL ?= https://portal.127.0.0.1.sslip.io
 IDP_API_PUBLIC_URL ?= https://portal-api.127.0.0.1.sslip.io
@@ -468,7 +469,7 @@ check-kind-state:
 		exit 1; \
 	fi; \
 	if [ ! -s "$(STATE_FILE)" ]; then \
-		"$(SNAPSHOT_TFSTATE)" --execute --state-file "$(TG_STATE_PATH)" --keep "$(TFSTATE_SNAPSHOT_KEEP)" --restore-command "make -C kubernetes/kind state-restore AUTO_APPROVE=1" || :; \
+		"$(SNAPSHOT_TFSTATE)" --execute --state-file "$(TG_STATE_PATH)" --keep "$(TFSTATE_SNAPSHOT_KEEP)" --restore-command "$(STATE_RESTORE_COMMAND)" || :; \
 		echo "Refusing to continue against a live cluster with zero-byte state."; \
 		exit 1; \
 	fi; \
@@ -625,14 +626,14 @@ state-snapshot:
 	@"$(SNAPSHOT_TFSTATE)" --execute \
 		--state-file "$(TG_STATE_PATH)" \
 		--keep "$(TFSTATE_SNAPSHOT_KEEP)" \
-		--restore-command "make -C kubernetes/kind state-restore AUTO_APPROVE=1"
+		--restore-command "$(STATE_RESTORE_COMMAND)"
 
 .PHONY: state-restore
 state-restore:
 	@"$(SNAPSHOT_TFSTATE)" --restore $(STATE_RESTORE_MODE_FLAG) \
 		--state-file "$(TG_STATE_PATH)" \
 		--keep "$(TFSTATE_SNAPSHOT_KEEP)" \
-		--restore-command "make -C kubernetes/kind state-restore AUTO_APPROVE=1"
+		--restore-command "$(STATE_RESTORE_COMMAND)"
 
 .PHONY: plan
 ifeq ($(HAS_PLATFORM_GOAL),1)
@@ -805,7 +806,7 @@ apply: workflow-validate-stage
 		set -e; \
 		return "$$apply_rc"; \
 	}; \
-	run_step "state-snapshot" "$(SNAPSHOT_TFSTATE)" --execute --state-file "$(TG_STATE_PATH)" --keep "$(TFSTATE_SNAPSHOT_KEEP)" --restore-command "make -C kubernetes/kind state-restore AUTO_APPROVE=1"; \
+	run_step "state-snapshot" "$(SNAPSHOT_TFSTATE)" --execute --state-file "$(TG_STATE_PATH)" --keep "$(TFSTATE_SNAPSHOT_KEEP)" --restore-command "$(STATE_RESTORE_COMMAND)"; \
 	run_step "terragrunt-init" tg_init; \
 	if [ "$$profile_enabled" = "1" ]; then \
 		set +e; \

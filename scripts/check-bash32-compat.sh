@@ -97,7 +97,7 @@ append_scan_path() {
 
 build_tracked_shell_script_list() {
   if command -v git >/dev/null 2>&1 && git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "${REPO_ROOT}" ls-files -- '*.sh' 'Makefile' '*/Makefile' '*.mk' |
+    git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -- '*.sh' 'Makefile' '*/Makefile' '*.mk' |
       sed "s|^|${REPO_ROOT}/|" > "${FILES_TO_SCAN}"
     return 0
   fi

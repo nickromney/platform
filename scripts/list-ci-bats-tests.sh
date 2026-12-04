@@ -24,7 +24,7 @@ EOF
 
 shell_cli_handle_standard_no_args usage "would list tracked Bats files minus ${BACKLOG_FILE}" "$@"
 
-git -C "${REPO_ROOT}" ls-files '*.bats' | LC_ALL=C sort | while IFS= read -r file; do
+git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard '*.bats' | LC_ALL=C sort | while IFS= read -r file; do
   [[ -n "${file}" ]] || continue
   if [[ -f "${BACKLOG_FILE}" ]] && grep -qxF "${file}" "${BACKLOG_FILE}"; then
     continue

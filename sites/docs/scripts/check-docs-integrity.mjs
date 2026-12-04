@@ -240,7 +240,7 @@ run('repository map FileTree includes active source trees', () => {
     'name="gitea-actions-runner"',
     'name="cluster-policies"',
     'name="sites"',
-    'name="use-platform"',
+    'name="verify-platform"',
   ]
   const missing = required.filter(snippet => !tree.includes(snippet))
   if (missing.length) {

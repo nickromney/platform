@@ -234,7 +234,7 @@ Context: validation run for the kind `reset -> 100 apply -> 900 apply` confidenc
 - `make clean-local-state INCLUDE_HOST_CACHES=1 INCLUDE_KUBECONFIGS=1 INCLUDE_DOCKER=1`: completed; removed repo-generated state, host caches, and `~/.kube/kind-kind-local.yaml`; Docker builder prune reclaimed 30.52 GB and Docker system prune reclaimed 20.91 GB.
 - `make docker-safe-clean AUTO_APPROVE=1`: completed after the broader cleanup; preserved the two running `kind-local` containers and reclaimed 0 B because no unused non-protected Docker resources remained.
 - `make -C kubernetes/kind reset AUTO_APPROVE=1`: completed; deleted the `kind-local` cluster, confirmed the split kubeconfig was absent, removed any default kubeconfig entries, and cleaned kind stack state/caches.
-- `make -C kubernetes/kind 100 apply AUTO_APPROVE=1`: completed from the cleaned state; recreated the kind cluster, wrote `/Users/nickromney/.kube/kind-kind-local.yaml`, restarted containerd on both nodes, and added 11 OpenTofu resources.
+- `make -C kubernetes/kind 100 apply AUTO_APPROVE=1`: completed from the cleaned state; recreated the kind cluster, wrote `~/.kube/kind-kind-local.yaml`, restarted containerd on both nodes, and added 11 OpenTofu resources.
 - First `make -C kubernetes/kind 900 apply AUTO_APPROVE=1` reached the post-OIDC health check and exposed live image drift:
   - OAuth2 proxy pods were `ImagePullBackOff` for `dhi.io/oauth2-proxy:7.15.2-debian13`; the registry contained `7.15.3-debian13`.
   - Grafana was `Init:ImagePullBackOff` for `host.docker.internal:5002/platform/grafana-victorialogs:12.3.1-v0.28.0`; the registry contained `12.3.1-v0.29.0`.

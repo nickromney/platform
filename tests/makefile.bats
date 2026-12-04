@@ -819,3 +819,20 @@ EOF
     [ "${output}" -ge 1 ]
   done
 }
+
+@test "AUTO_APPLY is refused everywhere common.mk is included, pointing at AUTO_APPROVE" {
+  local dir
+
+  for dir in . kubernetes/kind kubernetes/lima docker/compose apps; do
+    run make -C "${REPO_ROOT}/${dir}" help AUTO_APPLY=1
+    [ "${status}" -ne 0 ]
+    [[ "${output}" == *"Use AUTO_APPROVE=1"* ]]
+
+    run env AUTO_APPLY=1 make -C "${REPO_ROOT}/${dir}" help
+    [ "${status}" -ne 0 ]
+    [[ "${output}" == *"Use AUTO_APPROVE=1"* ]]
+  done
+
+  run make -C "${REPO_ROOT}" help AUTO_APPROVE=1
+  [ "${status}" -eq 0 ]
+}
