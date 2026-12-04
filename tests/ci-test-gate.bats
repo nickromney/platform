@@ -14,7 +14,7 @@ setup() {
 
   listed="$(cd "${REPO_ROOT}" && scripts/list-ci-bats-tests.sh --execute)"
   expected="$(
-    cd "${REPO_ROOT}" && git ls-files '*.bats' | LC_ALL=C sort | grep -vxF -f tests/ci-gate-backlog.txt
+    cd "${REPO_ROOT}" && git ls-files --cached --others --exclude-standard '*.bats' | LC_ALL=C sort | grep -vxF -f tests/ci-gate-backlog.txt
   )"
 
   [ -n "${listed}" ]

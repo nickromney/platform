@@ -278,7 +278,7 @@ func fallbackWorkflowOptions() workflowOptions {
 			{ID: "700", Label: "app-repos", Shortcut: "7", AppToggles: true, GuidedHint: "7 selects 700 app repos: app toggles start here because app repos exist."},
 			{ID: "800", Label: "observability", Shortcut: "8", AppToggles: true, GuidedHint: "8 selects 800 observability: app toggles remain available for workload coverage."},
 			{ID: "900", Label: "sso", Shortcut: "9", AppToggles: true, GuidedHint: "9 selects 900 sso: app toggles remain available for end-to-end local apps."},
-			},
+		},
 		ActionMetadata: []actionOption{
 			{ID: "readiness", Label: "readiness"},
 			{ID: "plan", Label: "plan", SupportsAppToggles: true},

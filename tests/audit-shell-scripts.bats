@@ -478,7 +478,7 @@ EOF
       ' "${REPO_ROOT}/${file}"
     )"
     [ -z "${hits}" ] || offenders="${offenders}${hits}"$'\n'
-  done < <(cd "${REPO_ROOT}" && git ls-files -- '*.sh')
+  done < <(cd "${REPO_ROOT}" && git ls-files --cached --others --exclude-standard -- '*.sh')
 
   if [ -n "${offenders}" ]; then
     printf 'unescaped backtick inside an unquoted heredoc (runs as a command):\n%s\n' "${offenders}" >&2

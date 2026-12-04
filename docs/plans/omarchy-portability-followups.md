@@ -516,7 +516,7 @@ warrant the same call now the primary host is Linux.
 Slicer is removed but remnants persist:
 
 - competing-VM classification in `check-memory-preflight.sh`
-- three bats fixtures containing `/Users/nick/slicer-mac` paths
+- three bats fixtures containing `/Users/<name>/slicer-mac` paths
 - absence assertions in `check-devcontainer-version.sh` and
   `check-toolchain-surface.sh`
 - references in `docs/STATUS.md`
@@ -1071,8 +1071,8 @@ locates the uv cache by running `uv cache dir` — and **`uv` ignores a reassign
 `~/.cache/uv` on this host rather than its fixture. Observed directly:
 
 ```text
-$ ls /home/nick/.cache/uv
-ls: cannot access '/home/nick/.cache/uv': No such file or directory
+$ ls /home/<name>/.cache/uv
+ls: cannot access '/home/<name>/.cache/uv': No such file or directory
 ```
 
 Only a cache, and uv repopulates it, but the sandbox was not a sandbox. uv was

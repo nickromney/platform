@@ -28,7 +28,7 @@ fail() {
 
 list_yaml_files() {
   if command -v git >/dev/null 2>&1 && git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "${REPO_ROOT}" ls-files -z -- \
+    git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -z -- \
       '*.yaml' \
       '*.yml' \
       '.yamllint' \

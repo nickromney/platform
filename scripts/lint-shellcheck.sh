@@ -41,7 +41,7 @@ fail() {
 
 list_shell_files() {
   if command -v git >/dev/null 2>&1 && git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "${REPO_ROOT}" ls-files -z -- '*.sh'
+    git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -z -- '*.sh'
     return 0
   fi
 

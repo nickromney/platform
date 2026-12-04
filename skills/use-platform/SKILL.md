@@ -87,7 +87,7 @@ Validated operator learnings from real teardown/rebuild runs:
 When adding a new internal platform workload:
 
 - Follow the existing hardened-container pattern before accepting new code. Prefer DHI runtime images where the repo already uses them, keep runtime dependencies minimal and pinned, honor the repository cooldown policy, drop Linux capabilities, run as non-root, disable service account token mounting unless needed, and use read-only root filesystems with explicit writable temp/cache volumes.
-- For Python services, keep startup cheap. Missing optional upstream configuration, credentials, or runtime tools should surface as structured recoverable request/tool errors instead of import-time failures that prevent discovery, health checks, or `tools/list`.
+- For Python services, keep startup cheap. Missing optional upstream configuration, credentials, or runtime tools should surface as structured recoverable request/tool errors instead of import-time failures that prevent discovery, health checks, or the MCP tools/list call.
 - Give local images content-addressed tags in the kind image override path when rollout correctness depends on source changes. A stable `latest` tag can leave Kubernetes running an older image because the Deployment template did not change.
 - Add `/health` or the repo-standard readiness endpoint before wiring Kubernetes probes. Confirm the live container serves that path, not just the local test server.
 - Make observability part of the first pass: structured logs to stdout for VictoriaLogs, Prometheus scrape annotations or scrape config for metrics, Grafana dashboards/links, and OTel environment variables where the stack already expects them.

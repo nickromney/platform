@@ -16,6 +16,11 @@
 # "did you add it to the list" guard, because there is no list to fall out of.
 #
 # Cost measured 2026-08-17 on an M4: 9s with a cold test cache, 2s warm.
+#
+# -race since 2026-12-04: AGENTS.md asked for `go test -race` in prose and
+# noted it had caught real bugs a green gate missed. Measured on an M4: 40s
+# cold for all 17 modules, cached after that. It needs cgo and a C compiler,
+# which macOS has with the Xcode CLT and the devcontainer has as build-essential.
 
 setup() {
   source "$(git -C "$(dirname "${BATS_TEST_FILENAME}")" rev-parse --show-toplevel)/tests/test_helper.bash"
@@ -42,7 +47,7 @@ setup() {
     local dir="${REPO_ROOT}/$(dirname "${gomod}")"
     modules=$((modules + 1))
 
-    run env -C "${dir}" go test ./...
+    run env -C "${dir}" CGO_ENABLED=1 go test -race ./...
     if [ "${status}" -ne 0 ]; then
       failures="${failures}$(dirname "${gomod}")"$'\n'
       printf -- '--- %s ---\n%s\n' "$(dirname "${gomod}")" "${output}" >&2

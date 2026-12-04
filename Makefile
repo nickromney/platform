@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-MAKE_KNOWN_GOALS := help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
+MAKE_KNOWN_GOALS := help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-gofmt lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
 MAKE_SUGGEST_SCRIPT := scripts/suggest-make-goal.sh
 MAKEFILE_PATHS_CMD := rg --files -g 'Makefile' | LC_ALL=C sort
 APP_ENTRYPOINT_DIRS_CMD := { printf '%s\n' apps; find apps -mindepth 2 -maxdepth 2 -name Makefile -print | xargs -n 1 dirname; } | LC_ALL=C sort
@@ -10,13 +10,14 @@ LINT_BASH32_SCRIPT ?= scripts/check-bash32-compat.sh
 AUDIT_SHELL_SCRIPTS_SCRIPT ?= scripts/audit-shell-scripts.sh
 LINT_SHELLCHECK_SCRIPT ?= scripts/lint-shellcheck.sh
 LINT_COMPLEXITY_SCRIPT ?= scripts/check-bash-complexity.sh
+LINT_GOFMT_SCRIPT ?= scripts/lint-gofmt.sh
 VALIDATE_CILIUM_POLICIES_SCRIPT ?= scripts/validate-cilium-policies.sh
 VALIDATE_KYVERNO_POLICIES_SCRIPT ?= scripts/validate-kyverno-policies.sh
 # The linters `make lint` runs, in order. This is the single source of truth:
 # the composite recipe is generated from it, so a linter cannot be dropped by
 # deleting one line and leaving the rest green. tests/lint-wiring.bats holds it
 # to the lint-* targets below and to the scripts/lint-*.sh files on disk.
-LINTERS := yaml markdown python bash32 shell shellcheck complexity cilium kyverno
+LINTERS := yaml markdown python bash32 shell shellcheck complexity gofmt cilium kyverno
 # lint-*-live run the same validators in --mode live against a running cluster,
 # so they cannot be part of a composite that has to work on a laptop with
 # nothing up. Named here so the wiring gate can tell a deliberate exclusion from
@@ -98,7 +99,7 @@ CI_BATS_TESTS := $(shell "$(LIST_CI_BATS_TESTS)" --execute)
 
 include mk/common.mk
 
-.PHONY: default help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
+.PHONY: default help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-gofmt lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
 
 default:
 	@$(MAKE) --no-print-directory help
@@ -292,6 +293,9 @@ lint-shellcheck:
 # default of 10. It joined the composite once nothing sat above that limit.
 lint-complexity:
 	@"$(LINT_COMPLEXITY_SCRIPT)" --execute
+
+lint-gofmt:
+	@"$(LINT_GOFMT_SCRIPT)" --execute
 
 lint-cilium:
 	@"$(VALIDATE_CILIUM_POLICIES_SCRIPT)" --mode static --execute

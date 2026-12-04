@@ -79,8 +79,8 @@ EOF
 @test "check-bash32-compat includes tracked makefiles in the default scan set" {
   # Asserts the default set actually grew, so narrowing build_tracked_shell_script_list
   # back to '*.sh' fails here rather than silently restoring the blind spot.
-  sh_count="$(git -C "${REPO_ROOT}" ls-files -- '*.sh' | wc -l | tr -d ' ')"
-  mk_count="$(git -C "${REPO_ROOT}" ls-files -- 'Makefile' '*/Makefile' '*.mk' | wc -l | tr -d ' ')"
+  sh_count="$(git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -- '*.sh' | wc -l | tr -d ' ')"
+  mk_count="$(git -C "${REPO_ROOT}" ls-files --cached --others --exclude-standard -- 'Makefile' '*/Makefile' '*.mk' | wc -l | tr -d ' ')"
 
   [ "${mk_count}" -gt 0 ]
 
