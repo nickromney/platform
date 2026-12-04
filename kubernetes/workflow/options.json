@@ -527,6 +527,7 @@
       "overlay": {
         "enable_external_secrets": false,
         "enable_prometheus": false,
+        "enable_alertmanager": false,
         "enable_grafana": false,
         "enable_victoria_logs": false
       }
@@ -576,6 +577,16 @@
       "variants": [
         "kind"
       ],
+      "conflicts_with": [
+        {
+          "group": "app_set",
+          "presets": [
+            "reference-apps",
+            "sentiment-only"
+          ],
+          "reason": "the profile disables the Actions runner and supplies external image refs for subnetcalc only, so sentiment has no image source"
+        }
+      ],
       "overlay": {
         "enable_argocd": true,
         "enable_gitea": true,
@@ -618,6 +629,16 @@
       "variants": [
         "kind"
       ],
+      "conflicts_with": [
+        {
+          "group": "app_set",
+          "presets": [
+            "reference-apps",
+            "sentiment-only"
+          ],
+          "reason": "the profile disables the Actions runner and supplies external image refs for subnetcalc only, so sentiment has no image source"
+        }
+      ],
       "overlay": {
         "enable_argocd": true,
         "enable_gitea": true,
@@ -652,6 +673,7 @@
         },
         "enable_hubble": false,
         "enable_prometheus": false,
+        "enable_alertmanager": false,
         "enable_grafana": false,
         "enable_victoria_logs": false,
         "enable_observability_agent": false,
@@ -678,7 +700,6 @@
       "group": "image_distribution",
       "label": "Pull from upstream",
       "variants": [
-        "kind",
         "lima"
       ],
       "overlay": {
@@ -771,6 +792,7 @@
       "introduced_at_stage": "800",
       "overlay": {
         "enable_prometheus": false,
+        "enable_alertmanager": false,
         "enable_grafana": false,
         "enable_victoria_logs": false
       }
@@ -786,6 +808,7 @@
       "introduced_at_stage": "800",
       "overlay": {
         "enable_prometheus": false,
+        "enable_alertmanager": false,
         "enable_grafana": false,
         "enable_victoria_logs": false
       }
@@ -1039,7 +1062,6 @@
       "stage": "700",
       "presets": {
         "resource_profile": "minimal",
-        "image_distribution": "pull",
         "network_profile": "cilium",
         "app_set": "no-reference-apps"
       }

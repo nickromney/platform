@@ -288,8 +288,21 @@ validate_preset_selection() {
             else
               empty
             end;
+        # A preset may name presets in other groups it cannot be layered with.
+        # Later groups overwrite earlier ones key by key, so without this the
+        # reductions of a profile are silently undone and the check blocks in
+        # variables.tf are the first thing to notice.
+        def selected_preset_conflict($options; $selection):
+          ([$options.presets[] | select(.group == $selection.group and .id == $selection.preset)][0]) as $preset
+          | ($preset.conflicts_with // [])[] as $conflict
+          | selected_presets[]
+          | select(.group == $conflict.group and ((.preset) as $other | $conflict.presets | index($other)))
+          | "Preset \(display_group($selection.group))=\($selection.preset) cannot be combined with \(display_group(.group))=\(.preset): \($conflict.reason)";
         . as $options
-        | [selected_presets[] | selected_preset_error($options; .)][0] // empty
+        | [
+            (selected_presets[] | selected_preset_error($options; .)),
+            (selected_presets[] | selected_preset_conflict($options; .))
+          ][0] // empty
       ' "${WORKFLOW_OPTIONS_FILE}"
   )"
   [[ -z "${error}" ]] || die_usage "${error}"
