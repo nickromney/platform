@@ -1248,7 +1248,7 @@ EOF
 @test "kind apply snapshots local state before terragrunt apply" {
   makefile="${REPO_ROOT}/kubernetes/kind/Makefile"
 
-  run grep -Fn 'run_step "state-snapshot" "$(SNAPSHOT_TFSTATE)" --execute --state-file "$(TG_STATE_PATH)" --keep "$(TFSTATE_SNAPSHOT_KEEP)" --restore-command "make -C kubernetes/kind state-restore AUTO_APPROVE=1"; \' \
+  run grep -Fn 'run_step "state-snapshot" "$(SNAPSHOT_TFSTATE)" --execute --state-file "$(TG_STATE_PATH)" --keep "$(TFSTATE_SNAPSHOT_KEEP)" --restore-command "$(STATE_RESTORE_COMMAND)"; \' \
     "${makefile}"
 
   [ "${status}" -eq 0 ]

@@ -9,6 +9,10 @@ Each review is a self-contained HTML file. Open it directly:
 open docs/reviews/architecture-review-20260817.html
 ```
 
+## 2026-12-04
+
+[agent-text-ablation-20261204.md](agent-text-ablation-20261204.md): which agent-facing text earns its context. Enforceable claims became checks; a pre-registered A/B/C ablation tied, so AGENTS.md is one line and both skills are deleted.
+
 ## 2026-08-17
 
 Scope: what PRs #195–#202 changed, and what they changed *around*. Five parallel
