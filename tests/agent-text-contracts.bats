@@ -120,39 +120,59 @@ goals_accepted() {
   [[ "${output}" == *".|test-ci"* ]]
 }
 
-@test "every repository path quoted in agent text exists" {
-  local file span first doc_dir top bad="" checked=0
+# Missing repository paths quoted in one markdown file, one per line.
+missing_quoted_paths() {
+  local file="$1" span first doc_dir top
 
-  top="$(cd "${REPO_ROOT}" && git ls-files | cut -d/ -f1 | sort -u)"
+  top="$(cd "${REPO_ROOT}" && git ls-files --cached --others --exclude-standard | cut -d/ -f1 | sort -u)"
+  doc_dir="$(dirname "${file}")"
+  while IFS= read -r span; do
+    span="${span%/}"
+    first="${span%%/*}"
+    # Only spans rooted in something real are path claims; namespace/secret
+    # names and in-cluster repo paths share the a/b shape but are not files.
+    if ! printf '%s\n' "${top}" | grep -qxF "${first}" && [ ! -e "${doc_dir}/${first}" ]; then
+      continue
+    fi
+    # Build outputs and run state are claims about what a command writes.
+    if git -C "${REPO_ROOT}" check-ignore "${span}" "${span}/" >/dev/null 2>&1; then
+      continue
+    fi
+    if [ ! -e "${REPO_ROOT}/${span}" ] && [ ! -e "${doc_dir}/${span}" ]; then
+      printf '%s\n' "${span}"
+    fi
+  done < <(code_spans "${file}" |
+    grep -oE '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+/?$' |
+    grep -vE '^\.run/' | sort -u)
+}
+
+@test "every repository path quoted in agent text exists" {
+  local file missing bad=""
 
   while IFS= read -r file; do
-    doc_dir="$(dirname "${REPO_ROOT}/${file}")"
-    while IFS= read -r span; do
-      span="${span%/}"
-      first="${span%%/*}"
-      # Only spans rooted in something real are path claims; namespace/secret
-      # names and in-cluster repo paths share the a/b shape but are not files.
-      if ! printf '%s\n' "${top}" | grep -qxF "${first}" && [ ! -e "${doc_dir}/${first}" ]; then
-        continue
-      fi
-      # Build outputs and run state are claims about what a command writes.
-      if git -C "${REPO_ROOT}" check-ignore "${span}" "${span}/" >/dev/null 2>&1; then
-        continue
-      fi
-      checked=$((checked + 1))
-      if [ ! -e "${REPO_ROOT}/${span}" ] && [ ! -e "${doc_dir}/${span}" ]; then
-        bad="${bad}${file}: ${span}"$'\n'
-      fi
-    done < <(code_spans "${REPO_ROOT}/${file}" |
-      grep -oE '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+/?$' |
-      grep -vE '^\.run/' | sort -u)
+    missing="$(missing_quoted_paths "${REPO_ROOT}/${file}")"
+    if [ -n "${missing}" ]; then
+      bad="${bad}$(printf '%s\n' "${missing}" | sed "s#^#${file}: #")"$'\n'
+    fi
   done < <(agent_text_files)
 
   if [ -n "${bad}" ]; then
     printf 'agent text quotes paths that do not exist:\n%s' "${bad}" >&2
   fi
-  [ "${checked}" -ge 10 ]
   [ -z "${bad}" ]
+}
+
+@test "the path extractor reports a missing path and passes real and non-path spans" {
+  # Guards the guard without depending on how much text the docs carry.
+  local doc="${BATS_TEST_TMPDIR}/fixture.md"
+
+  printf '%s\n' 'Real: `scripts/lint-gofmt.sh`. Gone: `scripts/no-such-script.sh`.' \
+    'Not a path: `review/gitea-registry-creds`. Ignored: `tools/platform-tui/bin/`.' \
+    '```' 'tests/also-not-there.bats' '```' >"${doc}"
+  run missing_quoted_paths "${doc}"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = $'scripts/no-such-script.sh\ntests/also-not-there.bats' ]
 }
 
 @test "tracked markdown carries no user-specific home paths" {
