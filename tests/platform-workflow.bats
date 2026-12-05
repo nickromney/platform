@@ -694,3 +694,193 @@ PY
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"image-distribution=local-cache"* ]]
 }
+
+@test "every preset selection the workflow accepts satisfies the stack check blocks" {
+  # Presets are layered over every stage and over each other, later group
+  # winning, so a reduction that is sound alone can leave a dependent enabled
+  # (prometheus off, alertmanager on) or undo another preset. The check blocks
+  # in variables.tf only warn, and only on a real plan. This walks the whole
+  # space instead: variant x stage x one preset per group, filtered exactly as
+  # validate_preset_selection filters it, evaluated against every check block
+  # whose condition is plain boolean logic.
+  run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
+import itertools
+import json
+import os
+import re
+from pathlib import Path
+
+root = Path(os.environ["REPO_ROOT"])
+variables_tf = (root / "terraform/kubernetes/variables.tf").read_text(encoding="utf-8")
+options = json.loads((root / "kubernetes/workflow/options.json").read_text(encoding="utf-8"))
+
+
+def scalar(raw):
+    raw = raw.strip()
+    if raw in ("true", "false"):
+        return raw == "true"
+    if raw == "null":
+        return None
+    if raw.startswith('"'):
+        return raw[1 : raw.index('"', 1)]
+    try:
+        return float(raw.split("#")[0])
+    except ValueError:
+        return raw
+
+
+def tfvars(path):
+    out, in_map = {}, None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if in_map is not None:
+            if stripped.startswith("}"):
+                in_map = None
+            elif "=" in stripped:
+                key, value = stripped.split("=", 1)
+                out[in_map][key.strip().strip('"')] = scalar(value)
+            continue
+        match = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$", stripped)
+        if not match:
+            continue
+        key, value = match.groups()
+        if value.startswith("{"):
+            out[key] = {}
+            in_map = None if value.rstrip().endswith("}") else key
+        else:
+            out[key] = scalar(value)
+    return out
+
+
+defaults = {}
+for name, body in re.findall(r'^variable "([^"]+)" \{\n(.*?)^\}', variables_tf, re.M | re.S):
+    match = re.search(r"^  default\s*=\s*(.+)$", body, re.M)
+    if match and not match.group(1).strip().startswith(("[", "{")):
+        defaults[name] = scalar(match.group(1))
+    elif match:
+        defaults[name] = {}
+
+checks = re.findall(
+    r'^check "([^"]+)" \{\s*assert \{\s*condition\s*=\s*(.*?)\s*error_message', variables_tf, re.M | re.S
+)
+assert len(checks) >= 30, f"variables.tf parse found only {len(checks)} check blocks"
+
+HELPERS = {
+    "lower": lambda s: str(s).lower(),
+    "trimspace": lambda s: str(s).strip(),
+    "lookup": lambda m, k, d: (m or {}).get(k, d),
+}
+
+
+def translate(condition):
+    if "alltrue(" in condition or "?" in condition:
+        return None
+    expr = re.sub(r"var\.([A-Za-z0-9_]+)", r'cfg["\1"]', condition)
+    expr = expr.replace("&&", " and ").replace("||", " or ")
+    expr = re.sub(r"!(?!=)", " not ", expr)
+    return " ".join(expr.split())
+
+
+compiled, skipped = {}, []
+for name, condition in checks:
+    expr = translate(condition)
+    if expr is None:
+        skipped.append(name)
+    else:
+        compiled[name] = compile(expr, name, "eval")
+# Two checks iterate a map of image refs; they constrain ref spelling, not
+# toggle combinations. Anything else landing here needs teaching to translate().
+assert sorted(skipped) == [
+    "external_platform_image_refs_use_host_local_registry",
+    "external_workload_image_refs_use_host_local_registry",
+], f"check blocks this test cannot evaluate: {sorted(skipped)}"
+
+presets = {(p["group"], p["id"]): p for p in options["presets"]}
+groups = [g["id"] for g in options["preset_groups"]]
+stages = [s["id"] for s in options["stages"]]
+
+
+def substitute(value):
+    if isinstance(value, str):
+        return value.replace("${local_registry_runtime_host}", "registry.test:5002")
+    if isinstance(value, dict):
+        return {k: substitute(v) for k, v in value.items()}
+    return value
+
+
+def accepted(variant, stage, selection):
+    chosen = {g: p for g, p in zip(groups, selection) if p != "default"}
+    for group, preset_id in chosen.items():
+        preset = presets[(group, preset_id)]
+        if variant not in preset.get("variants", []):
+            return False
+        introduced = preset.get("introduced_at_stage", "")
+        if introduced and int(stage) < int(introduced):
+            return False
+        for conflict in preset.get("conflicts_with", []):
+            if chosen.get(conflict["group"]) in conflict["presets"]:
+                return False
+    return True
+
+
+walked, failures = 0, {}
+for variant in options["variants"]:
+    base_dir = root / variant["path"]
+    target = tfvars(base_dir / "targets" / f"{variant['id']}.tfvars")
+    for stage in stages:
+        (stage_file,) = (base_dir / "stages").glob(f"{stage}-*.tfvars")
+        base = {**defaults, **target, **tfvars(stage_file)}
+        choices = [sorted({"default", *next(g["presets"] for g in options["preset_groups"] if g["id"] == group)}) for group in groups]
+        for selection in itertools.product(*choices):
+            if not accepted(variant["id"], stage, selection):
+                continue
+            cfg = dict(base)
+            for group, preset_id in zip(groups, selection):
+                if preset_id != "default":
+                    cfg.update(substitute(presets[(group, preset_id)]["overlay"]))
+            walked += 1
+            for name, code in compiled.items():
+                if not eval(code, {"__builtins__": {}, "cfg": cfg, **HELPERS}):
+                    shown = " ".join(f"{g}={p}" for g, p in zip(groups, selection) if p != "default") or "no presets"
+                    failures.setdefault(name, f"{variant['id']} stage {stage}: {shown}")
+
+assert walked > 1000, f"walked only {walked} selections; the enumeration is broken"
+assert not failures, "accepted preset selections violate check blocks (first witness each):\n" + "\n".join(
+    f"  {name}: {witness}" for name, witness in sorted(failures.items())
+)
+print(f"walked {walked} selections against {len(compiled)} check blocks, none violated")
+PY
+
+  # The assertion message names one witness per violated check; show it.
+  [ "${status}" -eq 0 ] || {
+    echo "${output}" >&2
+    false
+  }
+  [[ "${output}" == *"none violated"* ]]
+}
+
+@test "platform workflow rejects presets that declare a conflict with each other" {
+  run "${SCRIPT}" preview --execute \
+    --variant kind \
+    --stage 900 \
+    --preset resource-profile=local-idp-16gb \
+    --preset app-set=sentiment-only
+
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Preset resource-profile=local-idp-16gb cannot be combined with app-set=sentiment-only"* ]]
+
+  run "${SCRIPT}" preview --execute \
+    --variant kind \
+    --stage 900 \
+    --preset resource-profile=local-idp-16gb \
+    --preset app-set=no-reference-apps
+
+  [ "${status}" -eq 0 ]
+
+  run "${SCRIPT}" preview --execute --variant kind --stage 700 --preset image-distribution=pull
+
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"Preset image-distribution=pull is not available for variant kind"* ]]
+}

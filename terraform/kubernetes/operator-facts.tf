@@ -37,6 +37,20 @@ locals {
     platform_base_domain            = var.platform_base_domain
     platform_admin_base_domain      = var.platform_admin_base_domain
     keycloak_realm                  = var.keycloak_realm
+    # Read by check-cluster-health.sh. A key missing here does not fail: the
+    # reader falls back to the variables.tf default, so a stage that overrides
+    # it (gitea_repo_owner = "platform") is checked against the wrong value.
+    # tests/operator-facts.bats holds this list to what the checkers read.
+    expose_admin_nodeports      = var.expose_admin_nodeports
+    admin_route_allowlist_cidrs = local.admin_route_allowlist_cidrs_effective
+    argocd_server_node_port     = var.argocd_server_node_port
+    hubble_ui_node_port         = var.hubble_ui_node_port
+    gitea_http_node_port        = var.gitea_http_node_port
+    gitea_ssh_node_port         = var.gitea_ssh_node_port
+    grafana_ui_host_port        = var.grafana_ui_host_port
+    gitea_ssh_username          = var.gitea_ssh_username
+    gitea_admin_username        = var.gitea_admin_username
+    gitea_repo_owner            = var.gitea_repo_owner
   }
 }
 

@@ -62,3 +62,40 @@ EOF
 
   [ "${status}" -eq 0 ]
 }
+
+@test "every fact the health checkers read is published by terraform" {
+  # operator_facts_get does not fail on a missing key: it falls back to the
+  # variables.tf default. So a key a checker reads but operator-facts.tf never
+  # publishes is silently checked against the default whenever the facts file
+  # exists, whatever the stage tfvars say.
+  local facts_tf="${REPO_ROOT}/terraform/kubernetes/operator-facts.tf"
+  local scripts_dir="${REPO_ROOT}/terraform/kubernetes/scripts"
+  local published read missing key
+  # Secrets stay out of a 0644 JSON file; the reader takes them from the environment.
+  local -a unpublished_on_purpose=(gitea_admin_pwd)
+
+  published="$(awk '/operator_facts = \{/ {f = 1; next} f && /^  }/ {f = 0} f && $2 == "=" {print $1}' "${facts_tf}" | LC_ALL=C sort -u)"
+  [ -n "${published}" ]
+
+  read="$(
+    grep -lE '^[[:space:]]*operator_facts_load' "${scripts_dir}"/*.sh | while IFS= read -r script; do
+      # Comments mention these readers in prose; only code calls count.
+      grep -vE '^[[:space:]]*#' "${script}" |
+        grep -oE '(tfvar_get|tfvar_bool|tfvar_or_default|tfvar_list_entries|expected_from_tfvars|operator_facts_get|operator_facts_bool|operator_facts_list)( +"")? +"?[a-z][a-z0-9_]+' || true
+    done | sed -E 's/.*[ "]([a-z][a-z0-9_]+)$/\1/' | LC_ALL=C sort -u
+  )"
+  [[ "${read}" == *"gitea_repo_owner"* ]]
+  [[ "${read}" == *"enable_sso"* ]]
+
+  missing=""
+  while IFS= read -r key; do
+    [[ -n "${key}" ]] || continue
+    [[ " ${unpublished_on_purpose[*]} " == *" ${key} "* ]] && continue
+    grep -qx -- "${key}" <<<"${published}" || missing="${missing} ${key}"
+  done <<<"${read}"
+
+  [ -z "${missing}" ] || {
+    echo "read by a health checker but not published in operator-facts.tf:${missing}" >&2
+    false
+  }
+}
