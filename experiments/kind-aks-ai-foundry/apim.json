@@ -2,10 +2,14 @@
   "allowed_origins": [],
   "allow_anonymous": true,
   "trace_enabled": true,
-  "tenant_access": {
+  "control_plane": {
     "enabled": true,
-    "primary_key": "local-dev-tenant-key",
-    "secondary_key": "local-dev-tenant-key-secondary"
+    "local_clients": {
+      "experiment-check": {
+        "secret": "local-dev-experiment-check-secret",
+        "roles": ["reader"]
+      }
+    }
   },
   "portal": {
     "enabled": false
@@ -56,7 +60,7 @@
       "products": [
         "aks-ai-workloads"
       ],
-      "policies_xml": "<policies><inbound><set-header name=\"api-key\" exists-action=\"override\"><value>local-foundry-key-alpha</value></set-header><llm-token-limit counter-key=\"@(context.Subscription.Id)\" tokens-per-minute=\"3000\" estimate-prompt-tokens=\"false\" remaining-tokens-header-name=\"x-apim-remaining-tokens\" tokens-consumed-header-name=\"x-apim-tokens-consumed\" /></inbound><backend /><outbound /><on-error /></policies>",
+      "policies_xml": "<policies><inbound><set-header name=\"api-key\" exists-action=\"override\"><value>local-foundry-key-alpha</value></set-header><llm-token-limit counter-key=\"@(context.Subscription.Id)\" tokens-per-minute=\"3000\" estimate-prompt-tokens=\"false\" remaining-tokens-header-name=\"x-apim-remaining-tokens\" tokens-consumed-header-name=\"x-apim-tokens-consumed\" /></inbound><backend><base /></backend><outbound /><on-error /></policies>",
       "operations": {
         "chat-completions": {
           "name": "Chat Completions",
