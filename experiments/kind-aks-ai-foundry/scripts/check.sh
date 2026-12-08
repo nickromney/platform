@@ -87,9 +87,20 @@ usage_total="$(jq -r '.usage.total_tokens // 0' <<<"${chat_response}")"
 [[ "${usage_total}" =~ ^[0-9]+$ && "${usage_total}" -gt 0 ]]
 printf 'auth-chat model status: %s (usage total_tokens=%s)\n' "${model_status}" "${usage_total}"
 
-traces="$(curl -fsS -H 'X-Apim-Tenant-Key: local-dev-tenant-key' \
-  "http://127.0.0.1:${apim_gateway_port}/apim/management/traces")"
-upstream_url="$(jq -r '.items[0].upstream_url // empty' <<<"${traces}")"
+# APIM traces a call only when it carries a debug token, which the workload
+# does not send. The gateway log records every call, so read the workload's
+# own request from there, signed in as the read-only client in apim.json.
+management_token="$(curl -fsS -X POST \
+  -d grant_type=client_credentials \
+  -d client_id=experiment-check \
+  -d client_secret=local-dev-experiment-check-secret \
+  "http://127.0.0.1:${apim_gateway_port}/apim/oauth2/v2.0/token" | jq -r '.access_token')"
+gateway_logs="$(curl -fsS -H "Authorization: Bearer ${management_token}" \
+  "http://127.0.0.1:${apim_gateway_port}/apim/management/monitoring/gateway-logs?limit=20")"
+brokered_call="$(jq -c '[.items[] | select(.ApiId == "foundry-v1" and .ResponseCode == 200)][0] // {}' <<<"${gateway_logs}")"
+upstream_url="$(jq -r '.BackendUrl // empty' <<<"${brokered_call}")"
+subscription_id="$(jq -r '.ApimSubscriptionId // empty' <<<"${brokered_call}")"
 expected_upstream='http://aifoundry-simulator:8000/openai/v1/chat/completions'
 [[ "${upstream_url}" == "${expected_upstream}" ]]
-printf 'APIM trace upstream: %s\n' "${upstream_url}"
+[[ "${subscription_id}" == "sub-aks-workload" ]]
+printf 'APIM gateway log upstream: %s (subscription %s)\n' "${upstream_url}" "${subscription_id}"

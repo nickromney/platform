@@ -65,7 +65,7 @@ setup() {
   [[ "${output}" == *"APIM rejects missing subscription key: 401"* ]]
   [[ "${output}" == *"direct external egress from workload: denied"* ]]
   [[ "${output}" == *"auth-chat model status: ok"* ]]
-  [[ "${output}" == *"APIM trace upstream: http://aifoundry-simulator:8000/openai/v1/chat/completions"* ]]
+  [[ "${output}" == *"APIM gateway log upstream: http://aifoundry-simulator:8000/openai/v1/chat/completions (subscription sub-aks-workload)"* ]]
 }
 
 @test "live experiment down removes owned state and up reconverges it" {

@@ -29,8 +29,8 @@ flowchart LR
 ```
 
 APIM accepts the workload subscription credential from agentgateway, replaces
-it with the AI Foundry backend key, applies `llm-token-limit`, and records an
-opt-in trace. AI Foundry returns a deterministic completion and real usage
+it with the AI Foundry backend key, applies `llm-token-limit`, and records the
+call in its gateway log. AI Foundry returns a deterministic completion and real usage
 fields suitable for exercising gateway token policy.
 
 ## AKS-shaped, not an AKS emulator
@@ -80,7 +80,8 @@ make -C experiments/kind-aks-ai-foundry check
 3. a temporary pod with the workload policy identity cannot call APIM or AI
    Foundry directly, while both endpoints are healthy from the host.
 4. `POST /chat` returns model status `ok` and non-zero token usage.
-5. APIM stores a trace whose upstream is
+5. APIM's gateway log shows the call, made with the workload subscription,
+   going upstream to
    `http://aifoundry-simulator:8000/openai/v1/chat/completions`.
 
 Preview startup without changing Docker or Kubernetes:
