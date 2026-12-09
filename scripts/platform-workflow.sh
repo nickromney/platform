@@ -565,7 +565,35 @@ preset_summary_text() {
     "${PRESET_APP_SET}"
 }
 
-render_tfvars() {
+# Presets, --app and --set are layered, later one winning, and several of them
+# assign the same key (resource-profile=minimal and observability-stack=none
+# both set enable_prometheus). A tfvars file may assign a key only once:
+# OpenTofu fails the whole run with "Attribute redefined" otherwise. So keep
+# the last assignment of each key and drop the ones it overrides. Input is
+# blank-line separated blocks of "# Source: ..." then "key = value".
+keep_last_assignment_per_key() {
+  awk '
+    BEGIN { RS = ""; ORS = "\n\n" }
+    {
+      block[NR] = $0
+      key[NR] = ""
+      if (split($0, lines, "\n") >= 2 && lines[1] ~ /^# Source: /) {
+        key[NR] = lines[2]
+        sub(/ = .*$/, "", key[NR])
+        last[key[NR]] = NR
+      }
+    }
+    END {
+      for (i = 1; i <= NR; i++) {
+        if (key[i] == "" || last[key[i]] == i) {
+          print block[i]
+        }
+      }
+    }
+  '
+}
+
+render_tfvars_layers() {
   local override=""
   local app=""
   local value=""
@@ -582,6 +610,10 @@ render_tfvars() {
     done
   fi
   render_custom_overrides
+}
+
+render_tfvars() {
+  render_tfvars_layers | keep_last_assignment_per_key
 }
 
 write_tfvars_if_needed() {

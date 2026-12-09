@@ -231,7 +231,9 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"KIND_IMAGE_DISTRIBUTION_MODE=registry"* ]]
   [[ "${output}" == *"PLATFORM_TFVARS=${tfvars_file}"* ]]
-  [[ "${output}" == *"enable_app_repo_subnetcalc = true"* ]]
+  # app-set is layered after resource-profile, so its value is the only one rendered.
+  [[ "${output}" == *"enable_app_repo_subnetcalc = false"* ]]
+  [[ "${output}" != *"enable_app_repo_subnetcalc = true"* ]]
   [[ "${output}" == *"enable_subnetcalc_apim_gateway = false"* ]]
   [[ "${output}" == *"worker_count = 2"* ]]
   [[ "${output}" == *"Changing worker_count may recreate"* ]]
@@ -883,4 +885,135 @@ PY
 
   [ "${status}" -eq 2 ]
   [[ "${output}" == *"Preset image-distribution=pull is not available for variant kind"* ]]
+}
+
+@test "generated tfvars assign each key once, with the later layer winning" {
+  # The walk above models presets as dictionaries merged in group order. The
+  # script renders text, and OpenTofu rejects a tfvars file that assigns a key
+  # twice ("Attribute redefined"), which is what every selection whose presets
+  # share a key used to produce. So hold the script to the model: for each
+  # variant, a set of accepted selections covering every pair of presets that
+  # share an overlay key, rendered by the real script and parsed strictly.
+  run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
+import itertools
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+root = Path(os.environ["REPO_ROOT"])
+out_file = Path(os.environ["BATS_TEST_TMPDIR"]) / "generated.tfvars"
+script = str(root / "scripts/platform-workflow.sh")
+# The script's own view of the options: the source file plus each variant's contract.
+options = json.loads(
+    subprocess.run([script, "options", "--execute", "--output", "json"], check=True, capture_output=True, text=True).stdout
+)
+presets = {(p["group"], p["id"]): p for p in options["presets"]}
+STAGE = options["stages"][-1]["id"]
+
+
+def accepted(variant, selection):
+    chosen = dict(selection)
+    for group, preset_id in selection:
+        preset = presets[(group, preset_id)]
+        if variant not in preset.get("variants", []):
+            return False
+        if any(chosen.get(c["group"]) in c["presets"] for c in preset.get("conflicts_with", [])):
+            return False
+    return True
+
+
+def sharing_pairs(selection):
+    return {
+        (a, b)
+        for a, b in itertools.combinations(selection, 2)
+        if set(presets[a]["overlay"]) & set(presets[b]["overlay"])
+    }
+
+
+def scalar(raw):
+    return json.loads(raw) if raw[:1] in '"tf-0123456789' else raw
+
+
+def parse_strict(text):
+    out, in_map = {}, None
+    for line in text.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        if in_map is not None:
+            if line == "}":
+                in_map = None
+            else:
+                key, value = line.strip().split(" = ", 1)
+                out[in_map][json.loads(key) if key.startswith('"') else key] = scalar(value)
+            continue
+        match = re.match(r"([A-Za-z_][A-Za-z0-9_]*) = (.*)$", line)
+        assert match, f"unparsed line: {line!r}"
+        key, value = match.groups()
+        assert key not in out, f"{key} is assigned twice; OpenTofu rejects the file"
+        if value == "{":
+            out[key], in_map = {}, key
+        else:
+            out[key] = scalar(value)
+    return out
+
+
+def substitute(value, host):
+    if isinstance(value, str):
+        return value.replace("${local_registry_runtime_host}", host)
+    if isinstance(value, dict):
+        return {k: substitute(v, host) for k, v in value.items()}
+    return value
+
+
+rendered = 0
+for variant in options["variants"]:
+    host = variant["variant_contract"]["registry"]["runtime_host"]
+    choices = [[(g["id"], p) for p in g["presets"] if p != "default"] + [None] for g in options["preset_groups"]]
+    selections = [
+        tuple(s for s in combo if s is not None)
+        for combo in itertools.product(*choices)
+    ]
+    selections = [s for s in selections if accepted(variant["id"], s)]
+    uncovered = set().union(*(sharing_pairs(s) for s in selections))
+    assert uncovered, f"{variant['id']}: no two presets share a key; this test has nothing to check"
+    while uncovered:
+        best = max(selections, key=lambda s: len(sharing_pairs(s) & uncovered))
+        uncovered -= sharing_pairs(best)
+        args = [arg for group, preset in best for arg in ("--preset", f"{group.replace('_', '-')}={preset}")]
+        subprocess.run(
+            [script, "preview", "--execute", "--variant", variant["id"],
+             "--stage", STAGE, "--tfvars-file", str(out_file), *args],
+            check=True, capture_output=True, text=True,
+        )
+        expected = {}
+        for selected in best:
+            expected.update(substitute(presets[selected]["overlay"], host))
+        shown = f"{variant['id']} stage {STAGE}: " + " ".join(f"{g}={p}" for g, p in best)
+        try:
+            actual = parse_strict(out_file.read_text(encoding="utf-8"))
+        except AssertionError as error:
+            raise AssertionError(f"{shown}: {error}") from None
+        assert actual == expected, f"{shown}: rendered {actual} but the layered overlays are {expected}"
+        rendered += 1
+
+print(f"rendered {rendered} selections, each key assigned once")
+PY
+
+  [ "${status}" -eq 0 ] || {
+    echo "${output}" >&2
+    false
+  }
+  [[ "${output}" == *"each key assigned once"* ]]
+
+  # --app and --set are the last two layers and overlap presets the same way.
+  run "${SCRIPT}" preview --execute --variant kind --stage 900 \
+    --preset resource-profile=minimal --preset app-set=reference-apps \
+    --app sentiment=off --set enable_prometheus=on \
+    --tfvars-file "${BATS_TEST_TMPDIR}/layered.tfvars"
+
+  [ "${status}" -eq 0 ]
+  run grep -E '^(enable_prometheus|enable_app_repo_sentiment) = ' "${BATS_TEST_TMPDIR}/layered.tfvars"
+  [ "${output}" = $'enable_app_repo_sentiment = false\nenable_prometheus = true' ]
 }

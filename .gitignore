@@ -70,6 +70,8 @@ tools/platform-tui/bin/
 
 # Local working files
 .skill-loop-progress.md
+# Playwright MCP session dumps (screenshots and the pasted run log) land here.
+/output/
 
 # Env files
 /.env
