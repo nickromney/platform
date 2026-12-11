@@ -390,18 +390,20 @@ PY
   [ "$(jq '.presets | length' "${REPO_ROOT}/kubernetes/workflow/options.json")" -ge 15 ]
 }
 
-# --- ADR 0013: resource profiles reduce only --------------------------------
+# --- ADR 0013: sizing profiles reduce only; composition profiles are listed ---
 
-@test "ADR 0013: at every stage of every variant, a resource profile turns nothing on" {
+@test "ADR 0013: a sizing profile turns nothing on, and a composition profile only what is listed" {
   # The universal claim, walked over the whole space: variant x stage x
   # resource profile. A profile "forces on" a capability when its overlay
   # states true for a boolean the stage baseline (variables.tf default, then
   # the variant target tfvars, then the stage tfvars) does not already have on.
   #
-  # Three profiles that predate the ADR do exactly that and are pinned below
-  # with the keys they force on at the earliest stage. The pin is exact in
-  # both directions: a new affirmation fails, and so does fixing a profile
-  # without shrinking the list. Nothing may be added to it.
+  # A sizing profile forces nothing on. A composition profile (ADR 0013,
+  # amendment of 2026-12-11) states a whole stack and is listed below with the
+  # keys it forces on. The list is exact in both directions: a profile that
+  # starts affirming fails, a composition profile that affirms more fails, and
+  # so does one that affirms less without the list shrinking. Changing the
+  # list means changing the ADR in the same commit.
   run python3 - <<'PY'
 import json
 import os
@@ -412,7 +414,7 @@ root = Path(os.environ["REPO_ROOT"])
 options = json.loads((root / "kubernetes/workflow/options.json").read_text(encoding="utf-8"))
 variables_tf = (root / "terraform/kubernetes/variables.tf").read_text(encoding="utf-8")
 
-KNOWN_AFFIRMING = {
+COMPOSITION_PROFILES = {
     ("kind", "local-idp-16gb"): {
         "enable_app_repo_subnetcalc", "enable_argocd", "enable_argocd_oidc", "enable_cert_manager",
         "enable_gateway_tls", "enable_gitea", "enable_sso", "prefer_external_workload_images",
@@ -460,19 +462,25 @@ for variant in options["variants"]:
                 forced.setdefault((variant["id"], profile["id"]), set()).update(turned_on)
 
 assert walked >= 90, f"walked only {walked} variant x stage x profile cases"
-new = {k: sorted(v - KNOWN_AFFIRMING.get(k, set())) for k, v in forced.items() if v - KNOWN_AFFIRMING.get(k, set())}
-assert not new, f"resource profiles must only reduce; these force capabilities on: {new}"
-stale = {k: sorted(v - forced.get(k, set())) for k, v in KNOWN_AFFIRMING.items() if v - forced.get(k, set())}
-assert not stale, f"pinned affirmations no longer happen; shrink KNOWN_AFFIRMING: {stale}"
+new = {k: sorted(v - COMPOSITION_PROFILES.get(k, set())) for k, v in forced.items() if v - COMPOSITION_PROFILES.get(k, set())}
+assert not new, f"only a composition profile listed in ADR 0013 may force a capability on, and only its listed keys: {new}"
+stale = {k: sorted(v - forced.get(k, set())) for k, v in COMPOSITION_PROFILES.items() if v - forced.get(k, set())}
+assert not stale, f"listed affirmations no longer happen; shrink COMPOSITION_PROFILES and amend ADR 0013: {stale}"
 reducing = sorted({p["id"] for p in profiles} - {profile for _, profile in forced})
-print(f"walked {walked} cases; reduce-only profiles: {' '.join(reducing)}; pinned exceptions: {len(KNOWN_AFFIRMING)}")
+composing = sorted({profile for _, profile in forced})
+adr = (root / "docs/adr/0013-resource-profiles-reduce-only.md").read_text(encoding="utf-8")
+(sizing_line,) = re.findall(r"A \*\*sizing profile\*\* \((.*?)\)", adr, re.S)
+(composition_line,) = re.findall(r"A \*\*composition profile\*\* \((.*?)\)", adr, re.S)
+assert sorted(re.findall(r"`([^`]+)`", sizing_line)) == reducing, f"ADR 0013 names sizing profiles {sizing_line!r}; found {reducing}"
+assert sorted(re.findall(r"`([^`]+)`", composition_line)) == composing, f"ADR 0013 names composition profiles {composition_line!r}; found {composing}"
+print(f"walked {walked} cases; sizing profiles: {' '.join(reducing)}; composition profiles: {' '.join(composing)}")
 PY
 
   [ "${status}" -eq 0 ] || {
     echo "${output}" >&2
     false
   }
-  [[ "${output}" == *"reduce-only profiles: default local-12gb local-8gb minimal;"* ]]
+  [[ "${output}" == *"sizing profiles: default local-12gb local-8gb minimal; composition profiles: airplane local-idp-12gb local-idp-16gb"* ]]
 }
 
 # --- ADR 0015: the Gateway Envoy allowance stays narrow ----------------------

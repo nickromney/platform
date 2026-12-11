@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Recorded: 2026-08-31
+- Amended: 2026-12-11 (sizing and composition profiles)
 
 ## Context
 
@@ -51,6 +52,33 @@ A new feature toggle is not done when the Terraform path honours it. It is done
 when the GitOps render, the operator facts contract, both health-check surfaces
 and the E2E target list honour it.
 
+## Amendment, 2026-12-11: sizing profiles and composition profiles
+
+The decision above was written for `local-8gb` and is true of every profile
+that only sizes the stack. It was never true of three shipped profiles, which
+state a whole stack rather than shrink one:
+
+- `local-idp-16gb` and `local-idp-12gb` (kind) turn on Argo CD, Gitea, gateway
+  TLS, cert-manager, SSO, Argo CD OIDC, the subnetcalc app repo and external
+  workload images, from stage 100.
+- `airplane` turns on the host-local registry and image preload, which the
+  lima baseline does not already have on.
+
+These are kept, and the rule is stated as two rules:
+
+- A **sizing profile** (`default`, `minimal`, `local-12gb`, `local-8gb`) may
+  only reduce, exactly as decided above.
+- A **composition profile** (`local-idp-16gb`, `local-idp-12gb`, `airplane`)
+  may turn capabilities on, on two conditions. It must turn on everything
+  those capabilities depend on, so that the stack check blocks pass at every
+  stage of every variant it is offered for. And the keys it turns on are
+  listed in `tests/adr-claims.bats`, so a profile cannot start affirming, and
+  a composition profile cannot affirm more, without that list and this ADR
+  changing in the same commit.
+
+The trap in the context still stands: an affirmation added to a sizing
+profile to "keep" something is wrong, because it is forced on at stage 100.
+
 ## Consequences
 
 - `tests/platform-workflow.bats` asserts `local-8gb` contains no `enable_*: true`.
@@ -70,8 +98,7 @@ requests and 90 -> 66 pods on a cluster whose browser E2E passes.
 
 ## Verified by
 
-- A resource profile only reduces, at every stage of every variant: `tests/adr-claims.bats` — "ADR 0013: at every stage of every variant, a resource profile turns nothing on"; and `tests/platform-workflow.bats` — "the local-8gb profile only reduces, so it cannot force a capability on at an earlier stage"
-- A reduction that removes a dependency also disables the dependent, for every preset selection the workflow accepts: `tests/platform-workflow.bats` — "every preset selection the workflow accepts satisfies the stack check blocks"
+- A sizing profile only reduces, at every stage of every variant, and a composition profile turns on exactly the keys listed for it: `tests/adr-claims.bats` — "ADR 0013: a sizing profile turns nothing on, and a composition profile only what is listed"; and `tests/platform-workflow.bats` — "the local-8gb profile only reduces, so it cannot force a capability on at an earlier stage"
+- A composition profile turns on what its capabilities depend on, and a reduction that removes a dependency also disables the dependent, for every preset selection the workflow accepts: `tests/platform-workflow.bats` — "every preset selection the workflow accepts satisfies the stack check blocks"
 - A toggle reaches the operator facts and the browser E2E: `tests/operator-facts.bats` — "every fact the health checkers read is published by terraform"; and `tests/kubernetes-sso-runner.bats` — "every toggle the Playwright harness reads reaches the native run with the derived value"
-- Differs from the text above: three shipped resource profiles do turn capabilities on. `local-idp-16gb` and `local-idp-12gb` (kind) force eight on at stage 100, and `airplane` (lima) forces two. The first check pins exactly those keys, so nothing can be added and a fix must shrink the pin.
 - Not mechanically checked: that a new toggle is taught to the GitOps render and both health-check surfaces. There is no registry of a toggle's consumers to walk.
