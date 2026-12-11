@@ -407,3 +407,166 @@ SH
   ! grep -Fq 'receipt ' "${log}"
   [ "$(cat "${work}/.venv/bin/python")" = "host sentinel" ]
 }
+
+# ADR 0011, the rest of the receipt's stated behaviour. Each test stamps and
+# verifies a throwaway repository.
+receipt_repo() {
+  export RECEIPT_SCRIPT="${REPO_ROOT}/scripts/ci-receipt.sh"
+  export WORK="${BATS_TEST_TMPDIR}/repo"
+  mkdir -p "${WORK}"
+  (
+    cd "${WORK}" || exit
+    git init -q
+    git config user.email test@example.com
+    git config user.name Test
+    git config commit.gpgsign false
+    printf 'one\n' >tracked.txt
+    printf 'ignored/\n' >.gitignore
+    git add tracked.txt .gitignore
+    git commit -qm initial
+  )
+}
+
+receipt() {
+  REPO_ROOT="${WORK}" run "${RECEIPT_SCRIPT}" --execute --action "$1"
+}
+
+@test "an untracked file invalidates the receipt and an ignored one does not" {
+  receipt_repo
+  receipt stamp
+  [ "${status}" -eq 0 ]
+
+  mkdir -p "${WORK}/ignored"
+  printf 'cache\n' >"${WORK}/ignored/build.out"
+  receipt verify
+  [ "${status}" -eq 0 ]
+
+  printf 'new work\n' >"${WORK}/untracked.txt"
+  receipt verify
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"gate receipt does not match this tree"* ]]
+  [[ "${output}" == *"run: make test-ci"* ]]
+
+  rm "${WORK}/untracked.txt"
+  receipt verify
+  [ "${status}" -eq 0 ]
+}
+
+@test "a receipt has no expiry, only a tree to match" {
+  receipt_repo
+  receipt stamp
+  [ "${status}" -eq 0 ]
+
+  # Age the receipt by a decade without touching the tree.
+  local receipt_file="${WORK}/.run/ci-receipt.json"
+  sed -E 's/"stamped_at": "[^"]+"/"stamped_at": "2016-01-01T00:00:00Z"/' "${receipt_file}" >"${receipt_file}.aged"
+  mv "${receipt_file}.aged" "${receipt_file}"
+  touch -t 201601010000 "${receipt_file}"
+  grep -Fq '2016-01-01T00:00:00Z' "${receipt_file}"
+
+  receipt verify
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"OK   gate receipt current"* ]]
+}
+
+@test "the receipt is excluded from its own fingerprint without help from .gitignore" {
+  receipt_repo
+  # A receipt path the repository does not ignore. If the fingerprint counted
+  # it, stamping would invalidate what it had just stamped.
+  export CI_RECEIPT_FILE="${WORK}/receipt-in-tree.json"
+
+  receipt fingerprint
+  [ "${status}" -eq 0 ]
+  local before="${output}"
+
+  receipt stamp
+  [ "${status}" -eq 0 ]
+  [ -f "${CI_RECEIPT_FILE}" ]
+  run git -C "${WORK}" check-ignore -q receipt-in-tree.json
+  [ "${status}" -eq 1 ]
+
+  receipt fingerprint
+  [ "${output}" = "${before}" ]
+
+  receipt verify
+  [ "${status}" -eq 0 ]
+}
+
+@test "a receipt kept outside the repository still stamps and verifies" {
+  # The devcontainer run stamps a throwaway receipt in /tmp. Excluding a path
+  # git cannot address must not fail the fingerprint.
+  receipt_repo
+  export CI_RECEIPT_FILE="${BATS_TEST_TMPDIR}/elsewhere/receipt.json"
+
+  receipt stamp
+  [ "${status}" -eq 0 ]
+  [ -f "${CI_RECEIPT_FILE}" ]
+  [ ! -e "${WORK}/.run/ci-receipt.json" ]
+
+  receipt verify
+  [ "${status}" -eq 0 ]
+
+  # Called directly rather than through "$(...)", so errexit is live and a
+  # failed exclusion would abort. Accepted equivalent: `|| true` -> `&& true`
+  # on that exclusion (ci-receipt.sh:139), because bash exempts the left of an
+  # && list from errexit.
+  receipt fingerprint
+  [ "${status}" -eq 0 ]
+  [[ "${output}" =~ ^[0-9a-f]{40}$ ]]
+
+  printf 'two\n' >"${WORK}/tracked.txt"
+  receipt verify
+  [ "${status}" -eq 1 ]
+}
+
+@test "stamping the same tree for the same environment again succeeds and records it once" {
+  receipt_repo
+  receipt stamp
+  [ "${status}" -eq 0 ]
+
+  receipt stamp
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"[host]" ]]
+  grep -Fq '"environments": "host"' "${WORK}/.run/ci-receipt.json"
+
+  receipt verify
+  [ "${status}" -eq 0 ]
+}
+
+@test "with no receipt, verify refuses and names the command to run" {
+  receipt_repo
+
+  receipt verify
+
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"no gate receipt at ${WORK}/.run/ci-receipt.json"* ]]
+  [[ "${output}" == *"run: make test-ci"* ]]
+}
+
+@test "the receipt script finds its own repository when REPO_ROOT is not set" {
+  # The pre-push hook calls it by path with no REPO_ROOT, from wherever git
+  # ran. It must fingerprint the checkout it lives in, not the caller's cwd.
+  local copy="${BATS_TEST_TMPDIR}/copy"
+  mkdir -p "${copy}/scripts/lib"
+  cp "${REPO_ROOT}/scripts/ci-receipt.sh" "${copy}/scripts/"
+  cp "${REPO_ROOT}/scripts/lib/shell-cli.sh" "${copy}/scripts/lib/"
+  (
+    cd "${copy}" || exit
+    git init -q
+    git config user.email test@example.com
+    git config user.name Test
+    git config commit.gpgsign false
+    git add -A
+    git commit -qm initial
+  )
+
+  cd "${BATS_TEST_TMPDIR}"
+  run env -u REPO_ROOT -u CI_RECEIPT_FILE "${copy}/scripts/ci-receipt.sh" --execute --action stamp
+  [ "${status}" -eq 0 ]
+  [ -f "${copy}/.run/ci-receipt.json" ]
+
+  run env -u REPO_ROOT -u CI_RECEIPT_FILE "${copy}/scripts/ci-receipt.sh" --execute --action fingerprint
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "$(REPO_ROOT="${copy}" "${copy}/scripts/ci-receipt.sh" --execute --action fingerprint)" ]
+  grep -Fq "\"fingerprint\": \"${output}\"" "${copy}/.run/ci-receipt.json"
+}

@@ -40,8 +40,6 @@ spec:
           env:
             - name: IDP_RUNTIME
               value: kind
-            - name: IDP_PUBLIC_URL
-              value: https://portal.127.0.0.1.sslip.io
             - name: IDP_API_PUBLIC_URL
               value: https://portal-api.127.0.0.1.sslip.io
             - name: HOME

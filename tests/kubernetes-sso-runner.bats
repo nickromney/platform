@@ -141,3 +141,84 @@ EOF
   grep -Fq -- '-e NODE_EXTRA_CA_CERTS=/certs/mkcert-rootCA.pem' "${DOCKER_CALLS}"
   grep -Fq 'npx playwright test' "${DOCKER_CALLS}"
 }
+
+# ADR 0014: every E2E target is gated on the toggle that decides whether its
+# backend exists, "derived in run.sh from tfvar_bool, passed into the
+# container". The gate only works if the derived value reaches the Playwright
+# process on every path the runner can take; a toggle that stops at a shell
+# variable leaves the harness on its default of true, and the suite then fails
+# on a surface the profile deliberately never deployed.
+write_all_toggles_off_tfvars() {
+  export STAGE_TFVARS_FILES="${BATS_TEST_TMPDIR}/all-off.tfvars"
+  export OPERATOR_FACTS_FILE="${BATS_TEST_TMPDIR}/no-operator-facts.json"
+  cat >"${STAGE_TFVARS_FILES}" <<'TFVARS'
+enable_headlamp            = false
+enable_victoria_logs       = false
+enable_app_repo_sentiment  = false
+enable_app_repo_subnetcalc = false
+enable_uat_apps            = false
+enable_apim_simulator      = false
+enable_grafana             = false
+enable_hubble              = false
+TFVARS
+}
+
+harness_toggle_names() {
+  sed -nE "s/.*isEnabled\('(SSO_E2E_ENABLE_[A-Z_]+)'.*/\1/p" "${REPO_ROOT}/tests/kubernetes/sso/lib/harness.ts" | LC_ALL=C sort -u
+}
+
+install_env_recording_bun() {
+  export BUN_ENV="${BATS_TEST_TMPDIR}/bun-env"
+  cat >"${TEST_BIN}/bun" <<'EOF_BUN'
+#!/usr/bin/env bash
+set -euo pipefail
+case "$*" in
+  "install --frozen-lockfile") exit 0 ;;
+  "run test --" | "run test:headed --") env | grep '^SSO_E2E_ENABLE_' | LC_ALL=C sort >"${BUN_ENV}" ;;
+  *)
+    printf 'unexpected bun args: %s\n' "$*" >&2
+    exit 2
+    ;;
+esac
+EOF_BUN
+  chmod +x "${TEST_BIN}/bun"
+}
+
+@test "every toggle the Playwright harness reads reaches the native run with the derived value" {
+  export PLATFORM_PLAYWRIGHT_MODE=native
+  export SSO_E2E_SKIP_PLAYWRIGHT_INSTALL=1
+  write_all_toggles_off_tfvars
+  install_env_recording_bun
+
+  names="$(harness_toggle_names)"
+  [ "$(printf '%s\n' "${names}" | wc -l)" -ge 9 ]
+
+  for headed in 0 1; do
+    rm -f "${BUN_ENV}"
+    HEADED="${headed}" run "${SCRIPT}" --execute
+    [ "${status}" -eq 0 ]
+
+    while IFS= read -r name; do
+      grep -Fxq "${name}=false" "${BUN_ENV}" || {
+        echo "HEADED=${headed}: ${name}=false did not reach the Playwright process; it saw:" >&2
+        cat "${BUN_ENV}" >&2
+        false
+      }
+    done <<<"${names}"
+  done
+}
+
+@test "every toggle the Playwright harness reads reaches the docker run with the derived value" {
+  export PLATFORM_PLAYWRIGHT_MODE=docker
+  write_all_toggles_off_tfvars
+
+  run "${SCRIPT}" --execute
+  [ "${status}" -eq 0 ]
+
+  while IFS= read -r name; do
+    grep -Fq -- "-e ${name}=false" "${DOCKER_CALLS}" || {
+      echo "${name}=false was not passed into the container" >&2
+      false
+    }
+  done < <(harness_toggle_names)
+}

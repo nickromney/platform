@@ -125,11 +125,10 @@ is environment difference, not Linux-only defects:
 Each wants either a container-aware assertion or the missing tool installed, and
 each is separable.
 
-GitHub CI drops its `pull_request` trigger and keeps `push: branches: [main]`
-and `workflow_dispatch`. It stops being the feedback loop and becomes the
-evidence local runs cannot produce: the protected line, and the macOS job that
-covers Bash 3.2 and BSD awk from a Linux host. Run it against a branch on demand
-with `gh workflow run ci.yml --ref <branch>`.
+GitHub CI was first cut back to `main` and on-demand runs, as the evidence
+local runs could not produce. It has since been removed altogether (see the
+note above): the only workflow left is release publishing, and the Bash 3.2 and
+version checks that the remote job carried run locally.
 
 ## Consequences
 
@@ -138,16 +137,13 @@ with `gh workflow run ci.yml --ref <branch>`.
   not down, even though remote CI runs less.
 - **You must run `make test-ci` yourself before pushing.** The hook tells you
   when the receipt is stale rather than silently running twelve minutes.
-- A PR carries no automated remote evidence unless someone dispatches the
-  workflow. Reviewers must not read "no checks" as "not tested"; the receipt is
-  the evidence, and it is local. Dispatch the workflow for anything where remote
-  confirmation matters.
-- `push: branches: [main]` is load-bearing and must not be removed. Dropping it
-  too would reproduce the dispatch-only hole. `tests/ci-workflow.bats` asserts
-  the trigger and, separately, that the receipt gate is still wired — so
-  removing the local control cannot quietly follow removing the remote one.
-- The macOS job only runs on `main` and on demand now, so Bash 3.2 regressions
-  surface later than they used to. That is the real cost of this decision.
+- A PR carries no automated remote evidence. Reviewers must not read "no
+  checks" as "not tested"; the receipt is the evidence, and it is local.
+- With no remote job behind it, the receipt gate is the only control.
+  `tests/ci-workflow.bats` asserts that it is still wired and that release
+  publishing is the only workflow, so neither can change quietly.
+- There is no macOS job any more. Bash 3.2 compatibility is checked by
+  `make lint-bash32` on every push instead of by a remote runner.
 - Receipts live in `.run/`, which is gitignored, so they are per-checkout and
   never shared. A receipt says nothing about anyone else's tree.
 
@@ -160,3 +156,16 @@ with `gh workflow run ci.yml --ref <branch>`.
 - [docs/plans/HANDOFF-20260819.md](../plans/HANDOFF-20260819.md)
 - Related: [ADR 0010](./0010-share-variant-lifecycle-and-workflow-core.md), whose
   refactor produced the CI failure that motivated this
+
+## Verified by
+
+- `make test-ci` stamps on success and pre-push verifies through lefthook: `tests/ci-workflow.bats` — "dropping pull_request leaves the local receipt gate enforcing the full suite"; "local Lefthook gate owns all verification and GitHub retains only release publishing"
+- The fingerprint follows content, so it survives a commit and not an edit: `tests/ci-workflow.bats` — "the gate receipt survives committing but not editing"; "an untracked file invalidates the receipt and an ignored one does not"; "the gate receipt leaves the real index alone"
+- The receipt is excluded from its own fingerprint explicitly: `tests/ci-workflow.bats` — "the receipt is excluded from its own fingerprint without help from .gitignore"; "a receipt kept outside the repository still stamps and verifies"
+- The suite's own tests cannot stamp the operator's receipt: `tests/makefile.bats` — "root test-ci delegates to the explicit hermetic Bats subset"
+- The text names no workflow that is gone as if it ran: `tests/adr-claims.bats` — "ADR 0011: the text does not tell anyone to run or keep a workflow that no longer exists"
+- A receipt has no expiry: `tests/ci-workflow.bats` — "a receipt has no expiry, only a tree to match"
+- Environments accumulate for one tree and reset for another: `tests/ci-workflow.bats` — "the receipt accumulates environments for one tree and resets for another"; "stamping the same tree for the same environment again succeeds and records it once"; "the devcontainer gate does not write the shared receipt itself"
+- Pre-push runs lint, then refuses a stale or missing receipt and names the command; `PLATFORM_LOCAL_CI_FULL=1` runs the suite instead: `tests/git-hooks.bats` — "pre-push runs lint, then passes only while the receipt covers the tree"; "pre-push fails on lint even when the receipt covers the tree"; "PLATFORM_LOCAL_CI_FULL=1 runs the suite in the hook and needs no receipt"; "PLATFORM_LOCAL_CI_FULL=1 fails when the suite fails, and skips the suite when lint fails"; and `tests/ci-workflow.bats` — "with no receipt, verify refuses and names the command to run"
+- The gate cannot be skipped or re-entered: `tests/git-hooks.bats` — "pre-push local CI wrapper refuses skip without running make"; "pre-push local CI wrapper refuses recursion before running make"
+- Not mechanically checked: that you ran `make test-ci` on the tree you meant to. The receipt proves a pass for a tree; it cannot prove the pass was not interrupted and re-stamped by hand, since the receipt is a local file.

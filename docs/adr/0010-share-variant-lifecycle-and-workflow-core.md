@@ -93,3 +93,12 @@ Two rules bound the extraction:
 - [docs/reviews/architecture-review-20260817.html](../reviews/architecture-review-20260817.html) — candidates 1 and 2
 - Related: [ADR 0006](./0006-operator-application-service-boundary.md), which this
   extends rather than supersedes
+
+## Verified by
+
+- The tfvar resolution order and the shared lifecycle are stated once: `tests/variant-contracts.bats` — "kind and lima resolve tfvars through one shared order"; "kind and lima share the state-reset lifecycle"; "kind and lima share check-kubeconfig lint and gitea-sync"
+- Both guided surfaces build argv through `tools/platform-workflow-core`: `tests/adr-claims.bats` — "ADR 0010: both guided surfaces build workflow argv through the shared core"
+- The subcommand is never the action: `tests/adr-claims.bats` — "ADR 0010: no guided surface passes the action where the subcommand goes"; and `tools/platform-workflow-ui/cmd/platform-workflow-ui/workflow_args_test.go` — "TestActionTravelsAsAFlagNotAsTheSubcommand"; "TestRunSubcommandIsAcceptedByTheCoreForEveryAction"
+- Both surfaces feed the core the same `options.json` facts: `tools/platform-workflow-ui/cmd/platform-workflow-ui/workflow_args_test.go` — "TestUIRulesReachTheCore"; and `tools/platform-workflow-core/args_test.go` — "TestArgsPreviewMatchesTUIContract"
+- Not mechanically checked: the rule that a body with more than three real differences stays in the adapter. Counting "real differences" is a judgement.
+- Differs from the text above: only the browser UI names the subcommand with package-level constants. The TUI passes string literals at its two call sites; the check accepts either and rejects a variable.

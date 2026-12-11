@@ -47,3 +47,10 @@ In practice:
 - [docs/ddd/sentiment-analysis.md](../ddd/sentiment-analysis.md)
 - [apps/subnetcalc/README.md](../../apps/subnetcalc/README.md)
 - [apps/sentiment/README.md](../../apps/sentiment/README.md)
+
+## Verified by
+
+- Identity reaches the app domains only at the HTTP server boundary: `tests/adr-claims.bats` — "ADR 0003: identity enters subnetcalc and sentiment only at the server boundary"
+- `lookup` stays a frontend orchestration term: `tests/adr-claims.bats` — "ADR 0003: lookup stays a frontend orchestration term, out of the subnetcalc backend"; and `tests/ddd-consistency.bats` — "ubiquitous language treats lookup as a frontend orchestration term"
+- APIM stays a separate language at the boundary: `tests/adr-claims.bats` — "ADR 0003 and 0007: APIM is mediation config for the apps, never a Go dependency in either direction"
+- Not mechanically checked: that domain tests stay focused on business rules. In both apps the calculation rules and the HTTP handlers share one Go package (`internal/app`), so there is no package boundary to assert on; the checks above work at file level.

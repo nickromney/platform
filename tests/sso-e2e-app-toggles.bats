@@ -83,3 +83,52 @@ assert "sentiment-" in spec
 assert "subnetcalc-" in spec
 PY
 }
+
+@test "every base E2E target is gated on its toggle or is a named stage-900 core surface" {
+  # ADR 0014: "Every E2E target must be gated on the toggle that decides
+  # whether its backend exists." The test above only checks that the names
+  # appear in the harness; this one checks the mapping itself, and that a new
+  # target cannot be added without either a gate or a deliberate entry in the
+  # core list below.
+  run python3 - "${REPO_ROOT}" <<'PY'
+import pathlib
+import re
+import sys
+
+harness = (pathlib.Path(sys.argv[1]) / "tests/kubernetes/sso/lib/harness.ts").read_text(encoding="utf-8")
+
+GATES = {
+    "grafana-": "INCLUDE_GRAFANA",
+    "hubble-": "INCLUDE_HUBBLE",
+    "apim-": "INCLUDE_APIM",
+    "sentiment-": "INCLUDE_SENTIMENT",
+    "subnetcalc-": "INCLUDE_SUBNETCALC",
+}
+# Surfaces stage 900 always deploys: identity, Git, GitOps, policy reporting
+# and the IDP API. They have no toggle a shipped profile turns off.
+CORE = {"keycloak", "gitea-admin", "argocd-admin", "kyverno-admin", "developer-portal-api"}
+
+body = re.search(r"export function filterTargetByEnabledApps\(target: Target\) \{\n(.*?)\n\}", harness, re.S)
+assert body, "filterTargetByEnabledApps not found"
+rules = dict(re.findall(r"if \(target\.name\.startsWith\('([^']+)'\)\) return (\w+)$", body.group(1), re.M))
+assert rules == GATES, f"target gates are {rules}, expected {GATES}"
+assert "if (target.segment === 'uat' && !INCLUDE_UAT_APPS) return false" in body.group(1), "uat targets are not gated"
+assert body.group(1).rstrip().endswith("return true"), "the filter no longer defaults to keeping core targets"
+
+base = re.search(r"export const BASE_TARGETS: Target\[\] = \[\n(.*?)\n\]\n", harness, re.S)
+assert base, "BASE_TARGETS not found"
+names = re.findall(r"name: '([^']+)'", base.group(1))
+assert len(names) >= 12, f"parsed only {len(names)} base targets"
+ungated = {name for name in names if not any(name.startswith(prefix) for prefix in GATES)}
+assert ungated == CORE, f"ungated targets {sorted(ungated)} differ from the core list {sorted(CORE)}"
+
+assert "export const TARGETS: Target[] = BASE_TARGETS.filter(filterTargetByEnabledApps)" in harness, "TARGETS no longer applies the filter"
+print(f"{len(names)} base targets: {len(names) - len(ungated)} gated, {len(ungated)} core")
+PY
+
+  [ "${status}" -eq 0 ] || {
+    echo "${output}" >&2
+    false
+  }
+  [[ "${output}" == *"gated, 5 core"* ]]
+}

@@ -45,3 +45,16 @@ setup() {
   fi
   [ -z "${stale}" ]
 }
+
+@test "list-ci-bats-tests.sh lists this repository when REPO_ROOT is not set" {
+  # make test-ci calls it by relative path with no REPO_ROOT. The list must
+  # come from the checkout the script lives in, whatever the caller's cwd.
+  expected="$("${REPO_ROOT}/scripts/list-ci-bats-tests.sh" --execute)"
+  [ -n "${expected}" ]
+
+  cd "${BATS_TEST_TMPDIR}"
+  run env -u REPO_ROOT -u CI_GATE_BACKLOG_FILE "${REPO_ROOT}/scripts/list-ci-bats-tests.sh" --execute
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "${expected}" ]
+}

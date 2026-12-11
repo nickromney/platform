@@ -30,6 +30,28 @@ generation and parsing engine is
 [`scripts/lib/mutation.sh`](../scripts/lib/mutation.sh), covered by
 [`tests/mutation-lib.bats`](../tests/mutation-lib.bats).
 
+### Sandbox
+
+A mutant is the script with one guard flipped, so a suite that inherits the
+operator's `PATH` and `HOME` hands every flipped guard the real machine. The
+runner therefore does two things before it mutates anything:
+
+- It puts refusing stubs first on `PATH` for `docker`, `podman`, `nerdctl`,
+  `kind`, `k3d`, `kubectl`, `helm`, `terraform`, `tofu`, `terragrunt`,
+  `limactl` and `colima`. A call that reaches one is refused and written to
+  `guard-calls.log` in the report directory. If the unmutated baseline reaches
+  one, the run stops; stub the tool in the suite, or pass `--allow-tool NAME`
+  for a read-only use.
+- It refuses to mutate a script that deletes recursively or names one of those
+  tools unless every oracle suite carries a `# mutation-sandbox:` comment
+  saying how it keeps `HOME`, the workspace and external commands inside
+  `BATS_TEST_TMPDIR`. [`tests/reset-local-state.bats`](../tests/reset-local-state.bats)
+  is the worked example: its `setup` exports those roots and fails the test if
+  they are not under the temp dir.
+
+Both are covered by [`tests/mutation-runner.bats`](../tests/mutation-runner.bats).
+The stubs cannot fence a bare `rm -rf`; the marker is what stands for that.
+
 ### Choosing the oracle
 
 By default the runner uses `tests/<script-stem>*.bats`. When the suite is named

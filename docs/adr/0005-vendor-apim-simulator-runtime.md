@@ -64,3 +64,7 @@ Treat the vendored subtree as:
 - [docs/ddd/contracts.md](../ddd/contracts.md)
 - Current history: `e8230c5` introduced vendoring in `platform`; `548c260`
   narrowed the subtree further into the current runtime-oriented shape.
+
+## Verified by
+
+- Superseded by ADR 0007. The one claim that survives, that the vendored subtree and its metadata do not come back: `tests/adr-claims.bats` — "ADR 0007: the vendored APIM subtree and its metadata stay removed and unreferenced"

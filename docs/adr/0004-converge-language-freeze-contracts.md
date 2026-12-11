@@ -53,3 +53,8 @@ Keep the ratified distinctions that matter most:
 - [tests/ddd-consistency.bats](../../tests/ddd-consistency.bats)
 - Current history: `63878e2` introduced the first DDD vocabulary pass and
   `f74dd5f` added the consistency plan and contract catalog.
+
+## Verified by
+
+- The ratified vocabulary is the one in the glossary: `tests/ddd-consistency.bats` — "ubiquitous language auth method values match the glossary-approved enum vocabulary"; "ubiquitous language confines Easy Auth to the Identity And Access section"; "ubiquitous language ratifies variant adapter contracts"
+- Not mechanically checked: the freeze on external endpoints, headers, enum values and payload keys. `docs/ddd/contracts.md` lists them in prose and no test compares that list with the running handlers.

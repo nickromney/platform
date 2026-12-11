@@ -358,9 +358,18 @@ printf '%s\n' "\$*" >>"${log_file}"
 EOF
   chmod +x "${bats_stub}"
 
+  # This run passes on a stub, so it stamps. It must stamp a receipt of its
+  # own: writing .run/ci-receipt.json here would hand the pre-push hook a valid
+  # receipt for a tree whose suite never ran, or had just failed.
+  live_receipt="${REPO_ROOT}/.run/ci-receipt.json"
+  live_before="$(cat "${live_receipt}" 2>/dev/null || printf 'absent')"
+
+  export CI_RECEIPT_FILE="${BATS_TEST_TMPDIR}/receipt.json"
   run make -C "${REPO_ROOT}" test-ci BATS_BIN="${bats_stub}"
 
   [ "${status}" -eq 0 ]
+  [ -f "${CI_RECEIPT_FILE}" ]
+  [ "$(cat "${live_receipt}" 2>/dev/null || printf 'absent')" = "${live_before}" ]
 
   run cat "${log_file}"
 

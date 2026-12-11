@@ -71,3 +71,11 @@ vendoring integrity check compares against upstream.
 - There is no browsable software catalog UI. If one becomes worth its cost
   again, it should be a client of IDP Core rather than a second source of
   catalog truth.
+
+## Verified by
+
+- Nothing outside the historical record (`docs/`, `tests/artifacts/`) references Backstage, apart from a pinned list of files that say it is gone and the APIM simulator's upstream descriptor: `tests/adr-claims.bats` — "ADR 0016: nothing outside the historical record references Backstage"
+- The app, its toggle, its Cilium ports, its Yarn workspace and the per-app catalog descriptors are gone: `tests/adr-claims.bats` — "ADR 0016: the Backstage app, its toggles, ports, host and Yarn workspace are gone"; and `kubernetes/kind/tests/render-operator-overrides.bats` — "render-operator-overrides no longer writes a Backstage toggle"
+- The `idp` namespace policy admits only the SSO proxies on 8080 and DNS egress: `tests/platform-security-policies.bats` — "IDP Cilium policy only admits SSO proxies and only resolves DNS"
+- The scaffolder's replacement exists and works against a stub Gitea: `tests/adr-claims.bats` — "ADR 0016: the scaffolder's replacement exists end to end"; and `tests/scaffold-platform-service.bats` — "scaffold-service creates the Gitea repo and pushes the rendered template to main"
+- IDP Core refuses the retired portal origin: `apps/idp-core/app/internal/app/server_test.go` — "TestCORSRejectsTheRetiredBackstagePortalOrigin"

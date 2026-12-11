@@ -1,9 +1,92 @@
 #!/usr/bin/env bats
+#
+# mutation-sandbox: setup exports HOME and the workspace roots under
+# BATS_TEST_TMPDIR before any test body runs and fails the test if they are not
+# there; docker, podman, kind, kubectl, limactl, npm and pip are recording
+# stubs first on PATH. The script under test deletes what it finds under those
+# roots and prunes Docker, so nothing here may resolve to the operator's own.
 
 setup() {
   source "$(git -C "$(dirname "${BATS_TEST_FILENAME}")" rev-parse --show-toplevel)/tests/test_helper.bash"
   setup_repo_root
   export SCRIPT="${REPO_ROOT}/scripts/reset-local-state.sh"
+
+  # Every test runs with a recording docker first on PATH. This script prunes
+  # Docker when a single integer guard says so, and a suite that inherits the
+  # operator's PATH hands a broken guard the real daemon: mutation testing did
+  # exactly that and ran `docker system prune -af` on the host. The default
+  # stub reports an unreachable daemon and records every call it receives.
+  export DOCKER_LOG="${BATS_TEST_TMPDIR}/docker-calls.log"
+  export DOCKER_STUB_DIR="${BATS_TEST_TMPDIR}/docker-stub"
+  : >"${DOCKER_LOG}"
+  install_docker_stub unreachable
+
+  # Tools this script asks (npm, pip) or could be changed to call. Each records
+  # and fails, so the real one is never asked where its cache lives.
+  export TOOL_LOG="${BATS_TEST_TMPDIR}/tool-calls.log"
+  : >"${TOOL_LOG}"
+  local tool
+  for tool in podman kind kubectl limactl npm pip; do
+    printf '#!/bin/sh\nprintf "%%s\\n" "%s $*" >>"%s"\nexit 1\n' "${tool}" "${TOOL_LOG}" >"${DOCKER_STUB_DIR}/${tool}"
+    chmod +x "${DOCKER_STUB_DIR}/${tool}"
+  done
+  export PATH="${DOCKER_STUB_DIR}:${PATH}"
+
+  # Defaults for a test that forgets to pass them: every root the script
+  # deletes under is inside the test's temp dir before the body runs.
+  export HOME="${BATS_TEST_TMPDIR}/home"
+  export RESET_LOCAL_STATE_WORKSPACE_ROOT="${BATS_TEST_TMPDIR}/workspace"
+  export RESET_LOCAL_STATE_GIT_ROOT="${BATS_TEST_TMPDIR}/workspace"
+  mkdir -p "${HOME}" "${RESET_LOCAL_STATE_WORKSPACE_ROOT}"
+  assert_sandboxed
+}
+
+assert_sandboxed() {
+  local name
+  for name in HOME RESET_LOCAL_STATE_WORKSPACE_ROOT RESET_LOCAL_STATE_GIT_ROOT; do
+    if [[ "${!name}" != "${BATS_TEST_TMPDIR}/"* ]]; then
+      printf 'refusing to run: %s=%s is outside BATS_TEST_TMPDIR\n' "${name}" "${!name}" >&2
+      return 1
+    fi
+  done
+  [[ "$(command -v docker)" == "${DOCKER_STUB_DIR}/docker" ]] || {
+    printf 'refusing to run: docker resolves to %s, not the stub\n' "$(command -v docker)" >&2
+    return 1
+  }
+}
+
+# install_docker_stub <reachable|unreachable|hangs>
+install_docker_stub() {
+  mkdir -p "${DOCKER_STUB_DIR}"
+  {
+    printf '#!/usr/bin/env bash\n'
+    printf 'mode=%q\n' "${1}"
+    printf 'log=%q\n' "${DOCKER_LOG}"
+    cat <<'STUB'
+if [[ "${1:-}" == "info" ]]; then
+  case "${mode}" in
+    reachable) exit 0 ;;
+    hangs) exec sleep 30 ;;
+    *) exit 1 ;;
+  esac
+fi
+printf '%s\n' "$*" >>"${log}"
+# The cache container is usually absent, so removing it fails.
+[[ "${1:-}" == "rm" ]] && exit 1
+exit 0
+STUB
+  } >"${DOCKER_STUB_DIR}/docker"
+  chmod +x "${DOCKER_STUB_DIR}/docker"
+}
+
+reset_local_state() {
+  assert_sandboxed
+  run env \
+    HOME="${TEST_HOME}" \
+    RESET_LOCAL_STATE_WORKSPACE_ROOT="${TEST_WORKSPACE}" \
+    RESET_LOCAL_STATE_GIT_ROOT="${TEST_WORKSPACE}" \
+    DOCKER_PRUNE_ESTIMATE_SCRIPT="${BATS_TEST_TMPDIR}/no-estimate.sh" \
+    "$@"
 }
 
 make_fake_workspace() {
@@ -205,3 +288,242 @@ EOF
   [[ "${output}" == *"platform-local-image-cache"* ]]
   [[ "${output}" == *"docker system prune -af"* ]]
 }
+
+@test "reset-local-state execute without --include-docker never calls docker" {
+  make_fake_workspace
+  make_fake_home
+  install_docker_stub reachable
+
+  reset_local_state "${SCRIPT}" --execute --include-host-caches --include-kubeconfigs
+
+  [ "${status}" -eq 0 ]
+  [ ! -s "${DOCKER_LOG}" ]
+  [[ "${output}" != *"Docker actions"* ]]
+  [[ "${output}" != *"docker cleanup"* ]]
+}
+
+@test "reset-local-state execute with --include-docker removes the cache container and prunes builder and system, not volumes" {
+  make_fake_workspace
+  make_fake_home
+  install_docker_stub reachable
+
+  reset_local_state CACHE_CONTAINER_NAME=demo-cache "${SCRIPT}" --execute --include-docker
+
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${DOCKER_LOG}")" = "rm -f demo-cache
+builder prune -af
+system prune -af" ]
+  [[ "${output}" == *"  remove container: demo-cache"* ]]
+  [[ "${output}" != *"docker volume prune"* ]]
+  [[ "${output}" != *"WARN docker daemon not reachable"* ]]
+}
+
+@test "reset-local-state prunes volumes only when --include-docker-volumes is given" {
+  make_fake_workspace
+  make_fake_home
+  install_docker_stub reachable
+
+  reset_local_state "${SCRIPT}" --execute --include-docker-volumes
+
+  [ "${status}" -eq 0 ]
+  [ "$(cat "${DOCKER_LOG}")" = "rm -f platform-local-image-cache
+builder prune -af
+system prune -af
+volume prune -f" ]
+  [[ "${output}" == *"  docker volume prune -f"* ]]
+  [[ "${output}" == *"include docker: 1"* ]]
+  [[ "${output}" == *"include docker volumes: 1"* ]]
+}
+
+@test "reset-local-state skips docker cleanup and the estimate when the daemon is unreachable" {
+  make_fake_workspace
+  make_fake_home
+  estimate_stub="${BATS_TEST_TMPDIR}/estimate.sh"
+  printf '#!/usr/bin/env bash\nprintf "Docker prune estimate\\n"\n' >"${estimate_stub}"
+  chmod +x "${estimate_stub}"
+
+  reset_local_state DOCKER_PRUNE_ESTIMATE_SCRIPT="${estimate_stub}" "${SCRIPT}" --execute --include-docker-volumes
+
+  [ "${status}" -eq 0 ]
+  [ ! -s "${DOCKER_LOG}" ]
+  [[ "${output}" == *"WARN docker daemon not reachable; skipping docker cleanup"* ]]
+  [[ "${output}" == *"  note: docker prune estimate unavailable in the current shell"* ]]
+  [[ "${output}" != *"Docker prune estimate"* ]]
+  [ ! -e "${TEST_WORKSPACE}/.run" ]
+}
+
+@test "reset-local-state reports the estimate as unavailable when the daemon answers but the estimate script is missing" {
+  make_fake_workspace
+  make_fake_home
+  install_docker_stub reachable
+
+  reset_local_state DOCKER_PRUNE_ESTIMATE_SCRIPT="${BATS_TEST_TMPDIR}/absent.sh" "${SCRIPT}" --dry-run --include-docker
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"  note: docker prune estimate unavailable in the current shell"* ]]
+  [ ! -s "${DOCKER_LOG}" ]
+}
+
+@test "reset-local-state gives up on a daemon that does not answer within the timeout" {
+  make_fake_workspace
+  make_fake_home
+  install_docker_stub hangs
+
+  SECONDS=0
+  reset_local_state RESET_LOCAL_STATE_DOCKER_READY_TIMEOUT_SECONDS=1 "${SCRIPT}" --execute --include-docker
+
+  [ "${status}" -eq 0 ]
+  [ "${SECONDS}" -lt 20 ]
+  [[ "${output}" == *"WARN docker daemon not reachable; skipping docker cleanup"* ]]
+  [ ! -s "${DOCKER_LOG}" ]
+}
+
+@test "reset-local-state sizes read as whole KiB below 1024 and two-decimal MiB above" {
+  make_fake_workspace
+  make_fake_home
+  dd if=/dev/zero of="${TEST_WORKSPACE}/.run/demo/big.bin" bs=1024 count=3072 2>/dev/null
+
+  reset_local_state "${SCRIPT}" --dry-run
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" =~ "${TEST_WORKSPACE}/.run"\ \([0-9]+\.[0-9][0-9]\ MiB\) ]]
+  [[ "${output}" =~ "${TEST_WORKSPACE}/infra/.terraform"\ \([0-9]+\ KiB\) ]]
+  [[ "${output}" =~ total:\ [0-9]+\.[0-9][0-9]\ MiB ]]
+  [[ "${output}" != *"GiB"* && "${output}" != *"PiB"* ]]
+}
+
+@test "reset-local-state treats nothing as tracked when the workspace is not a git repository" {
+  make_fake_home
+  export TEST_WORKSPACE="${BATS_TEST_TMPDIR}/plain"
+  mkdir -p "${TEST_WORKSPACE}/.run" "${TEST_WORKSPACE}/dist"
+
+  reset_local_state "${SCRIPT}" --execute
+
+  [ "${status}" -eq 0 ]
+  [ ! -e "${TEST_WORKSPACE}/.run" ]
+  [ ! -e "${TEST_WORKSPACE}/dist" ]
+  [[ "${output}" != *"Skipping tracked"* ]]
+  # Nothing skipped means no trailing section, so no run of blank lines.
+  [[ "${output}" != *$'\n\n\n'* ]]
+}
+
+@test "reset-local-state lists only host caches that exist, and an override stops the tool being asked" {
+  make_fake_workspace
+  make_fake_home
+  mkdir -p "${TEST_HOME}/npm-override" "${TEST_HOME}/npm-reported" "${TEST_HOME}/pip-override" "${TEST_HOME}/pip-reported"
+  stub_bin="${BATS_TEST_TMPDIR}/tool-stubs"
+  mkdir -p "${stub_bin}"
+  # shellcheck disable=SC2016 # the stubs expand HOME when they run
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${HOME}/npm-reported"\n' >"${stub_bin}/npm"
+  # shellcheck disable=SC2016
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${HOME}/pip-reported"\n' >"${stub_bin}/pip"
+  chmod +x "${stub_bin}/npm" "${stub_bin}/pip"
+
+  reset_local_state PATH="${stub_bin}:${PATH}" \
+    RESET_LOCAL_STATE_NPM_CACHE_DIR="${TEST_HOME}/npm-override" \
+    RESET_LOCAL_STATE_PIP_CACHE_DIR="${TEST_HOME}/pip-override" \
+    RESET_LOCAL_STATE_UV_CACHE_DIR="${TEST_HOME}/uv-not-there" \
+    "${SCRIPT}" --dry-run --include-host-caches
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"${TEST_HOME}/npm-override"* ]]
+  [[ "${output}" == *"${TEST_HOME}/pip-override"* ]]
+  [[ "${output}" != *"npm-reported"* ]]
+  [[ "${output}" != *"pip-reported"* ]]
+  [[ "${output}" != *"uv-not-there"* ]]
+  [[ "${output}" != *"Library/Caches/uv"* ]]
+}
+
+@test "reset-local-state survives a cache tool that fails when asked" {
+  make_fake_workspace
+  make_fake_home
+  stub_bin="${BATS_TEST_TMPDIR}/tool-stubs"
+  mkdir -p "${stub_bin}"
+  printf '#!/usr/bin/env bash\nexit 3\n' >"${stub_bin}/npm"
+  printf '#!/usr/bin/env bash\nexit 3\n' >"${stub_bin}/pip"
+  chmod +x "${stub_bin}/npm" "${stub_bin}/pip"
+
+  reset_local_state PATH="${stub_bin}:${PATH}" "${SCRIPT}" --dry-run --include-host-caches
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"${TEST_HOME}/.npm"* ]]
+  [[ "${output}" == *"${TEST_HOME}/Library/Caches/pip"* ]]
+}
+
+@test "reset-local-state finds its repository when REPO_ROOT is not exported" {
+  make_fake_workspace
+  make_fake_home
+
+  cd "${BATS_TEST_TMPDIR}" || return 1
+  run env -u REPO_ROOT \
+    HOME="${TEST_HOME}" \
+    RESET_LOCAL_STATE_WORKSPACE_ROOT="${TEST_WORKSPACE}" \
+    RESET_LOCAL_STATE_GIT_ROOT="${TEST_WORKSPACE}" \
+    "${SCRIPT}" --dry-run
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"Cold-start reset preview"* ]]
+}
+
+@test "reset-local-state skips host caches rather than failing when HOME cannot be resolved" {
+  make_fake_workspace
+  cache="${BATS_TEST_TMPDIR}/some-cache"
+  mkdir -p "${cache}"
+
+  run env \
+    HOME="${BATS_TEST_TMPDIR}/no-such-home" \
+    RESET_LOCAL_STATE_WORKSPACE_ROOT="${TEST_WORKSPACE}" \
+    RESET_LOCAL_STATE_GIT_ROOT="${TEST_WORKSPACE}" \
+    RESET_LOCAL_STATE_UV_CACHE_DIR="${cache}" \
+    RESET_LOCAL_STATE_NPM_CACHE_DIR="${cache}" \
+    RESET_LOCAL_STATE_PIP_CACHE_DIR="${cache}" \
+    "${SCRIPT}" --execute --include-host-caches
+
+  # The npm and pip overrides keep the real tools from being asked: `npm config
+  # get cache` creates HOME as a side effect, which would hide this case.
+  [ "${status}" -eq 0 ]
+  [ ! -e "${BATS_TEST_TMPDIR}/no-such-home" ]
+  [ -d "${cache}" ]
+  [ ! -e "${TEST_WORKSPACE}/.run" ]
+}
+
+# Accepted equivalents for scripts/reset-local-state.sh (mutation survivors
+# that change no behaviour a test can observe):
+# - path_is_tracked `git ls-files ... || true`, both operators: the status of a
+#   command substitution inside [[ -n ]] is discarded either way.
+# - append_host_cache_path `|| return 0` on resolving the cache's parent: the
+#   caller has already tested the path with -e, so the cd cannot fail.
+# - docker_info_with_timeout `-ge` -> `-gt`: gives up one poll later, a timing
+#   difference only; and the `|| true` guards on kill and wait, which are
+#   builtins and run where errexit is off (docker_ready is only ever called as
+#   a condition).
+# - run_execute `docker rm -f ... || true` -> `&& true`: bash exempts the left
+#   of an && list from errexit. The `|| false` form is killed.
+
+@test "the suite refuses to run a test whose HOME or workspace is outside its temp dir" {
+  HOME="/Users/someone" run assert_sandboxed
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"HOME=/Users/someone is outside BATS_TEST_TMPDIR"* ]]
+
+  RESET_LOCAL_STATE_WORKSPACE_ROOT="${REPO_ROOT}" run assert_sandboxed
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"RESET_LOCAL_STATE_WORKSPACE_ROOT="* ]]
+
+  PATH="/usr/bin:/bin" run assert_sandboxed
+  [ "${status}" -eq 1 ]
+
+  run assert_sandboxed
+  [ "${status}" -eq 0 ]
+}
+
+@test "no test in this file ever reaches a cluster or container tool" {
+  make_fake_workspace
+  make_fake_home
+  install_docker_stub reachable
+
+  reset_local_state "${SCRIPT}" --execute --include-host-caches --include-kubeconfigs --include-docker-volumes
+
+  [ "${status}" -eq 0 ]
+  ! grep -Eq '^(podman|kind|kubectl|limactl) ' "${TOOL_LOG}"
+}
+

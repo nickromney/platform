@@ -17,10 +17,15 @@ section_occurrence_count() {
   ' "${GLOSSARY}" | rg -o "${pattern}" | wc -l | tr -d '[:space:]'
 }
 
+# Rows are matched as fixed strings. As regexes these were written with `\\|`
+# inside single quotes, which ripgrep reads as a literal backslash followed by
+# alternation; one alternative was a bare `$`, so they matched any glossary.
+
 @test "ubiquitous language auth method values match the glossary-approved enum vocabulary" {
-  run rg -n '^\\| auth method \\| the backend auth strategy \\| `none`, `api_key`, `jwt`, `azure_swa`, `apim`, `azure_ad`\\. \\|$' "${GLOSSARY}"
+  run grep -Fx -- '| auth method | the backend auth strategy | `none, api_key, jwt, azure_swa, apim, azure_ad`. |' "${GLOSSARY}"
 
   [ "${status}" -eq 0 ]
+  [ "$(printf '%s\n' "${output}" | wc -l | tr -d '[:space:]')" -eq 1 ]
 }
 
 @test "ubiquitous language confines Easy Auth to the Identity And Access section" {
@@ -32,7 +37,7 @@ section_occurrence_count() {
 }
 
 @test "ubiquitous language treats lookup as a frontend orchestration term" {
-  run rg -n '^\\| lookup \\| the frontend'"'"'s combined query over validation, private-range, Cloudflare, and subnet-info checks \\| Frontend orchestration term; not a backend domain concept pre-launch\\. \\|$' "${GLOSSARY}"
+  run grep -Fx -- "| lookup | the frontend's combined query over validation, private-range, Cloudflare, and subnet-info checks | Frontend orchestration term; not a backend domain concept pre-launch. |" "${GLOSSARY}"
 
   [ "${status}" -eq 0 ]
 
