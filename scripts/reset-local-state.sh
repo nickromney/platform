@@ -277,9 +277,6 @@ print_path_group() {
 
 print_skipped_paths() {
   local path=""
-  if [[ "${#skipped_tracked_paths[@]}" -eq 0 ]]; then
-    return 0
-  fi
 
   printf '%s\n' "Skipping tracked path(s):"
   for path in ${skipped_tracked_paths[@]+"${skipped_tracked_paths[@]}"}; do
@@ -312,10 +309,6 @@ docker_ready() {
 }
 
 print_docker_plan() {
-  if [[ "${INCLUDE_DOCKER}" -ne 1 ]]; then
-    return 0
-  fi
-
   printf '%s\n' "Docker actions:"
   printf '  remove container: %s\n' "${CACHE_CONTAINER_NAME}"
   printf '  docker builder prune -af\n'

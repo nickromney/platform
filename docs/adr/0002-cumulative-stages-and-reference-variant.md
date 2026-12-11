@@ -68,3 +68,10 @@ language:
 - [docs/ddd/ubiquitous-language.md](../ddd/ubiquitous-language.md)
 - Current history: `platform` started with the staged kind path in place; later
   history added Lima while preserving the staged operator model.
+
+## Verified by
+
+- Stages are cumulative, so a capability an earlier stage turns on stays on at every later stage: `tests/check-stage-monotonicity.bats` — "in every shipped ladder, regressing any enabled capability at any later stage is caught"; "a capability turned off at a later stage fails and names the key and the stage"; "a later stage that stops stating a capability falls back to the default and is caught"
+- Every variant runs that one shared checker: `tests/kubernetes-stage-monotonicity-adapter.bats` — "adapter variants call the shared stage monotonicity checker directly"
+- Variants layer their stage tfvars in one shared order: `tests/variant-contracts.bats` — "kind and lima resolve tfvars through one shared order"
+- Not mechanically checked: that `kind` is the reference variant and carries the strongest verification burden. That is a statement about where confidence comes from, with no single file to assert on.

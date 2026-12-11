@@ -85,3 +85,10 @@ HTTP and JSON directly.
   runtime is not described as FastAPI or Vite in registry metadata.
 - Subnetcalc auth remains server-side: `/api/whoami` accepts a bearer token and
   exposes only selected safe claims.
+
+## Verified by
+
+- The default apps are Go-only trees with no npm or Python surface: `tests/sentiment-go-only.bats` — "sentiment app tree contains only the canonical Go app surface"; and `tests/subnetcalc-go-only.bats` — "subnetcalc app tree contains only the canonical Go app surface"
+- Direct Go dependencies are local modules plus the documented exceptions: `tests/app-layout-consistency.bats` — "in-scope Go apps keep direct dependencies local and documented"
+- The image catalog builds the workload images from the Go app roots: `tests/sentiment-go-only.bats` — "sentiment image catalog builds only Go sentiment images"; and `tests/subnetcalc-go-only.bats` — "subnetcalc image catalog builds only Go subnetcalc images"
+- The Backstage exception is gone: see ADR 0016.

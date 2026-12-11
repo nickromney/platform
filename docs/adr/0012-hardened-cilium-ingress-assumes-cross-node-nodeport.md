@@ -131,3 +131,9 @@ profile or an operator-selectable kind path. Single-node is serviceable on the
 Cilium Gateway path because host 443 maps to the Envoy listener on the node
 host network: there is no NodePort hop to get wrong. `local-8gb` still does not
 set `worker_count`; kind already defaults to one node.
+
+## Verified by
+
+- `reserved:world` is admitted only on the published listener ports of `platform-gateway-hardened` (443) and `gitea-hardened` (3000, 22, 2222), and no policy hardcodes a container bridge CIDR: `tests/adr-claims.bats` — "ADR 0012: reserved:world is admitted only on published listener ports"
+- No shipped preset sets `worker_count`: `tests/adr-claims.bats` — "ADR 0012: no shipped preset changes node topology"; and `tests/platform-workflow.bats` — "local-8gb does not change node topology, which stays an explicit opt-in"
+- Not mechanically checked: the identity a packet resolves to on a given topology, and the 302/000 results in Evidence. Both need a running cluster with Cilium; `terraform/kubernetes/tests/node_topology.tftest.hcl` covers only that `worker_count = 0` still renders.

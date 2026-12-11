@@ -65,3 +65,9 @@ number of apps and the current seam depth.
 - [apps/shared/apphttp/](../../apps/shared/apphttp/)
 - Architecture review 2026-05-24: candidates B and C in
   [docs/plans/archive/architecture-review-20260524.md](../plans/archive/architecture-review-20260524.md)
+
+## Verified by
+
+- `apphttp` does not depend on `idpauth` and has no `RequireAuth`: `tests/adr-claims.bats` — "ADR 0009: apphttp never depends on idpauth and grows no auth middleware"
+- The middleware, session writers and browser bundle live in `idpauth`: `tests/adr-claims.bats` — "ADR 0009: the middleware, session writers and browser bundle are declared in idpauth"
+- The circular import itself needs no test: the Go compiler rejects it.

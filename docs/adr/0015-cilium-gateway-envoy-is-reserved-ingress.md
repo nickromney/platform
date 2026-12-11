@@ -81,3 +81,10 @@ Kind stages enable this mode from stage 100. NGINX Gateway Fabric remains
 in-tree as the pre-cutover migration reference (manifests, CRDs, prune logic,
 and tofu tests). It is not a supported kind operator path and is not restored
 by any workflow network profile.
+
+## Verified by
+
+- The set admits `reserved:ingress`, not host: `tests/platform-security-policies.bats` — "Cilium gateway ingress policy admits the Envoy identity rather than host"
+- Each document names one namespace's backend and its ports, with no cluster-wide selector and no egress: `tests/adr-claims.bats` — "ADR 0015: every Cilium gateway ingress rule names its backend and its port"; and `tests/platform-security-policies.bats` — "Cilium gateway ingress policy only selects endpoints another policy already restricts"
+- The set ships only in Cilium Gateway mode: `kubernetes/kind/tests/sync-gitea-policies.bats` — "platform gateway render ships the reserved ingress policy only in cilium mode"
+- Not mechanically checked: the 503 to 302 result and the drop identity. Both need a running cluster.

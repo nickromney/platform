@@ -67,3 +67,10 @@ clears the Keycloak session another relies on. Docker memory 6.28 GiB of an
 
 Before the gates: the same cluster reported a clean health check while the suite
 was blocked at its first target.
+
+## Verified by
+
+- Every toggle the Playwright harness gates on is derived by the runner and reaches the browser process in native, headed and docker modes: `tests/kubernetes-sso-runner.bats` — "every toggle the Playwright harness reads reaches the native run with the derived value"; "every toggle the Playwright harness reads reaches the docker run with the derived value"
+- Every base target is gated on its toggle, or is one of five named stage-900 core surfaces: `tests/sso-e2e-app-toggles.bats` — "every base E2E target is gated on its toggle or is a named stage-900 core surface"
+- The working suite needs data rather than a 200: `tests/sso-e2e-app-toggles.bats` — "SSO working suite requires a data contract for every smoke target"
+- Not mechanically checked: that a cluster is working. By this ADR's own definition that takes `check-sso-e2e` against a live cluster, which the local gate does not have.

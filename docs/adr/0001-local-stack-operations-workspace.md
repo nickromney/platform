@@ -59,3 +59,8 @@ That means:
 - Current history: the `platform` initial commit `23b2689` already contained
   both `apps/subnet-calculator` and `kubernetes/kind`, which is consistent
   with the earlier `subnetcalc`-first lineage.
+
+## Verified by
+
+- The root entrypoints route to focused workflows instead of operating one stack: `tests/makefile.bats` — "root make help is informational and points to focused Makefiles"; "root prereqs and test are informational entrypoints"; "root prereqs and test list every top-level app Makefile entrypoint"
+- Not mechanically checked: that root wording stays in operator language (solution, variant, stage, readiness, ownership). That is a naming convention, and the glossary checks under ADR 0004 are the nearest gate.

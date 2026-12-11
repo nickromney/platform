@@ -272,6 +272,12 @@ SSO_E2E_ENABLE_UAT_APPS="${SSO_E2E_ENABLE_UAT_APPS:-$(tfvar_bool enable_uat_apps
 SSO_E2E_ENABLE_APIM="${SSO_E2E_ENABLE_APIM:-$(tfvar_bool enable_apim_simulator true)}"
 SSO_E2E_ENABLE_GRAFANA="${SSO_E2E_ENABLE_GRAFANA:-$(tfvar_bool enable_grafana true)}"
 SSO_E2E_ENABLE_HUBBLE="${SSO_E2E_ENABLE_HUBBLE:-$(tfvar_bool enable_hubble true)}"
+# Exported so the native Playwright run sees every derived toggle. The native
+# invocations below name only some of them inline; without the export the rest
+# stayed shell-local and the harness fell back to its default of true.
+export SSO_E2E_ENABLE_HEADLAMP SSO_E2E_ENABLE_VICTORIA_LOGS SSO_E2E_ENABLE_MCP \
+  SSO_E2E_ENABLE_SENTIMENT SSO_E2E_ENABLE_SUBNETCALC SSO_E2E_ENABLE_UAT_APPS \
+  SSO_E2E_ENABLE_APIM SSO_E2E_ENABLE_GRAFANA SSO_E2E_ENABLE_HUBBLE
 SSO_E2E_KEYCLOAK_REALM_VALUE="${SSO_E2E_KEYCLOAK_REALM:-$(tfvar_value keycloak_realm platform)}"
 SSO_E2E_BASE_PORT_VALUE="${SSO_E2E_BASE_PORT:-$(tfvar_value gateway_https_host_port 443)}"
 SSO_E2E_HOST_RESOLVER_RULES_VALUE="${SSO_E2E_HOST_RESOLVER_RULES:-}"

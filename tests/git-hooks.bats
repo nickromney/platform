@@ -338,3 +338,139 @@ EOF
   [ "$status" -ne 0 ]
   [[ "$output" == *"skip requested"* ]]
 }
+
+@test "staged kind tfvars checker passes clean files and says how many it checked" {
+  write_repo_file "kubernetes/kind/stages/998-hook-test.tfvars" <<'EOF'
+enable_sso   = true
+enable_gitea = false
+EOF
+  write_repo_file "kubernetes/kind/stages/997-hook-test.tfvars" <<'EOF'
+enable_sso = false
+EOF
+
+  run "${TEST_REPO}/scripts/hooks/check-staged-tfvars.sh" --execute \
+    "kubernetes/kind/stages/998-hook-test.tfvars" "kubernetes/kind/stages/997-hook-test.tfvars"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "OK   kind tfvars duplicate attributes: 2 staged file(s)" ]
+}
+
+@test "staged kind tfvars checker does not report OK when a file has a duplicate" {
+  local file="kubernetes/kind/stages/999-hook-test.tfvars"
+  write_repo_file "${file}" <<'EOF'
+enable_sso = true
+enable_sso = false
+EOF
+
+  run "${TEST_REPO}/scripts/hooks/check-staged-tfvars.sh" --execute "${file}"
+
+  [ "${status}" -eq 1 ]
+  [[ "${output}" != *"OK   kind tfvars duplicate attributes"* ]]
+}
+
+# ADR 0011: pre-push runs lint and then verifies the receipt; it runs the suite
+# itself only when PLATFORM_LOCAL_CI_FULL=1. These drive the hook end to end in
+# a throwaway repository, with `uv run ... make <goal>` stubbed and the real
+# receipt script.
+receipt_hook_repo() {
+  cp "${REPO_ROOT}/scripts/ci-receipt.sh" "${TEST_REPO}/scripts/ci-receipt.sh"
+  cat >"${TEST_BIN}/uv" <<'EOF'
+#!/usr/bin/env bash
+goal="${*: -1}"
+printf '%s\n' "${goal}" >>"${UV_GOALS}"
+case " ${UV_FAIL_GOALS:-} " in
+  *" ${goal} "*) exit 1 ;;
+esac
+exit 0
+EOF
+  chmod +x "${TEST_BIN}/uv"
+  (
+    cd "${TEST_REPO}" || exit
+    git init -q
+    git config user.email test@example.com
+    git config user.name Test
+    git config commit.gpgsign false
+    printf 'one\n' >tracked.txt
+    git add -A
+    git commit -qm initial
+  )
+  export UV_GOALS="${BATS_TEST_TMPDIR}/uv-goals"
+  : >"${UV_GOALS}"
+}
+
+# REPO_ROOT is cleared because the receipt script honours it and this suite
+# exports the real repository's.
+pre_push_hook() {
+  run env -u REPO_ROOT -u PLATFORM_LOCAL_CI_IN_PROGRESS -u PLATFORM_SKIP_HOOKS -u CI_RECEIPT_FILE \
+    -u PLATFORM_GATE_ENVIRONMENTS "PATH=${TEST_BIN}:${PATH}" "$@" \
+    "${TEST_REPO}/scripts/hooks/run-local-ci.sh" --execute
+}
+
+@test "pre-push runs lint, then passes only while the receipt covers the tree" {
+  receipt_hook_repo
+
+  # No receipt yet: refused, and the suite was not run inside the hook.
+  pre_push_hook PLATFORM_LOCAL_CI_FULL=0
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"make lint && the make test-ci receipt for this tree"* ]]
+  [[ "${output}" == *"no gate receipt at ${TEST_REPO}/.run/ci-receipt.json"* ]]
+  [[ "${output}" == *"FAIL pre-push gate failed: the make test-ci receipt"* ]]
+  [ "$(cat "${UV_GOALS}")" = "lint" ]
+
+  REPO_ROOT="${TEST_REPO}" run "${TEST_REPO}/scripts/ci-receipt.sh" --execute --action stamp
+  [ "${status}" -eq 0 ]
+
+  pre_push_hook
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"OK   pre-push gate passed: make lint && the make test-ci receipt for this tree"* ]]
+
+  printf 'two\n' >"${TEST_REPO}/tracked.txt"
+  pre_push_hook
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"gate receipt does not match this tree"* ]]
+  [[ "${output}" != *"pre-push gate passed"* ]]
+
+  # The suite never ran inside the hook on this path.
+  run grep -c 'test-ci' "${UV_GOALS}"
+  [ "${output}" = "0" ]
+}
+
+@test "pre-push fails on lint even when the receipt covers the tree" {
+  receipt_hook_repo
+  REPO_ROOT="${TEST_REPO}" run "${TEST_REPO}/scripts/ci-receipt.sh" --execute --action stamp
+  [ "${status}" -eq 0 ]
+
+  pre_push_hook UV_FAIL_GOALS=lint
+
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL pre-push gate failed: make lint"* ]]
+  [[ "${output}" != *"pre-push gate passed"* ]]
+  [ "$(cat "${UV_GOALS}")" = "lint" ]
+}
+
+@test "PLATFORM_LOCAL_CI_FULL=1 runs the suite in the hook and needs no receipt" {
+  receipt_hook_repo
+
+  pre_push_hook PLATFORM_LOCAL_CI_FULL=1
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"OK   pre-push gate passed: make lint && make test-ci"* ]]
+  [[ "${output}" != *"receipt for this tree"* ]]
+  [ "$(tr '\n' ' ' <"${UV_GOALS}")" = "lint test-ci " ]
+  [ ! -e "${TEST_REPO}/.run/ci-receipt.json" ]
+}
+
+@test "PLATFORM_LOCAL_CI_FULL=1 fails when the suite fails, and skips the suite when lint fails" {
+  receipt_hook_repo
+
+  pre_push_hook PLATFORM_LOCAL_CI_FULL=1 UV_FAIL_GOALS=test-ci
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL pre-push gate failed: make test-ci"* ]]
+  [[ "${output}" != *"pre-push gate passed"* ]]
+
+  : >"${UV_GOALS}"
+  pre_push_hook PLATFORM_LOCAL_CI_FULL=1 UV_FAIL_GOALS=lint
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL pre-push gate failed: make lint"* ]]
+  [ "$(cat "${UV_GOALS}")" = "lint" ]
+}

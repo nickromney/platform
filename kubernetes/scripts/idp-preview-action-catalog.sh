@@ -13,8 +13,8 @@ Usage:
   idp-preview-action-catalog.sh --targets
   idp-preview-action-catalog.sh --records
   idp-preview-action-catalog.sh --label TARGET
-  idp-preview-action-catalog.sh --dry-run-message TARGET --runtime RUNTIME --idp-public-url URL --idp-api-public-url URL
-  idp-preview-action-catalog.sh --run-command TARGET --runtime RUNTIME --repo-root PATH --idp-public-url URL --idp-api-public-url URL
+  idp-preview-action-catalog.sh --dry-run-message TARGET --runtime RUNTIME --idp-api-public-url URL
+  idp-preview-action-catalog.sh --run-command TARGET --runtime RUNTIME --repo-root PATH --idp-api-public-url URL
 USAGE
   printf '\n%s\n' "$(shell_cli_standard_options)"
 }
@@ -44,8 +44,7 @@ target_label() {
 dry_run_message() {
   local target="$1"
   local runtime="$2"
-  local idp_public_url="$3"
-  local idp_api_public_url="$4"
+  local idp_api_public_url="$3"
 
   case "${target}" in
     idp-api)
@@ -68,13 +67,12 @@ run_command() {
   local target="$1"
   local runtime="$2"
   local repo_root="$3"
-  local idp_public_url="$4"
-  local idp_api_public_url="$5"
+  local idp_api_public_url="$4"
 
   case "${target}" in
     idp-api)
-      printf 'Run: cd %s/apps/idp-core/app && IDP_RUNTIME=%s IDP_PUBLIC_URL=%s IDP_API_PUBLIC_URL=%s IDP_CATALOG_PATH=%s/catalog/platform-apps.json go run ./cmd/idp-core\n' \
-        "${repo_root}" "${runtime}" "${idp_public_url}" "${idp_api_public_url}" "${repo_root}"
+      printf 'Run: cd %s/apps/idp-core/app && IDP_RUNTIME=%s IDP_API_PUBLIC_URL=%s IDP_CATALOG_PATH=%s/catalog/platform-apps.json go run ./cmd/idp-core\n' \
+        "${repo_root}" "${runtime}" "${idp_api_public_url}" "${repo_root}"
       ;;
     idp-sdk)
       printf 'Run: cd %s/apps/idp-sdk && npm test\n' "${repo_root}"
@@ -93,7 +91,6 @@ mode=""
 target=""
 runtime=""
 repo_root=""
-idp_public_url=""
 idp_api_public_url=""
 
 shell_cli_init_standard_flags
@@ -119,10 +116,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --repo-root)
       repo_root="${2:-}"
-      shift 2
-      ;;
-    --idp-public-url)
-      idp_public_url="${2:-}"
       shift 2
       ;;
     --idp-api-public-url)
@@ -163,10 +156,10 @@ case "${mode}" in
     target_label "${target}"
     ;;
   dry-run-message)
-    dry_run_message "${target}" "${runtime}" "${idp_public_url}" "${idp_api_public_url}"
+    dry_run_message "${target}" "${runtime}" "${idp_api_public_url}"
     ;;
   run-command)
-    run_command "${target}" "${runtime}" "${repo_root}" "${idp_public_url}" "${idp_api_public_url}"
+    run_command "${target}" "${runtime}" "${repo_root}" "${idp_api_public_url}"
     ;;
   *)
     usage >&2

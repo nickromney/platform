@@ -74,3 +74,11 @@ workspace-wide services rather than variant-specific operations.
   - `d88aace` improved repo onboarding and root Make defaults
   - `0f65cec` added local runtime status and the TUI
   - `9ce3dc3` refined the status contract and its operator fields
+
+## Verified by
+
+- Root `make` is informational and delegates: `tests/makefile.bats` — "root bare make defaults to informational help"; "root status delegates to the platform status helper in text mode by default"; "root tui delegates to the Go platform tui command"
+- Root `make` holds no stack-specific mutation logic: `tests/adr-claims.bats` — "ADR 0006: the root Makefile invokes no stack tool directly"
+- `platform-status` is the machine-readable read model: `tests/platform-status.bats` — "platform status exposes variant-oriented operator fields without provider aliases"; "platform status reports a conflict when multiple cluster variants claim localhost https"
+- The TUI rides on the status and workflow scripts and detects nothing itself: `tests/adr-claims.bats` — "ADR 0006: the TUI reads status through platform-status and detects no runtime itself"; and `tools/platform-tui/internal/tui/model_test.go` — "TestStatusPreviewRunsStatusScript"
+- Not mechanically checked: that future automation prefers the status contract over scraping help text. That is guidance for code not yet written.

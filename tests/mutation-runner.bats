@@ -210,7 +210,7 @@ wait_for_exit() {
 run_resistant_direct_suite() {
   local mode="$1" bin_dir="${BATS_TEST_TMPDIR}/bin-${1}" name command_path
   mkdir -p "${bin_dir}"
-  for name in bash perl awk basename cat cmp cp date diff dirname grep head mkdir rm sed sleep touch tr wc; do
+  for name in bash perl awk basename cat chmod cmp cp date diff dirname grep head mkdir rm sed sleep touch tr wc; do
     command_path="$(command -v "${name}")"
     ln -s "${command_path}" "${bin_dir}/${name}"
   done
@@ -270,3 +270,131 @@ EOF
   run cmp -s "${TARGET}" "${PRISTINE}"
   [ "${status}" -eq 0 ]
 }
+
+# --- Sandbox -----------------------------------------------------------------
+#
+# A mutant is the script with one guard flipped. Run against a suite that
+# inherits the operator's PATH, a flipped `-eq 1` in front of
+# `docker system prune -af` prunes the operator's Docker: that happened, from
+# this runner, against scripts/reset-local-state.sh. These tests put a canary
+# where the real tool would be and assert it is never reached.
+
+sandbox_fixture() {
+  export CANARY_DIR="${BATS_TEST_TMPDIR}/real-tools"
+  export CANARY_LOG="${BATS_TEST_TMPDIR}/real-tool-calls.log"
+  export PRUNER="${FIXTURE_DIR}/pruner.sh"
+  export PRUNER_SUITE="${FIXTURE_DIR}/pruner.bats"
+  mkdir -p "${CANARY_DIR}"
+  : >"${CANARY_LOG}"
+  local tool
+  for tool in docker kubectl; do
+    printf '#!/bin/sh\nprintf "%%s\\n" "%s $*" >>"%s"\n' "${tool}" "${CANARY_LOG}" >"${CANARY_DIR}/${tool}"
+    chmod +x "${CANARY_DIR}/${tool}"
+  done
+  export PATH="${CANARY_DIR}:${PATH}"
+
+  cat >"${PRUNER}" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "${PRUNE:-0}" -eq 1 ]; then
+  docker system prune -af
+fi
+echo done
+EOF
+  chmod +x "${PRUNER}"
+
+  # $1 is the first line of the suite: the marker, or a plain comment.
+  {
+    printf '%s\n' "$1"
+    sed 's/^@TEST /@test /' <<'EOF'
+@TEST "prints done and prunes nothing by default" {
+  run "${PRUNER}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "done" ]
+}
+EOF
+  } >"${PRUNER_SUITE}"
+}
+
+@test "a script that can prune is not mutated against a suite with no sandbox marker" {
+  sandbox_fixture "# no marker here"
+
+  run "${RUNNER}" --script "${PRUNER}" --bats "${PRUNER_SUITE}" \
+    --report-dir "${BATS_TEST_TMPDIR}/sandbox-report" --timeout 30 --execute --no-fail
+
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"do not declare a sandbox"* ]]
+  [[ "${output}" == *"pruner.bats"* ]]
+  [[ "${output}" == *"# mutation-sandbox:"* ]]
+  [ ! -e "${BATS_TEST_TMPDIR}/sandbox-report" ]
+  [ ! -s "${CANARY_LOG}" ]
+}
+
+@test "a mutant that reaches docker hits a refusing stub, never the real tool, and is recorded" {
+  sandbox_fixture "# mutation-sandbox: runs only the fixture script; docker is left to the runner's stub"
+
+  run "${RUNNER}" --script "${PRUNER}" --bats "${PRUNER_SUITE}" \
+    --report-dir "${BATS_TEST_TMPDIR}/sandbox-report" --timeout 30 --execute --no-fail
+
+  if [ "${status}" -ne 0 ]; then
+    printf 'runner status %s:\n%s\n' "${status}" "${output}" >&2
+  fi
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"1 valid mutants, 1 killed, 0 survived"* ]]
+  [[ "${output}" == *"Refused 1 call(s) to real tools made by mutants"* ]]
+  [ "$(cat "${BATS_TEST_TMPDIR}/sandbox-report/guard-calls.log")" = "docker system prune -af" ]
+  [ ! -s "${CANARY_LOG}" ]
+}
+
+@test "a suite that reaches a real tool on the unmutated script stops the run unless the tool is allowed" {
+  sandbox_fixture "# mutation-sandbox: runs only the fixture script"
+  sed 's/^@TEST /@test /' >>"${PRUNER_SUITE}" <<'EOF'
+@TEST "asks the cluster for its version" {
+  kubectl version
+}
+EOF
+
+  run "${RUNNER}" --script "${PRUNER}" --bats "${PRUNER_SUITE}" \
+    --report-dir "${BATS_TEST_TMPDIR}/sandbox-report" --timeout 30 --execute --no-fail
+
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"refused: kubectl version"* ]]
+  [[ "${output}" == *"baseline suite fails"* ]]
+  [ ! -s "${CANARY_LOG}" ]
+  run cmp -s "${PRUNER}" "${BATS_TEST_TMPDIR}/sandbox-report/orig.sh"
+  [ "${status}" -eq 0 ]
+
+  run "${RUNNER}" --script "${PRUNER}" --bats "${PRUNER_SUITE}" --allow-tool kubectl \
+    --report-dir "${BATS_TEST_TMPDIR}/sandbox-report" --timeout 30 --execute --no-fail
+
+  [ "${status}" -eq 0 ]
+  grep -q '^kubectl version$' "${CANARY_LOG}"
+  ! grep -q '^docker' "${CANARY_LOG}"
+}
+
+@test "a suite that swallows a refused call still stops the run" {
+  sandbox_fixture "# mutation-sandbox: runs only the fixture script"
+  sed 's/^@TEST /@test /' >>"${PRUNER_SUITE}" <<'EOF'
+@TEST "tolerates a missing cluster" {
+  kubectl version || true
+}
+EOF
+
+  run "${RUNNER}" --script "${PRUNER}" --bats "${PRUNER_SUITE}" \
+    --report-dir "${BATS_TEST_TMPDIR}/sandbox-report" --timeout 30 --execute --no-fail
+
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"reaches real tools on unmutated"* ]]
+  [ ! -s "${CANARY_LOG}" ]
+}
+
+@test "scripts with no destructive command need no marker" {
+  run "${RUNNER}" --script "${TARGET}" --bats "${SUITE}" \
+    --report-dir "${BATS_TEST_TMPDIR}/plain-report" \
+    --timeout 30 --max-mutants 2 --execute --no-fail
+
+  [ "${status}" -eq 0 ]
+  [ -x "${BATS_TEST_TMPDIR}/plain-report/guard-bin/docker" ]
+  [ ! -s "${BATS_TEST_TMPDIR}/plain-report/guard-calls.log" ]
+}
+

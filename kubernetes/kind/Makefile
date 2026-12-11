@@ -76,7 +76,6 @@ TFSTATE_SNAPSHOT_KEEP ?= 5
 READONLY_MODE_FLAG := $(if $(filter 1,$(DRY_RUN)),--dry-run,--execute)
 STATE_RESTORE_COMMAND := make -C kubernetes/kind state-restore AUTO_APPROVE=1
 STATE_RESTORE_MODE_FLAG := $(if $(filter 1,$(AUTO_APPROVE)),--execute,--dry-run)
-IDP_PUBLIC_URL ?= https://portal.127.0.0.1.sslip.io
 IDP_API_PUBLIC_URL ?= https://portal-api.127.0.0.1.sslip.io
 K8S_IDP_RUNTIME := kind
 STAGE ?= 100

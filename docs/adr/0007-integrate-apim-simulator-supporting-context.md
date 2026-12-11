@@ -53,3 +53,10 @@ re-vendor a runtime subset into `apps/subnetcalc`.
 - [docker/compose/compose.yml](../../docker/compose/compose.yml)
 - [kubernetes/workflow/image-catalog.json](../../kubernetes/workflow/image-catalog.json)
 - [docs/ddd/contracts.md](../ddd/contracts.md)
+
+## Verified by
+
+- The vendored subtree and `apim-simulator.vendor.json` stay removed and unreferenced outside the historical record: `tests/adr-claims.bats` — "ADR 0007: the vendored APIM subtree and its metadata stay removed and unreferenced"
+- Compose and the image catalog build APIM from `apps/apim-simulator`: `tests/adr-claims.bats` — "ADR 0007: compose and the image catalog both build APIM from apps/apim-simulator"
+- APIM is a supporting context, not a shared kernel with Subnetcalc: `tests/adr-claims.bats` — "ADR 0003 and 0007: APIM is mediation config for the apps, never a Go dependency in either direction"
+- Not mechanically checked: that an APIM contract change updates the contract matrix and focused tests in the same branch. That is a review rule about a change, not a property of a tree.

@@ -512,3 +512,58 @@ run_vendored_asset_check() {
   run /bin/bash -n "${SCRIPT}"
   [ "$status" -eq 0 ]
 }
+
+check_version_fixture() {
+  run env \
+    CHECK_VERSION_REPO_ROOT="${FIXTURE_ROOT}" \
+    CHECK_VERSION_FRONTEND_BUDGETS_FILE="${FIXTURE_ROOT}/apps/demo/frontend-budgets.json" \
+    CHECK_VERSION_GITHUB_API_BASE="file://${GITHUB_FIXTURES}" \
+    "$@" \
+    "${SCRIPT}" --execute
+}
+
+@test "check-version warns and carries on when an action selector cannot be resolved upstream" {
+  rm "${GITHUB_FIXTURES}/repos/actions/checkout/commits/v6.0.2"
+
+  check_version_fixture CHECK_VERSION_WORKFLOW_FILE="${FIXTURE_ROOT}/.github/workflows/release.yml"
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"could not resolve actions/checkout v6.0.2"* ]]
+  [[ "${output}" == *"actions/setup-node v6.4.0 resolves to the pinned SHA"* ]]
+  [[ "${output}" == *"apim-simulator is integrated"* ]]
+  [[ "${output}" != *"has no external GitHub Actions"* ]]
+}
+
+@test "check-version names each workflow that uses no external action, and only those" {
+  printf 'name: Local\njobs:\n  a:\n    steps:\n      - run: make lint\n' >"${FIXTURE_ROOT}/.github/workflows/a-local.yml"
+  printf 'name: Last\njobs:\n  z:\n    steps:\n      - run: make test\n' >"${FIXTURE_ROOT}/.github/workflows/z-last.yml"
+
+  check_version_fixture
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *".github/workflows/a-local.yml has no external GitHub Actions"* ]]
+  [[ "${output}" == *".github/workflows/z-last.yml has no external GitHub Actions"* ]]
+  [[ "${output}" != *"release.yml has no external GitHub Actions"* ]]
+  [ "$(grep -c 'has no external GitHub Actions' <<<"${output}")" -eq 2 ]
+}
+
+@test "check-version fails when any one of the integrated apim-simulator files is missing" {
+  local missing
+  for missing in app/go.mod app/Dockerfile catalog-info.yaml; do
+    cp -R "${FIXTURE_ROOT}/apps/apim-simulator" "${BATS_TEST_TMPDIR}/apim-copy"
+    rm "${BATS_TEST_TMPDIR}/apim-copy/${missing}"
+
+    check_version_fixture \
+      CHECK_VERSION_WORKFLOW_FILE="${FIXTURE_ROOT}/.github/workflows/release.yml" \
+      CHECK_VERSION_APIM_SIMULATOR_VENDOR_DIR="${BATS_TEST_TMPDIR}/apim-copy"
+
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"expected app/go.mod, app/Dockerfile, and catalog-info.yaml under ${BATS_TEST_TMPDIR}/apim-copy"* ]]
+    rm -rf "${BATS_TEST_TMPDIR}/apim-copy"
+  done
+}
+
+# Accepted equivalent for scripts/check-repo-version.sh: `return 0` -> `return 1`
+# in workflow_files when CHECK_VERSION_WORKFLOW_FILE is set. Its only caller
+# reads it through process substitution, which discards the status.
+

@@ -194,3 +194,48 @@ EOF
   [[ "${output}" == *"kubernetes/kind is the active variant on this machine"* ]]
   [[ "${output}" == *"Proceeding with checks."* ]]
 }
+
+@test "a stop action that does not say it is enabled is not offered as the way out" {
+  cat >"${STATUS_STUB}" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' '{"overall_state":"running","active_variant_path":"kubernetes/lima","variants":{"kind":{"path":"kubernetes/kind","state":"absent"},"lima":{"path":"kubernetes/lima","state":"running"}},"actions":[{"id":"lima-stop","variant_path":"kubernetes/lima","dangerous":false,"command":"make -C kubernetes/lima stop-unconfirmed"}]}'
+EOF
+  chmod +x "${STATUS_STUB}"
+
+  run env \
+    PLATFORM_STATUS_SCRIPT="${STATUS_STUB}" \
+    EXPECTED_VARIANT_PATH="kubernetes/kind" \
+    KUBECONFIG_PATH="${BATS_TEST_TMPDIR}/kind-kind-local.yaml" \
+    "${SCRIPT}" --execute
+
+  [ "${status}" -eq 2 ]
+  [[ "${output}" != *"stop-unconfirmed"* ]]
+  [[ "${output}" == *"make -C kubernetes/lima stop-lima"* ]]
+}
+
+@test "the guard locates the repository itself when REPO_ROOT is not set" {
+  # Variant Makefiles call it by path; nothing exports REPO_ROOT for it.
+  cat >"${STATUS_STUB}" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' '{"overall_state":"running","active_variant_path":"kubernetes/kind","variants":{"kind":{"path":"kubernetes/kind","state":"running"}}}'
+EOF
+  chmod +x "${STATUS_STUB}"
+  cat >"${TEST_BIN}/kubectl" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "${TEST_BIN}/kubectl"
+  : >"${BATS_TEST_TMPDIR}/kubeconfig.yaml"
+
+  cd "${BATS_TEST_TMPDIR}"
+  run env -u REPO_ROOT \
+    PLATFORM_STATUS_SCRIPT="${STATUS_STUB}" \
+    EXPECTED_VARIANT_PATH="kubernetes/kind" \
+    KUBECONFIG_PATH="${BATS_TEST_TMPDIR}/kubeconfig.yaml" \
+    "${SCRIPT}" --execute
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == "OK   kubernetes/kind is the active variant on this machine and reachable via kubeconfig ${BATS_TEST_TMPDIR}/kubeconfig.yaml. Proceeding with checks." ]]
+}

@@ -67,3 +67,11 @@ before the affirmations were removed and 0 after. The uat health failure
 reproduced on every apply until all four non-E2E consumers were fixed; the E2E
 consumers then failed separately. `local-8gb` measured 7624 Mi -> 4936 Mi of
 requests and 90 -> 66 pods on a cluster whose browser E2E passes.
+
+## Verified by
+
+- A resource profile only reduces, at every stage of every variant: `tests/adr-claims.bats` — "ADR 0013: at every stage of every variant, a resource profile turns nothing on"; and `tests/platform-workflow.bats` — "the local-8gb profile only reduces, so it cannot force a capability on at an earlier stage"
+- A reduction that removes a dependency also disables the dependent, for every preset selection the workflow accepts: `tests/platform-workflow.bats` — "every preset selection the workflow accepts satisfies the stack check blocks"
+- A toggle reaches the operator facts and the browser E2E: `tests/operator-facts.bats` — "every fact the health checkers read is published by terraform"; and `tests/kubernetes-sso-runner.bats` — "every toggle the Playwright harness reads reaches the native run with the derived value"
+- Differs from the text above: three shipped resource profiles do turn capabilities on. `local-idp-16gb` and `local-idp-12gb` (kind) force eight on at stage 100, and `airplane` (lima) forces two. The first check pins exactly those keys, so nothing can be added and a fix must shrink the pin.
+- Not mechanically checked: that a new toggle is taught to the GitOps render and both health-check surfaces. There is no registry of a toggle's consumers to walk.

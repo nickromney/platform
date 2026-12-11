@@ -146,22 +146,7 @@ print(payload["sha"])
 PY
 }
 
-tracked_files() {
-  local pattern="$1"
-
-  if command -v git >/dev/null 2>&1 && git -C "${REPO_ROOT}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    git -C "${REPO_ROOT}" ls-files -- "${pattern}" | sed "s#^#${REPO_ROOT}/#"
-    return 0
-  fi
-
-  find "${REPO_ROOT}" \
-    \( -path '*/.git' -o -path '*/node_modules' -o -path '*/.run' -o -path '*/dist' -o -path '*/build' -o -path '*/.venv' -o -path '*/venv' \) -prune \
-    -o -type f -name "${pattern}" -print
-}
-
 workflow_action_refs() {
-  [[ "$#" -gt 0 ]] || return 0
-
   run_inline_python "$@" <<'PY'
 import re
 import sys
@@ -410,9 +395,6 @@ PY
   fi
 
   emit_frontend_budget_lines "${output}"
-  if [[ "${status}" -ne 0 ]]; then
-    return
-  fi
 }
 
 check_vendored_assets() {
@@ -586,9 +568,6 @@ PY
   fi
 
   emit_frontend_budget_lines "${output}"
-  if [[ "${status}" -ne 0 ]]; then
-    return
-  fi
 }
 check_npm_age_gates() {
   section "npm Age Gates"

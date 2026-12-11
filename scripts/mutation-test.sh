@@ -28,8 +28,10 @@ source "${SCRIPT_DIR}/lib/shell-cli.sh"
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/lib/mutation.sh"
 
+GUARDED_TOOLS="docker podman nerdctl kind k3d kubectl helm terraform tofu terragrunt limactl colima"
+
 usage() {
-  cat <<'EOF' | sed "s|@SCRIPT_NAME@|${0##*/}|g"
+  cat <<'EOF' | sed -e "s|@SCRIPT_NAME@|${0##*/}|g" -e "s|@GUARDED_TOOLS@|${GUARDED_TOOLS}|g"
 Usage: @SCRIPT_NAME@ --script PATH [--bats PATH]... [--timeout SECONDS]
                     [--max-mutants N] [--report-dir DIR] [--no-fail]
 
@@ -55,6 +57,20 @@ Options:
   --max-mutants N   Safety cap on generated mutants (default 400)
   --report-dir DIR  Work and report directory (default .run/mutation/<stem>)
   --no-fail         Exit 0 even when mutants survive
+  --allow-tool NAME Let the suite reach the real NAME instead of the refusing
+                    stub; repeatable. See "Sandbox" below
+
+Sandbox:
+  A mutant is the script with one guard flipped, so a suite that reaches real
+  tools hands every flipped guard the operator's machine. Two rules apply:
+  * The suite runs with refusing stubs first on PATH for:
+      @GUARDED_TOOLS@
+    A call that reaches one is refused and recorded. If the unmutated baseline
+    reaches one, the run stops: stub the tool in the suite, or pass
+    --allow-tool for a read-only use.
+  * A script that deletes recursively or names one of those tools is mutated
+    only when every oracle suite carries a "# mutation-sandbox:" comment saying
+    how it keeps HOME, the workspace and external commands inside its temp dir.
   --dry-run         Generate and summarize mutants without running suites
   --execute         Run the mutation cycle
   -h, --help        Show this message
@@ -67,6 +83,9 @@ TIMEOUT_SECS=60
 MAX_MUTANTS=400
 NO_FAIL=0
 declare -a BATS_ARGS=()
+declare -a ALLOWED_TOOLS=()
+GUARD_DIR=""
+GUARD_LOG=""
 
 TARGET=""
 TARGET_REL=""
@@ -130,6 +149,52 @@ resolve_inputs() {
   WORKDIR="${REPORT_DIR_ARG:-${REPO_ROOT}/.run/mutation/${STEM}}"
   BACKUP="${WORKDIR}/orig.sh"
   SOURCE="${WORKDIR}/source.sh"
+}
+
+# A script that can delete trees or drive a container runtime, a cluster or
+# Terraform is only mutated against suites that declare their sandbox. The
+# marker is a claim a reviewer can check, not a mechanism; the stubs below are
+# the mechanism for the tools, and nothing here can fence a bare `rm -rf`.
+target_is_destructive() {
+  local tools="${GUARDED_TOOLS// /|}"
+  # Command position only: `kind` and `helm` are also ordinary variable names.
+  local lead='(^|[;|&(]|(^|[^[:alnum:]_])(then|do|else|if|while|until|exec|sudo|command)[[:space:]])[[:space:]]*'
+  grep -Eq "${lead}(rm[[:space:]]+-[[:alpha:]]*[rR]|(${tools})[[:space:]]+[^=[:space:]])" "${TARGET}"
+}
+
+require_sandbox_markers() {
+  local suite missing=""
+  target_is_destructive || return 0
+  for suite in "${SUITES[@]}"; do
+    grep -q '^# mutation-sandbox:' "${suite}" || missing="${missing} ${suite#"${REPO_ROOT}/"}"
+  done
+  [ -z "${missing}" ] || die "${TARGET_REL} deletes recursively or calls a container, cluster or Terraform tool, and these suites do not declare a sandbox:${missing}. Make each one keep HOME, the workspace and every external command inside BATS_TEST_TMPDIR, then say how in a '# mutation-sandbox:' comment."
+}
+
+tool_is_allowed() {
+  local tool="$1" allowed
+  for allowed in ${ALLOWED_TOOLS[@]+"${ALLOWED_TOOLS[@]}"}; do
+    [ "${allowed}" != "${tool}" ] || return 0
+  done
+  return 1
+}
+
+install_guard() {
+  local tool
+  GUARD_DIR="${WORKDIR}/guard-bin"
+  GUARD_LOG="${WORKDIR}/guard-calls.log"
+  mkdir -p "${GUARD_DIR}"
+  : >"${GUARD_LOG}"
+  for tool in ${GUARDED_TOOLS}; do
+    tool_is_allowed "${tool}" && continue
+    {
+      printf '#!/bin/sh\n'
+      printf 'printf "%%s\\n" "%s $*" >>"%s"\n' "${tool}" "${GUARD_LOG}"
+      printf 'echo "mutation-test: refused real %s $*" >&2\n' "${tool}"
+      printf 'exit 97\n'
+    } >"${GUARD_DIR}/${tool}"
+    chmod +x "${GUARD_DIR}/${tool}"
+  done
 }
 
 suite_label() {
@@ -268,7 +333,7 @@ run_suite() {
   trap 'interrupted=1' INT TERM
   # Do not launch the suite until the new session is visible to the parent.
   # A signal before that handshake can only kill the supervisor, not an orphan.
-  perl -MPOSIX=setsid,WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC,sleep -e '
+  PATH="${GUARD_DIR}:${PATH}" perl -MPOSIX=setsid,WNOHANG -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC,sleep -e '
     setsid() or die "setsid: $!";
     my ($ready_path, $result_path, $timeout) = splice @ARGV, 0, 3;
     my $go = 0;
@@ -423,8 +488,10 @@ write_report() {
 
 execute_run() {
   resolve_inputs
+  require_sandbox_markers
   rm -rf "${WORKDIR}"
   mkdir -p "${WORKDIR}"
+  install_guard
 
   local total
   total="$(generate_mutants)"
@@ -443,7 +510,15 @@ execute_run() {
   if ! run_suite; then
     sed -n '1,40p' "${WORKDIR}/run.log" >&2
     restore_target
+    if [ -s "${GUARD_LOG}" ]; then
+      sed 's/^/  refused: /' "${GUARD_LOG}" >&2
+    fi
     die "baseline suite fails on unmutated ${TARGET_REL}; fix tests before mutating"
+  fi
+  if [ -s "${GUARD_LOG}" ]; then
+    sed 's/^/  refused: /' "${GUARD_LOG}" >&2
+    restore_target
+    die "the suite reaches real tools on unmutated ${TARGET_REL}, so every mutant would too. Stub them in the suite, or pass --allow-tool NAME for a read-only use."
   fi
 
   : >"${WORKDIR}/killed.tsv"
@@ -510,6 +585,10 @@ execute_run() {
   if [ "${survived}" -gt 0 ]; then
     report_survivors
   fi
+  if [ -s "${GUARD_LOG}" ]; then
+    printf 'Refused %s call(s) to real tools made by mutants; see %s\n' \
+      "$(wc -l <"${GUARD_LOG}" | tr -d ' ')" "${GUARD_LOG#"${REPO_ROOT}/"}"
+  fi
   printf 'Report: %s\n' "${report#"${REPO_ROOT}/"}"
 
   if [ "${survived}" -gt 0 ] && [ "${NO_FAIL}" -ne 1 ]; then
@@ -568,6 +647,11 @@ main() {
         ;;
       --no-fail)
         NO_FAIL=1
+        ;;
+      --allow-tool)
+        require_value "$1" "$@"
+        shift
+        ALLOWED_TOOLS+=("$1")
         ;;
       --)
         shift
