@@ -24,7 +24,7 @@ go_sources() {
   # An ADR's "Verified by" bullets cite `path` -- "test name"; "test name".
   # A renamed or deleted test would otherwise leave the record pointing at
   # nothing, which reads the same as being enforced.
-  run python3 - <<'PY'
+  run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
 import os
 import re
 from pathlib import Path
@@ -278,7 +278,7 @@ PY
   # The defect this ADR records: the browser UI put Selection.Action in the
   # positional subcommand slot. Every call site must name a real subcommand,
   # by literal or by package-level constant.
-  run python3 - <<'PY'
+  run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
 import os
 import re
 from pathlib import Path
@@ -404,7 +404,7 @@ PY
   # starts affirming fails, a composition profile that affirms more fails, and
   # so does one that affirms less without the list shrinking. Changing the
   # list means changing the ADR in the same commit.
-  run python3 - <<'PY'
+  run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
 import json
 import os
 import re
