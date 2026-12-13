@@ -1,11 +1,10 @@
-mode: deployment
+# One collector per node: it reads that node's pod logs from /var/log/pods
+# and receives traces and metrics from the pods running there.
+mode: daemonset
 # A fixed name keeps the Service at otel-collector, not otel-collector-opentelemetry-collector.
 fullnameOverride: otel-collector
 image:
   repository: otel/opentelemetry-collector-contrib
-# Single replica reading node logs: the logsCollection preset mounts
-# /var/log/pods from the host, which is the whole node on single-node kind,
-# so no separate agent DaemonSet is needed.
 presets:
   kubernetesAttributes:
     enabled: true
@@ -13,10 +12,14 @@ presets:
     enabled: true
     includeCollectorLogs: false
 service:
+  enabled: true
   annotations:
     prometheus.io/scrape: "true"
     prometheus.io/port: "9464"
 ports:
+  # Reached through the Service, so nothing is opened on the node itself.
+  otlp: {hostPort: 0}
+  otlp-http: {hostPort: 0}
   metrics:
     enabled: true
     containerPort: 9464

@@ -52,6 +52,11 @@ done
 expect "headlamp opens after logging in" "200 $(host headlamp)" "$(login headlamp 'oidc?dt=headlamp&cluster=main' demo@admin.test)"
 
 expect "gitea answers through the gateway" 200 "$(curl -sS -m 15 -o /dev/null -w '%{http_code}' "$(host gitea)/")"
+expect "gitea opens after logging in through Dex" "200 $(host gitea)" "$(login gitea user/oauth2/dex demo@admin.test)"
+expect "gitea opens for the viewer too" "200 $(host gitea)" "$(login gitea user/oauth2/dex demo@viewer.test)"
+expect "gitea: only the Dex admin is an administrator" "demo-admin=true demo-viewer=false" \
+  "$(kubectl -n gitea exec deploy/gitea -c gitea -- gitea admin user list 2>/dev/null | awk '$2 ~ /^demo-/ {printf "%s%s=%s", sep, $2, $5; sep=" "}')"
+expect "WireGuard encryption is on" Wireguard "$(kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status 2>/dev/null | sed -n 's/^Encryption: *//p')"
 
 # The demo app, once per environment: login, then a real answer from the API,
 # which only accepts a token Dex signed.
@@ -84,6 +89,18 @@ as() { # user, then kubectl arguments
 expect "kubectl: an admin may delete nodes" yes "$(as demo@admin.test auth can-i delete nodes)"
 expect "kubectl: a viewer may list pods" yes "$(as demo@viewer.test auth can-i list pods -A)"
 expect "kubectl: a viewer may not delete pods" no "$(as demo@viewer.test auth can-i delete pods -A)"
+
+# External Secrets: each environment asks the platform vault for a key and
+# gets it, without anyone in that environment being able to read the vault.
+# The API cannot start without the key, so a ready API has it.
+vault_key=$(kubectl -n vault get secret subnetcalc -o jsonpath='{.data.api-key}')
+for env in dev uat; do
+  expect "$env received the vault's key" "${vault_key:-missing}" "$(kubectl -n $env get secret subnetcalc-vault -o jsonpath='{.data.api-key}' 2>&1)"
+  expect "the $env API started with it" "subnetcalc-vault 1" \
+    "$(kubectl -n $env get deploy subnetcalc-api -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="UPSTREAM_API_KEY")].valueFrom.secretKeyRef.name} {.status.readyReplicas}')"
+done
+expect "a dev workload cannot read the vault" no "$(kubectl auth can-i get secret/subnetcalc -n vault --as system:serviceaccount:dev:default)"
+expect "the viewer cannot read the vault" no "$(as demo@viewer.test auth can-i get secret/subnetcalc -n vault)"
 
 # Network policy: a pod that no policy mentions by name gets the baseline and
 # nothing more, so it can resolve names but not reach other workloads.

@@ -1,0 +1,64 @@
+# A stand-in for a real secret store such as Azure Key Vault. The platform
+# team owns this namespace; application teams have no access to it. They ask
+# for a secret with an ExternalSecret, and External Secrets copies it across.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vault
+---
+# Throwaway value for a local demo. In a real vault this would never be in git.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: subnetcalc
+  namespace: vault
+stringData:
+  api-key: d450cf0b81283f99d2ded149
+---
+# The identity External Secrets uses to read the vault: this one secret only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vault-reader
+  namespace: vault
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: vault-reader
+  namespace: vault
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [subnetcalc]
+    verbs: [get]
+  # External Secrets checks what it is allowed to do before it reports ready.
+  - apiGroups: [authorization.k8s.io]
+    resources: [selfsubjectrulesreviews]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: vault-reader
+  namespace: vault
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: vault-reader}
+subjects:
+  - {kind: ServiceAccount, name: vault-reader, namespace: vault}
+---
+# The door into the vault, open only to application namespaces.
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: platform-vault
+spec:
+  conditions:
+    - namespaceSelector:
+        matchLabels: {platform.publiccloudexperiments.net/namespace-role: application}
+  provider:
+    kubernetes:
+      remoteNamespace: vault
+      server:
+        caProvider: {type: ConfigMap, name: kube-root-ca.crt, key: ca.crt, namespace: vault}
+      auth:
+        serviceAccount: {name: vault-reader, namespace: vault}

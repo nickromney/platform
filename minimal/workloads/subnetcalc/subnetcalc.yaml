@@ -22,6 +22,8 @@ spec:
             - {name: OIDC_ISSUER_URL, value: "https://dex.admin.127.0.0.1.sslip.io"}
             - {name: OIDC_AUDIENCE, value: "oauth2-proxy"}
             - {name: OIDC_JWKS_URI, value: "http://dex.sso.svc.cluster.local:5556/keys"}
+            # Comes from the platform vault by way of external-secret.yaml.
+            - {name: UPSTREAM_API_KEY, valueFrom: {secretKeyRef: {name: subnetcalc-vault, key: api-key}}}
           readinessProbe: {httpGet: {path: /api/v1/health, port: http}, periodSeconds: 5}
           resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 64Mi}}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}

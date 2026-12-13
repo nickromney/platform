@@ -2,6 +2,7 @@
 resources:
   - subnetcalc.yaml
   - network-policy.yaml
+  - external-secret.yaml
 configMapGenerator:
   - name: router
     files: [default.conf.template]

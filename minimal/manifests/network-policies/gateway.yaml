@@ -85,7 +85,7 @@ metadata:
 spec:
   endpointSelector:
     matchExpressions:
-      - {key: app.kubernetes.io/name, operator: In, values: [argocd-server, grafana, headlamp, oauth2-proxy]}
+      - {key: app.kubernetes.io/name, operator: In, values: [argocd-server, gitea, grafana, headlamp, oauth2-proxy]}
   egress:
     - toCIDR: [10.96.0.0/16]
       toPorts:

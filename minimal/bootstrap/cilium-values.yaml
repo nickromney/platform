@@ -35,3 +35,8 @@ hubble:
     enabled: true
 prometheus:
   enabled: true
+# Encrypts pod traffic between nodes with WireGuard. With a single node there
+# is no other node to encrypt to; this is here so that adding one is safe.
+encryption:
+  enabled: true
+  type: wireguard

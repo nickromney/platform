@@ -4,8 +4,12 @@
 #   htpasswd -bnBC 10 "" 'new-password' | tr -d ':'
 config:
   issuer: https://dex.admin.127.0.0.1.sslip.io
+  # Signing keys and sessions are kept as objects in the cluster. In memory, a
+  # restart would issue new keys and every app, including the API server,
+  # would reject logins until it noticed.
   storage:
-    type: memory
+    type: kubernetes
+    config: {inCluster: true}
   enablePasswordDB: true
   oauth2:
     skipApprovalScreen: true
@@ -15,11 +19,17 @@ config:
     # password: xyaIILWi0uQq
     - email: demo@admin.test
       username: demo-admin
+      preferredUsername: demo-admin
+      # Becomes the token's subject; without one, every user is the same person.
+      userID: 6aacbf3e-b5c6-464e-a5cb-8f041f5a9150
       hash: "$2y$10$FWITRjinRRJ56QcnTIVSxeqhhvtcBxkqhoM.t7fX7QEH.6sqjW8/."
       groups: [platform-admins]
     # password: z4NuaWyik3hF
     - email: demo@viewer.test
       username: demo-viewer
+      preferredUsername: demo-viewer
+      # Becomes the token's subject; without one, every user is the same person.
+      userID: e5190d97-1026-44eb-8411-a1044f665e33
       hash: "$2y$10$LTqtmIOr3s.qOCXYVicbqO7Tbze7zWDfed9/yQ5mVtmQSe1gD28qi"
       groups: [platform-viewers]
   staticClients:
@@ -27,6 +37,10 @@ config:
       name: Argo CD
       public: true
       redirectURIs: ["https://argocd.admin.127.0.0.1.sslip.io/auth/callback"]
+    - id: gitea
+      name: Gitea
+      secret: bdfbb19552bc11a2dcb413710dd86a3c
+      redirectURIs: ["https://gitea.admin.127.0.0.1.sslip.io/user/oauth2/dex/callback"]
     - id: grafana
       name: Grafana
       secret: cb9e96b200a59e898cbf9f241b752110
