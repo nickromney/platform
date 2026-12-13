@@ -1,0 +1,22 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 3, "w": 6, "x": 0, "y": 0}, "id": 1, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "count(kube_node_info)", "refId": "A"}], "title": "Nodes", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 3, "w": 6, "x": 6, "y": 0}, "id": 2, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "sum(kube_pod_info)", "refId": "A"}], "title": "Pods", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 3, "w": 6, "x": 12, "y": 0}, "id": 3, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "count(kube_deployment_info)", "refId": "A"}], "title": "Deployments", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 3, "w": 6, "x": 18, "y": 0}, "id": 4, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "count(kube_service_info)", "refId": "A"}], "title": "Services", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "corepercent", "max": 100, "min": 0}}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 3}, "id": 5, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"expr": "avg(rate(node_cpu_seconds_total{mode!=\"idle\"}[5m]) * 100) by (instance)", "legendFormat": "{{instance}}", "refId": "A"}], "title": "CPU Usage per Node (%)", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "bytes"}}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 3}, "id": 6, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes", "legendFormat": "{{instance}} used", "refId": "A"}, {"expr": "node_memory_MemTotal_bytes", "legendFormat": "{{instance}} total", "refId": "B"}], "title": "Memory Usage per Node", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "Bps"}}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 11}, "id": 7, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"expr": "rate(node_network_receive_bytes_total{device!=\"lo\"}[5m])", "legendFormat": "{{instance}} rx", "refId": "A"}, {"expr": "rate(node_network_transmit_bytes_total{device!=\"lo\"}[5m])", "legendFormat": "{{instance}} tx", "refId": "B"}], "title": "Network I/O", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "bytes"}}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 11}, "id": 8, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"expr": "rate(node_disk_read_bytes_total[5m])", "legendFormat": "{{instance}} read", "refId": "A"}, {"expr": "rate(node_disk_written_bytes_total[5m])", "legendFormat": "{{instance}} write", "refId": "B"}], "title": "Disk I/O", "type": "timeseries"}
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["kubernetes", "cluster"],
+  "templating": {"list": [{"name": "prometheus", "type": "datasource", "query": "prometheus", "current": {"selected": false, "value": "Prometheus"}}]},
+  "time": {"from": "now-1h", "to": "now"},
+  "title": "Kubernetes Cluster Overview",
+  "uid": "k8s-cluster-overview"
+}

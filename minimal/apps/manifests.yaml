@@ -1,0 +1,38 @@
+# One Application per directory under minimal/manifests.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: manifests
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - git:
+        repoURL: git://git.argocd.svc.cluster.local/platform.git
+        revision: main
+        directories:
+          - path: minimal/manifests/*
+  template:
+    metadata:
+      name: '{{.path.basename}}'
+      annotations:
+        argocd.argoproj.io/compare-options: ServerSideDiff=true
+    spec:
+      project: default
+      source:
+        repoURL: git://git.argocd.svc.cluster.local/platform.git
+        targetRevision: main
+        path: '{{.path.path}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: default
+      syncPolicy:
+        automated: {prune: true, selfHeal: true}
+        syncOptions: [CreateNamespace=true, ServerSideApply=true, SkipDryRunOnMissingResource=true]
+        retry:
+          limit: 30
+          # Without this a failed sync keeps retrying the commit it began with,
+          # so a fix pushed afterwards is ignored until the retries run out.
+          refresh: true
+          backoff: {duration: 15s, factor: 2, maxDuration: 2m}

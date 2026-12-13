@@ -1,0 +1,38 @@
+alertmanager:
+  enabled: false
+prometheus-pushgateway:
+  enabled: false
+kube-state-metrics:
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {memory: 256Mi}
+prometheus-node-exporter:
+  resources:
+    requests: {cpu: 10m, memory: 24Mi}
+    limits: {memory: 64Mi}
+server:
+  persistentVolume:
+    enabled: false
+  retention: 4h
+  resources:
+    requests: {cpu: 75m, memory: 192Mi}
+    limits: {memory: 512Mi}
+# Cilium agents, the OTel collector and anything else annotated
+# prometheus.io/scrape are already found by the chart's default pod and
+# service-endpoint jobs; Argo CD is not annotated, so it needs its own job.
+extraScrapeConfigs: |
+  - job_name: argocd-metrics
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [argocd]
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_part_of]
+        action: keep
+        regex: argocd
+      - source_labels: [__meta_kubernetes_pod_container_port_name]
+        action: keep
+        regex: metrics
+      - source_labels: [__meta_kubernetes_pod_phase]
+        action: drop
+        regex: Pending|Succeeded|Failed|Completed

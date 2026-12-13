@@ -1,0 +1,44 @@
+# Single node. Cilium replaces both the default CNI and kube-proxy.
+# Relative host paths are resolved from this directory; `make up` fills .state.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: platform-min
+networking:
+  disableDefaultCNI: true
+  kubeProxyMode: none
+# Send image pulls through the pull-through caches listed in .state/certs.d.
+containerdConfigPatches:
+  - |
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # The Cilium gateway listens on 443 in the node's network namespace.
+      - containerPort: 443
+        hostPort: 443
+        listenAddress: 127.0.0.1
+    extraMounts:
+      # The bare repo that Argo CD reads.
+      - hostPath: .state/repo.git
+        containerPath: /srv/git/platform.git
+        readOnly: true
+      - hostPath: .state/certs.d
+        containerPath: /etc/containerd/certs.d
+        readOnly: true
+      # The mkcert root, so the API server trusts Dex's certificate.
+      - hostPath: .state/ca.pem
+        containerPath: /etc/kubernetes/pki/local-ca.pem
+        readOnly: true
+    kubeadmConfigPatches:
+      # The API server accepts Dex ID tokens. Dex need not be up
+      # when the API server starts; it fetches the issuer's keys on first use.
+      - |
+        kind: ClusterConfiguration
+        apiServer:
+          extraArgs:
+            - {name: oidc-issuer-url, value: "https://dex.admin.127.0.0.1.sslip.io"}
+            - {name: oidc-client-id, value: kubernetes}
+            - {name: oidc-username-claim, value: email}
+            - {name: oidc-groups-claim, value: groups}
+            - {name: oidc-ca-file, value: /etc/kubernetes/pki/local-ca.pem}

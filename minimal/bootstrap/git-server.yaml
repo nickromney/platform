@@ -1,0 +1,45 @@
+# Serves the bare repo mounted into the node, read-only, to Argo CD.
+# `make push` updates it; nothing is rendered or rewritten on the way.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git
+  namespace: argocd
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: git}
+  template:
+    metadata:
+      labels: {app: git}
+    spec:
+      containers:
+        - name: git
+          # No small upstream image ships `git daemon`, so it is installed at start.
+          image: alpine:3.22
+          command: [sh, -c]
+          args:
+            - apk add --no-cache git-daemon &&
+              exec git daemon --verbose --export-all --reuseaddr --base-path=/srv/git /srv/git
+          env:
+            # The repo belongs to the host user, not to the container's root.
+            - {name: GIT_CONFIG_COUNT, value: "1"}
+            - {name: GIT_CONFIG_KEY_0, value: safe.directory}
+            - {name: GIT_CONFIG_VALUE_0, value: "*"}
+          ports:
+            - containerPort: 9418
+          volumeMounts:
+            - {name: repo, mountPath: /srv/git, readOnly: true}
+      volumes:
+        - name: repo
+          hostPath: {path: /srv/git}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: git
+  namespace: argocd
+spec:
+  selector: {app: git}
+  ports:
+    - port: 9418

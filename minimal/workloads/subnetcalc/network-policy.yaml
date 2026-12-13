@@ -1,0 +1,41 @@
+# Who may talk to whom inside one environment. A selector with no namespace
+# means "in this namespace", so dev's router can reach dev's API and UI but
+# nothing in uat, and the other way round.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: subnetcalc-router}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: subnetcalc-router}}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: oauth2-proxy}
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  egress:
+    - toEndpoints: [{matchLabels: {app.kubernetes.io/name: subnetcalc-ui}}, {matchLabels: {app.kubernetes.io/name: subnetcalc-api}}]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: subnetcalc-ui}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: subnetcalc-ui}}
+  ingress:
+    - fromEndpoints: [{matchLabels: {app.kubernetes.io/name: subnetcalc-router}}]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  egress:
+    - toEndpoints: [{matchLabels: {app.kubernetes.io/name: subnetcalc-api}}]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: subnetcalc-api}
+spec:
+  endpointSelector: {matchLabels: {app.kubernetes.io/name: subnetcalc-api}}
+  ingress:
+    - fromEndpoints: [{matchLabels: {app.kubernetes.io/name: subnetcalc-router}}, {matchLabels: {app.kubernetes.io/name: subnetcalc-ui}}]
+      toPorts: [{ports: [{port: "8080", protocol: TCP}]}]
+  # The API fetches Dex's signing keys to verify the caller's token.
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: dex}
+      toPorts: [{ports: [{port: "5556", protocol: TCP}]}]

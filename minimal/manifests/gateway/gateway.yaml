@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform-gateway
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: platform-gateway-tls
+  namespace: platform-gateway
+spec:
+  secretName: platform-gateway-tls
+  issuerRef: {name: mkcert-ca, kind: ClusterIssuer}
+  dnsNames:
+    - '*.127.0.0.1.sslip.io'
+    - '*.admin.127.0.0.1.sslip.io'
+    - '*.dev.127.0.0.1.sslip.io'
+    - '*.uat.127.0.0.1.sslip.io'
+---
+# Routes live in the namespace of the Service they point at, so no
+# ReferenceGrant is needed.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: platform-gateway
+  namespace: platform-gateway
+spec:
+  gatewayClassName: cilium
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: platform-gateway-tls
+      allowedRoutes:
+        namespaces: {from: All}

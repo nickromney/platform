@@ -1,0 +1,55 @@
+# Prometheus scrapes pods everywhere and exporters on the node itself.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: prometheus-scrapes-the-cluster
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": observability, app.kubernetes.io/name: prometheus}
+  egress:
+    - toEntities: [cluster]
+---
+# metrics-server reads resource usage from the kubelet.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: metrics-server-to-kubelet
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": metrics-server}
+  egress:
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "10250", protocol: TCP}]
+---
+# The only pods that may reach the internet, and why:
+#   argocd-repo-server  downloads Helm charts
+#   grafana             downloads the VictoriaLogs datasource plugin
+#   argo-rollouts       downloads its Gateway API plugin
+# The chart hosts redirect to CDNs whose names change, so this allows any
+# HTTPS destination rather than a list of names that would rot.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: internet-https
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [argocd-repo-server, grafana, argo-rollouts]}
+  egress:
+    - toEntities: [world]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+---
+# The git server installs `git daemon` from Alpine's package mirror at start.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: git-server-packages
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": argocd, app: git}
+  egress:
+    - toEntities: [world]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}, {port: "80", protocol: TCP}]

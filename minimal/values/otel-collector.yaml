@@ -1,0 +1,64 @@
+mode: deployment
+# A fixed name keeps the Service at otel-collector, not otel-collector-opentelemetry-collector.
+fullnameOverride: otel-collector
+image:
+  repository: otel/opentelemetry-collector-contrib
+# Single replica reading node logs: the logsCollection preset mounts
+# /var/log/pods from the host, which is the whole node on single-node kind,
+# so no separate agent DaemonSet is needed.
+presets:
+  kubernetesAttributes:
+    enabled: true
+  logsCollection:
+    enabled: true
+    includeCollectorLogs: false
+service:
+  annotations:
+    prometheus.io/scrape: "true"
+    prometheus.io/port: "9464"
+ports:
+  metrics:
+    enabled: true
+    containerPort: 9464
+    servicePort: 9464
+    protocol: TCP
+  jaeger-compact: {enabled: false}
+  jaeger-thrift: {enabled: false}
+  jaeger-grpc: {enabled: false}
+  zipkin: {enabled: false}
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 384Mi}
+config:
+  processors:
+    batch:
+      timeout: 1s
+      send_batch_size: 1024
+  connectors:
+    spanmetrics:
+      histogram:
+        unit: ms
+      dimensions:
+        - name: k8s.namespace.name
+        - name: http.method
+        - name: http.status_code
+        - name: service.version
+  exporters:
+    prometheus:
+      endpoint: 0.0.0.0:9464
+    otlphttp/victoria-logs:
+      logs_endpoint: http://victoria-logs-victoria-logs-single-server.observability.svc.cluster.local:9428/insert/opentelemetry/v1/logs
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, k8sattributes, batch]
+        exporters: [spanmetrics]
+      metrics:
+        receivers: [otlp, spanmetrics]
+        processors: [memory_limiter, k8sattributes, batch]
+        exporters: [prometheus]
+      logs:
+        receivers: [filelog]
+        processors: [memory_limiter, k8sattributes, batch]
+        exporters: [otlphttp/victoria-logs]

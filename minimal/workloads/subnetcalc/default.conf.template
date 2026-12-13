@@ -1,0 +1,24 @@
+# nginx in front of the UI and the API. It answers /.auth/me from the headers
+# oauth2-proxy adds, so the browser code can show who is logged in. The nginx
+# image fills in ${UI} and ${API} from the container's environment at start.
+server {
+  listen 8080;
+  absolute_redirect off;
+  proxy_http_version 1.1;
+  proxy_set_header Connection "";
+  proxy_set_header Host $host;
+  proxy_set_header X-Forwarded-Proto https;
+  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+  location = /health { return 200 '{"status":"ok","role":"router"}'; }
+  location = /.auth/me {
+    default_type application/json;
+    add_header Cache-Control "no-store";
+    return 200 '[{"provider_name":"oauth2-proxy","user_id":"$http_x_forwarded_email","claims":[{"typ":"name","val":"$http_x_forwarded_email"},{"typ":"email","val":"$http_x_forwarded_email"},{"typ":"preferred_username","val":"$http_x_forwarded_email"}]}]';
+  }
+  location ~ ^/\.auth/login/ { return 302 https://$host/oauth2/start?rd=/; }
+  location = /.auth/logout { return 302 https://$host/oauth2/sign_out?rd=/; }
+  # oauth2-proxy sends the user's Dex ID token as the Authorization header.
+  location ^~ /api/ { proxy_pass http://${API}:8080; }
+  location / { proxy_pass http://${UI}:8080; }
+}

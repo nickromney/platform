@@ -1,0 +1,57 @@
+# Cilium allows everything to and from a pod until some policy selects it.
+# This policy selects every pod in the platform namespaces, so from here on
+# each of them may do only what this directory allows. These rules are the
+# ones every pod needs; the other files add what individual components need.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: baseline
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: "k8s:io.kubernetes.pod.namespace"
+        operator: In
+        values: [agentgateway-system, argo-rollouts, argocd, cert-manager, external-secrets, gitea,
+                 headlamp, kyverno, metrics-server, observability, policy-reporter, sso,
+                 dev, uat, sit]
+  ingress:
+    # The node: kubelet health probes and the API server calling webhooks.
+    - fromEntities: [host, remote-node]
+    # Prometheus may scrape any pod.
+    - fromEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": observability, app.kubernetes.io/name: prometheus}
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: kube-dns}
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+  # Cloud metadata endpoints, which hand out credentials on a real cloud.
+  egressDeny:
+    - toCIDR: [169.254.169.254/32, 169.254.170.2/32, 100.100.100.200/32]
+---
+# Pods in these three namespaces talk to each other: Argo CD's components,
+# Grafana to its datasources, Policy Reporter to its plugins.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: same-namespace, namespace: argocd}
+spec:
+  endpointSelector: {}
+  ingress: [{fromEndpoints: [{}]}]
+  egress: [{toEndpoints: [{}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: same-namespace, namespace: observability}
+spec:
+  endpointSelector: {}
+  ingress: [{fromEndpoints: [{}]}]
+  egress: [{toEndpoints: [{}]}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: same-namespace, namespace: policy-reporter}
+spec:
+  endpointSelector: {}
+  ingress: [{fromEndpoints: [{}]}]
+  egress: [{toEndpoints: [{}]}]

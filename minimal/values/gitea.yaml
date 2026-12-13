@@ -1,0 +1,39 @@
+# Smallest documented arrangement: sqlite3 on the data PVC, in-memory cache,
+# session and a leveldb queue. No Postgres, no Valkey.
+postgresql: {enabled: false}
+postgresql-ha: {enabled: false}
+valkey: {enabled: false}
+valkey-cluster: {enabled: false}
+strategy:
+  type: Recreate
+service:
+  http:
+    clusterIP: ""
+persistence:
+  size: 5Gi
+resources:
+  requests: {cpu: 50m, memory: 192Mi}
+  limits: {memory: 768Mi}
+gitea:
+  admin:
+    existingSecret: gitea-admin-secret
+    username: gitea-admin
+    email: gitea-admin@admin.127.0.0.1.sslip.io
+    passwordMode: initialOnlyNoReset
+  config:
+    database: {DB_TYPE: sqlite3}
+    cache: {ADAPTER: memory}
+    session: {PROVIDER: memory}
+    queue: {TYPE: level}
+    server:
+      DOMAIN: gitea.admin.127.0.0.1.sslip.io
+      ROOT_URL: https://gitea.admin.127.0.0.1.sslip.io/
+      DISABLE_SSH: true
+    security:
+      INSTALL_LOCK: true
+    packages:
+      ENABLED: true
+    actions:
+      ENABLED: true
+test:
+  enabled: false

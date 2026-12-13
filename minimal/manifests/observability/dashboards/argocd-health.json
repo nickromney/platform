@@ -1,0 +1,21 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 4, "w": 6, "x": 0, "y": 0}, "id": 1, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "count(argocd_app_info)", "refId": "A"}], "title": "Applications", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 4, "w": 6, "x": 6, "y": 0}, "id": 2, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "sum(argocd_app_info{sync_status=\"Synced\"}) or vector(0)", "refId": "A"}], "title": "Synced Apps", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 4, "w": 6, "x": 12, "y": 0}, "id": 3, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "sum(argocd_app_info{health_status=\"Healthy\"}) or vector(0)", "refId": "A"}], "title": "Healthy Apps", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": 0}, {"color": "red", "value": 1}]}}}, "gridPos": {"h": 4, "w": 6, "x": 18, "y": 0}, "id": 4, "options": {"colorMode": "value", "graphMode": "none"}, "targets": [{"expr": "sum(argocd_app_info{health_status=\"Degraded\"}) or vector(0)", "refId": "A"}], "title": "Degraded Apps", "type": "stat"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "short"}}, "gridPos": {"h": 8, "w": 24, "x": 0, "y": 4}, "id": 5, "options": {"legend": {"displayMode": "table", "placement": "right", "calcs": ["last"]}}, "targets": [{"expr": "argocd_app_info", "legendFormat": "{{name}} ({{health_status}}/{{sync_status}})", "refId": "A"}], "title": "Application Status", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "ops"}}, "gridPos": {"h": 8, "w": 12, "x": 0, "y": 12}, "id": 6, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"expr": "rate(argocd_app_sync_total[5m])", "legendFormat": "{{name}}", "refId": "A"}], "title": "Sync Operations", "type": "timeseries"},
+    {"datasource": {"type": "prometheus", "uid": "${prometheus}"}, "fieldConfig": {"defaults": {"unit": "s"}}, "gridPos": {"h": 8, "w": 12, "x": 12, "y": 12}, "id": 7, "options": {"legend": {"displayMode": "list", "placement": "bottom"}}, "targets": [{"expr": "histogram_quantile(0.95, rate(argocd_app_sync_duration_seconds_bucket[5m]))", "legendFormat": "p95", "refId": "A"}], "title": "Sync Duration P95", "type": "timeseries"}
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["argocd", "gitops"],
+  "templating": {"list": [{"name": "prometheus", "type": "datasource", "query": "prometheus", "current": {"selected": false, "value": "Prometheus"}}]},
+  "time": {"from": "now-1h", "to": "now"},
+  "title": "ArgoCD Overview",
+  "uid": "argocd-overview"
+}

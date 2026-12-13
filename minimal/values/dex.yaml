@@ -1,0 +1,51 @@
+# The whole identity provider: two users, two groups, four clients.
+# Every password and secret here is a throwaway for a cluster that only
+# listens on 127.0.0.1. Change a password with:
+#   htpasswd -bnBC 10 "" 'new-password' | tr -d ':'
+config:
+  issuer: https://dex.admin.127.0.0.1.sslip.io
+  storage:
+    type: memory
+  enablePasswordDB: true
+  oauth2:
+    skipApprovalScreen: true
+    # Allows `grant_type=password`, which `make smoke` uses.
+    passwordConnector: local
+  staticPasswords:
+    # password: xyaIILWi0uQq
+    - email: demo@admin.test
+      username: demo-admin
+      hash: "$2y$10$FWITRjinRRJ56QcnTIVSxeqhhvtcBxkqhoM.t7fX7QEH.6sqjW8/."
+      groups: [platform-admins]
+    # password: z4NuaWyik3hF
+    - email: demo@viewer.test
+      username: demo-viewer
+      hash: "$2y$10$LTqtmIOr3s.qOCXYVicbqO7Tbze7zWDfed9/yQ5mVtmQSe1gD28qi"
+      groups: [platform-viewers]
+  staticClients:
+    - id: argocd
+      name: Argo CD
+      public: true
+      redirectURIs: ["https://argocd.admin.127.0.0.1.sslip.io/auth/callback"]
+    - id: grafana
+      name: Grafana
+      secret: cb9e96b200a59e898cbf9f241b752110
+      redirectURIs: ["https://grafana.admin.127.0.0.1.sslip.io/login/generic_oauth"]
+    # Shared by Headlamp, kubectl and the API server (--oidc-client-id).
+    - id: kubernetes
+      name: Kubernetes
+      secret: 6d73dde78b23c898ac20d4a241e2525d
+      redirectURIs: ["https://headlamp.admin.127.0.0.1.sslip.io/oidc-callback", "http://localhost:8000"]
+    # One client for every UI that has no login of its own.
+    - id: oauth2-proxy
+      name: Platform UIs
+      secret: e32c87846e85ecd65abd6030c37dc0d4
+      redirectURIs:
+        - https://hubble.admin.127.0.0.1.sslip.io/oauth2/callback
+        - https://prometheus.admin.127.0.0.1.sslip.io/oauth2/callback
+        - https://kyverno.admin.127.0.0.1.sslip.io/oauth2/callback
+        - https://subnetcalc.uat.127.0.0.1.sslip.io/oauth2/callback
+        - https://subnetcalc.dev.127.0.0.1.sslip.io/oauth2/callback
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 96Mi}

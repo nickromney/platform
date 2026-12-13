@@ -1,0 +1,71 @@
+# One row per upstream chart. Values, when a chart needs any, live in
+# minimal/values/<chart>.yaml (shared by every row using that chart) and
+# minimal/values/<name>.yaml. A row with `hold: "reason"` is left alone by
+# versions.sh. Ordering is by retry, not by sync wave: an app
+# that needs another's CRDs fails, backs off and succeeds once they exist.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: charts
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - list:
+        elements:
+          - {name: cert-manager, namespace: cert-manager, repo: "https://charts.jetstack.io", chart: cert-manager, version: v1.21.3}
+          - {name: trust-manager, namespace: cert-manager, repo: "https://charts.jetstack.io", chart: trust-manager, version: v0.26.0}
+          - {name: metrics-server, namespace: metrics-server, repo: "https://kubernetes-sigs.github.io/metrics-server/", chart: metrics-server, version: 3.14.0}
+          - {name: prometheus, namespace: observability, repo: "https://prometheus-community.github.io/helm-charts", chart: prometheus, version: 31.2.0}
+          - {name: victoria-logs, namespace: observability, repo: "https://victoriametrics.github.io/helm-charts/", chart: victoria-logs-single, version: 0.13.15}
+          - {name: grafana, namespace: observability, repo: "https://grafana.github.io/helm-charts", chart: grafana, version: 10.5.15}
+          - {name: otel-collector, namespace: observability, repo: "https://open-telemetry.github.io/opentelemetry-helm-charts", chart: opentelemetry-collector, version: 0.184.3}
+          - {name: kyverno, namespace: kyverno, repo: "https://kyverno.github.io/kyverno/", chart: kyverno, version: 3.8.2, hold: "3.10 runs Kyverno 1.20, which no longer enforces kyverno.io/v1 ClusterPolicy; migrate the policies first"}
+          - {name: policy-reporter, namespace: policy-reporter, repo: "https://kyverno.github.io/policy-reporter", chart: policy-reporter, version: 3.11.2}
+          - {name: external-secrets, namespace: external-secrets, repo: "https://charts.external-secrets.io", chart: external-secrets, version: 2.15.0}
+          - {name: argo-rollouts, namespace: argo-rollouts, repo: "https://argoproj.github.io/argo-helm", chart: argo-rollouts, version: 2.44.0}
+          - {name: headlamp, namespace: headlamp, repo: "https://kubernetes-sigs.github.io/headlamp/", chart: headlamp, version: 0.46.0}
+          - {name: gitea, namespace: gitea, repo: "https://dl.gitea.io/charts/", chart: gitea, version: 12.7.0}
+          - {name: dex, namespace: sso, repo: "https://charts.dexidp.io", chart: dex, version: 0.26.0}
+          - {name: oauth2-proxy-hubble, namespace: sso, repo: "https://oauth2-proxy.github.io/manifests", chart: oauth2-proxy, version: 10.7.4}
+          - {name: oauth2-proxy-prometheus, namespace: sso, repo: "https://oauth2-proxy.github.io/manifests", chart: oauth2-proxy, version: 10.7.4}
+          - {name: oauth2-proxy-kyverno, namespace: sso, repo: "https://oauth2-proxy.github.io/manifests", chart: oauth2-proxy, version: 10.7.4}
+          - {name: oauth2-proxy-subnetcalc-dev, namespace: sso, repo: "https://oauth2-proxy.github.io/manifests", chart: oauth2-proxy, version: 10.7.4}
+          - {name: oauth2-proxy-subnetcalc-uat, namespace: sso, repo: "https://oauth2-proxy.github.io/manifests", chart: oauth2-proxy, version: 10.7.4}
+          # Its CRDs are applied by `make up`, which has to patch them.
+          - {name: agentgateway, namespace: agentgateway-system, repo: "ghcr.io/kgateway-dev/charts", chart: agentgateway, version: v2.2.1, hold: "controller images for v2.2.2 and v2.2.3 are not published"}
+  template:
+    metadata:
+      name: '{{.name}}'
+      annotations:
+        # Compare the way the API server applies, or fields that newer
+        # Kubernetes versions default show up as permanent differences.
+        argocd.argoproj.io/compare-options: ServerSideDiff=true
+    spec:
+      project: default
+      sources:
+        - repoURL: '{{.repo}}'
+          chart: '{{.chart}}'
+          targetRevision: '{{.version}}'
+          helm:
+            releaseName: '{{.name}}'
+            ignoreMissingValueFiles: true
+            valueFiles:
+              - '$repo/minimal/values/{{.chart}}.yaml'
+              - '$repo/minimal/values/{{.name}}.yaml'
+        - repoURL: git://git.argocd.svc.cluster.local/platform.git
+          targetRevision: main
+          ref: repo
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: '{{.namespace}}'
+      syncPolicy:
+        automated: {prune: true, selfHeal: true}
+        syncOptions: [CreateNamespace=true, ServerSideApply=true]
+        retry:
+          limit: 30
+          # Without this a failed sync keeps retrying the commit it began with,
+          # so a fix pushed afterwards is ignored until the retries run out.
+          refresh: true
+          backoff: {duration: 15s, factor: 2, maxDuration: 2m}

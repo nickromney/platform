@@ -1,0 +1,10 @@
+# subnetcalc, deployed once per environment by manifests/dev and manifests/uat.
+resources:
+  - subnetcalc.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: router
+    files: [default.conf.template]
+# `make images` builds the app and writes its tag here.
+images:
+  - {name: subnetcalc, newName: "kind-registry:5000/subnetcalc", newTag: 6e87dd9a9996}

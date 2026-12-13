@@ -1,0 +1,27 @@
+# Shared by every oauth2-proxy row. Each row adds only its upstream and
+# callback URL in values/oauth2-proxy-<name>.yaml.
+config:
+  clientID: oauth2-proxy
+  clientSecret: e32c87846e85ecd65abd6030c37dc0d4
+  cookieSecret: 91ef95fc6a111fc6aadf861bac88ef5e
+  configFile: |-
+    email_domains = ["*"]
+extraArgs:
+  provider: oidc
+  oidc-issuer-url: https://dex.admin.127.0.0.1.sslip.io
+  scope: openid profile email groups
+  code-challenge-method: S256
+  skip-provider-button: true
+  # The default, "force", makes Dex show a consent page on every login.
+  approval-prompt: auto
+  reverse-proxy: true
+resources:
+  requests: {cpu: 5m, memory: 16Mi}
+  limits: {memory: 64Mi}
+extraEnv:
+  - {name: SSL_CERT_DIR, value: "/etc/ssl/certs:/local-ca"}
+extraVolumes:
+  - name: local-ca
+    configMap: {name: local-ca}
+extraVolumeMounts:
+  - {name: local-ca, mountPath: /local-ca}
