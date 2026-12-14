@@ -6,10 +6,18 @@ kube-state-metrics:
   resources:
     requests: {cpu: 25m, memory: 64Mi}
     limits: {memory: 256Mi}
+  image:
+    registry: dhi.io
+    repository: kube-state-metrics
+    tag: 2.21.0-debian13
 prometheus-node-exporter:
   resources:
     requests: {cpu: 10m, memory: 24Mi}
     limits: {memory: 64Mi}
+  image:
+    registry: dhi.io
+    repository: node-exporter
+    tag: 1.13.1-debian13
 server:
   persistentVolume:
     enabled: false
@@ -17,6 +25,9 @@ server:
   resources:
     requests: {cpu: 75m, memory: 192Mi}
     limits: {memory: 512Mi}
+  image:
+    repository: dhi.io/prometheus
+    tag: 3.16.0-debian13
 # Cilium agents, the OTel collector and anything else annotated
 # prometheus.io/scrape are already found by the chart's default pod and
 # service-endpoint jobs; Argo CD is not annotated, so it needs its own job.
@@ -36,3 +47,8 @@ extraScrapeConfigs: |
       - source_labels: [__meta_kubernetes_pod_phase]
         action: drop
         regex: Pending|Succeeded|Failed|Completed
+configmapReload:
+  prometheus:
+    image:
+      repository: dhi.io/prometheus-config-reloader
+      tag: 0.95.2-debian13

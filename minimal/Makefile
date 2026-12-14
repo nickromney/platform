@@ -36,6 +36,10 @@ up: images push
 	  printf 'server = "https://%s"\n[host."http://kind-cache-%s:5000"]\n  capabilities = ["pull", "resolve"]\n' \
 	    $$upstream $$r > .state/certs.d/$$r/hosts.toml; \
 	done
+	# dhi.io needs a login, so the cluster pulls its images from the local
+	# registry, where `make images` has copied them.
+	mkdir -p .state/certs.d/dhi.io
+	printf 'server = "https://dhi.io"\n[host."http://kind-registry:5000"]\n  capabilities = ["pull", "resolve"]\n' > .state/certs.d/dhi.io/hosts.toml
 	mkdir -p .state/certs.d/kind-registry:5000
 	printf '[host."http://kind-registry:5000"]\n' > .state/certs.d/kind-registry:5000/hosts.toml
 	kind get clusters 2>/dev/null | grep -qx $(CLUSTER) || kind create cluster --config kind.yaml --image $(NODE_IMAGE)
@@ -92,11 +96,18 @@ status:
 check:
 	yamllint --strict --config-data '{extends: default, rules: {document-start: disable, truthy: disable, line-length: disable, comments: disable, braces: disable, brackets: disable, indentation: {indent-sequences: whatever}}}' \
 	  kind.yaml apps bootstrap values manifests workloads
+	mkdir -p .state && : > .state/rendered.yaml
 	./charts.sh | while IFS=$$'\t' read -r name namespace repo chart version _; do \
 	  files=(); for f in values/$$chart.yaml values/$$name.yaml; do [ ! -f $$f ] || files+=(--values $$f); done; \
-	  ./charts.sh --template "$$name" "$$namespace" "$$repo" "$$chart" "$$version" "$${files[@]}" >/dev/null \
+	  ./charts.sh --template "$$name" "$$namespace" "$$repo" "$$chart" "$$version" "$${files[@]}" >> .state/rendered.yaml \
 	    && echo "ok    $$name" || { echo "FAIL  $$name"; exit 1; }; \
 	done
+	helm template argocd argo-cd --repo https://argoproj.github.io/argo-helm --version $(ARGOCD_CHART) \
+	  --values bootstrap/argocd-values.yaml >> .state/rendered.yaml
+	kubectl kustomize manifests/dev >> .state/rendered.yaml
+	# The hardened images rendered must be exactly the ones `make images` copies.
+	diff <(grep -hoE 'dhi\.io/[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+' .state/rendered.yaml | sort -u) <(grep -v '^#' images/hardened.txt) \
+	  && echo "ok    images/hardened.txt"
 	set -e; for d in manifests/*/; do \
 	  if [ -f $$d/kustomization.yaml ]; then kubectl kustomize $$d >/dev/null; \
 	  else ! yq 'select((has("apiVersion") and has("kind")) | not) | filename' $$d*.yaml | grep .; fi; \

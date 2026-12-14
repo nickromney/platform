@@ -42,6 +42,10 @@ sidecar:
     folderAnnotation: grafana_folder
     provider:
       foldersFromFilesStructure: true
+  image:
+    registry: dhi.io
+    repository: k8s-sidecar
+    tag: 2.5.0-debian13
 datasources:
   datasources.yaml:
     apiVersion: 1
@@ -69,3 +73,7 @@ extraConfigmapMounts:
 # The chart refuses a client secret written in values. This one is a
 # throwaway that also sits in values/dex.yaml, so the guard adds nothing here.
 assertNoLeakedSecrets: false
+image:
+  registry: dhi.io
+  repository: grafana
+  tag: 12.3.1-debian13

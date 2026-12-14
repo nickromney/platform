@@ -5,7 +5,7 @@ resources:
   - external-secret.yaml
 configMapGenerator:
   - name: router
-    files: [default.conf.template]
+    files: [default.conf]
 # `make images` builds the app and writes its tag here.
 images:
-  - {name: subnetcalc, newName: "kind-registry:5000/subnetcalc", newTag: 6e87dd9a9996}
+  - {name: subnetcalc, newName: "kind-registry:5000/subnetcalc", newTag: 43f399ef73da}

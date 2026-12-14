@@ -25,3 +25,7 @@ extraVolumes:
     configMap: {name: local-ca}
 extraVolumeMounts:
   - {name: local-ca, mountPath: /local-ca}
+image:
+  registry: dhi.io
+  repository: oauth2-proxy
+  tag: 7.15.6-debian13

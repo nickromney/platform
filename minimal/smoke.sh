@@ -65,13 +65,22 @@ for env in dev uat; do
     "$(curl -sS -m 10 -L -o /dev/null -w '%{url_effective}' "$(host subnetcalc.$env)/")"
   expect "subnetcalc.$env calculates for a logged-in user" 10.0.0.0/24 "$(calculate $env)"
 done
+# The hardened images have no shell, so these checks run from a throwaway pod
+# carrying the dev router's labels, which is all the network policy looks at.
+kubectl -n dev delete pod smoke-router --ignore-not-found --wait >/dev/null
+kubectl -n dev run smoke-router --image=alpine:3.22 --restart=Never \
+  --labels=app.kubernetes.io/name=subnetcalc-router,app=subnetcalc,tier=gateway,project=kindlocal,team=dolphin \
+  --command -- sleep 300 >/dev/null
+kubectl -n dev wait --for=condition=Ready pod/smoke-router --timeout=90s >/dev/null
+within() { kubectl -n dev exec smoke-router -- wget -q -T 5 -O /dev/null "$@" 2>&1; }
+reaches() { within "$1" >/dev/null && echo reached || echo blocked; }
 expect "subnetcalc API refuses a call with no token" 401 \
-  "$(kubectl -n dev exec deploy/subnetcalc-router -- wget -q -T 5 -O /dev/null --post-data '{}' http://subnetcalc-api:8080/api/v1/ipv4/validate 2>&1 | grep -o 401 | head -1)"
+  "$(within --post-data '{}' http://subnetcalc-api:8080/api/v1/ipv4/validate | grep -o 401 | head -1)"
 # Environments are isolated: dev's router reaches its own API, not uat's.
-within() { kubectl -n dev exec deploy/subnetcalc-router -- wget -q -T 5 -O /dev/null "$1" >/dev/null 2>&1 && echo reached || echo blocked; }
-expect "dev router reaches the dev API" reached "$(within http://subnetcalc-api.dev.svc:8080/api/v1/health)"
-expect "dev router cannot reach the uat API" blocked "$(within http://subnetcalc-api.uat.svc:8080/api/v1/health)"
-expect "dev router cannot reach the uat UI" blocked "$(within http://subnetcalc-ui.uat.svc:8080/)"
+expect "dev router reaches the dev API" reached "$(reaches http://subnetcalc-api.dev.svc:8080/api/v1/health)"
+expect "dev router cannot reach the uat API" blocked "$(reaches http://subnetcalc-api.uat.svc:8080/api/v1/health)"
+expect "dev router cannot reach the uat UI" blocked "$(reaches http://subnetcalc-ui.uat.svc:8080/)"
+kubectl -n dev delete pod smoke-router --wait=false >/dev/null
 
 argocd_token=$(token argocd '' demo@admin.test)
 expect "argocd refuses an anonymous API call" 401 \

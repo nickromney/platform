@@ -37,3 +37,7 @@ server:
       name: kgateway
       url: ghcr.io/kgateway-dev/charts
       enableOCI: "true"
+global:
+  image:
+    repository: dhi.io/argocd
+    tag: 3.6.6-debian13

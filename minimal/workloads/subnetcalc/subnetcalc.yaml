@@ -85,19 +85,24 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: subnetcalc-router, app: subnetcalc, tier: gateway, project: kindlocal, team: dolphin}
     spec:
-      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      # The hardened nginx image names its user rather than numbering it, and
+      # Kubernetes can only confirm a numbered user is not root.
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: router
-          image: nginxinc/nginx-unprivileged:1.29-alpine
+          image: dhi.io/nginx:1.29.5-debian13
           ports: [{name: http, containerPort: 8080}]
-          env:
-            - {name: UI, value: "subnetcalc-ui"}
-            - {name: API, value: "subnetcalc-api"}
           readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
           resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 64Mi}}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
-          volumeMounts: [{name: template, mountPath: /etc/nginx/templates}]
-      volumes: [{name: template, configMap: {name: router}}]
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: scratch, mountPath: /tmp}
+            - {name: scratch, mountPath: /var/cache/nginx}
+            - {name: scratch, mountPath: /var/run/nginx}
+      volumes:
+        - {name: conf, configMap: {name: router}}
+        - {name: scratch, emptyDir: {}}
 ---
 apiVersion: v1
 kind: Service

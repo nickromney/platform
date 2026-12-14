@@ -63,3 +63,6 @@ config:
 resources:
   requests: {cpu: 10m, memory: 32Mi}
   limits: {memory: 96Mi}
+image:
+  repository: dhi.io/dex
+  tag: 2.46.0-debian13
