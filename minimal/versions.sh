@@ -35,7 +35,7 @@ report() { # name current newest
 }
 
 printf '%-24s %-10s %-10s\n' CHART PINNED NEWEST
-./charts.sh | while IFS=$'\t' read -r name _ repo chart version hold; do
+bash charts.sh | while IFS=$'\t' read -r name _ repo chart version hold; do
   newest=$(latest "$repo" "$chart")
   report "$name" "$version" "$newest"
   [[ -z $hold ]] || printf '  held: %s\n' "$hold"

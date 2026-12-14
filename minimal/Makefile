@@ -5,7 +5,7 @@
 #   make status    show every Argo CD application
 #   make check     prove the YAML is well formed and every chart renders
 #   make smoke     log in to every UI and the API server as the demo users
-#   make versions  show charts with a newer release (./versions.sh --write updates)
+#   make versions  show charts with a newer release (bash versions.sh --write updates)
 #   make down      delete the cluster; the image cache is kept
 SHELL := /bin/bash
 
@@ -54,7 +54,7 @@ up: images push
 	# Kubernetes 1.37 refuses two agentgateway CRDs because their duration
 	# strings declare no length, which makes the validation rules look too
 	# costly. The chart cannot be told to add one, so it is added here.
-	./charts.sh --template agentgateway-crds agentgateway-system ghcr.io/kgateway-dev/charts agentgateway-crds $(AGENTGATEWAY) \
+	bash charts.sh --template agentgateway-crds agentgateway-system ghcr.io/kgateway-dev/charts agentgateway-crds $(AGENTGATEWAY) \
 	  | yq '(.. | select(tag == "!!map") | select(.type == "string") | select(.maxLength == null) | select(."x-kubernetes-validations"[]?.rule | contains("(h|m|s|ms)){1,4}$$"))).maxLength = 28' \
 	  | kubectl apply --server-side -f -
 	helm upgrade --install cilium cilium --repo https://helm.cilium.io --version $(CILIUM) \
@@ -72,7 +72,7 @@ up: images push
 	kubectl apply -f bootstrap/root.yaml
 
 images:
-	./images.sh $(APPS)
+	bash images.sh $(APPS)
 
 # Publishes the working tree as it stands, committed or not, as a snapshot
 # commit that never lands on a branch. The cluster's repo fetches it; nothing
@@ -97,9 +97,9 @@ check:
 	yamllint --strict --config-data '{extends: default, rules: {document-start: disable, truthy: disable, line-length: disable, comments: disable, braces: disable, brackets: disable, indentation: {indent-sequences: whatever}}}' \
 	  kind.yaml apps bootstrap values manifests workloads
 	mkdir -p .state && : > .state/rendered.yaml
-	./charts.sh | while IFS=$$'\t' read -r name namespace repo chart version _; do \
+	bash charts.sh | while IFS=$$'\t' read -r name namespace repo chart version _; do \
 	  files=(); for f in values/$$chart.yaml values/$$name.yaml; do [ ! -f $$f ] || files+=(--values $$f); done; \
-	  ./charts.sh --template "$$name" "$$namespace" "$$repo" "$$chart" "$$version" "$${files[@]}" >> .state/rendered.yaml \
+	  bash charts.sh --template "$$name" "$$namespace" "$$repo" "$$chart" "$$version" "$${files[@]}" >> .state/rendered.yaml \
 	    && echo "ok    $$name" || { echo "FAIL  $$name"; exit 1; }; \
 	done
 	helm template argocd argo-cd --repo https://argoproj.github.io/argo-helm --version $(ARGOCD_CHART) \
@@ -117,10 +117,10 @@ check:
 	kyverno test manifests/kyverno-policies | grep 'Test Summary'
 
 smoke:
-	./smoke.sh
+	bash smoke.sh
 
 versions:
-	./versions.sh
+	bash versions.sh
 
 down:
 	kind delete cluster --name $(CLUSTER)
