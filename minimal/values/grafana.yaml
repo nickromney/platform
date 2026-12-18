@@ -16,18 +16,22 @@ grafana.ini:
     root_url: https://grafana.admin.127.0.0.1.sslip.io
   dashboards:
     default_home_dashboard_path: /tmp/dashboards/Platform/platform-launchpad.json
-  # Grafana 12 fetches preinstalled apps from grafana.com at startup; the
-  # blocking calls can overrun the liveness probe.
+  # Grafana 12 fetches four default apps from grafana.com at startup, which
+  # can overrun the liveness probe, so they are switched off, and installs
+  # only the VictoriaLogs datasource, in the background. It is named here
+  # rather than in the chart's `plugins` list: Grafana 12.3 runs its installer
+  # only while this background list is non-empty, so with the apps disabled
+  # and the plugin in the chart's list nothing would be installed at all.
+  # preinstall_disabled has the same effect.
   plugins:
-    preinstall_disabled: true
+    disable_plugins: grafana-lokiexplore-app,grafana-pyroscope-app,grafana-exploretraces-app,grafana-metricsdrilldown-app
+    preinstall: victoriametrics-logs-datasource@0.36.1
   unified_alerting:
     enabled: false
   feature_toggles:
     enable: traceToMetrics traceToLogsV2 correlationsMetricsCorrelations
 persistence:
   enabled: false
-plugins:
-  - victoriametrics-logs-datasource
 # Grafana 12 does heavy work before /api/health answers; a low CPU limit
 # throttled it past the liveness probe.
 resources:
@@ -68,6 +72,9 @@ datasources:
           maxLines: 1000
 env:
   SSL_CERT_DIR: /etc/ssl/certs:/local-ca
+  # The root filesystem is read-only, and the plugin installer downloads
+  # into the temporary directory before unpacking.
+  TMPDIR: /var/lib/grafana
 extraConfigmapMounts:
   - {name: local-ca, configMap: local-ca, mountPath: /local-ca, readOnly: true}
 # The chart refuses a client secret written in values. This one is a

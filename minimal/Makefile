@@ -5,6 +5,7 @@
 #   make status    show every Argo CD application
 #   make check     prove the YAML is well formed and every chart renders
 #   make smoke     log in to every UI and the API server as the demo users
+#   make e2e       the same users in a real browser: log in, then use each UI
 #   make versions  show charts with a newer release (bash versions.sh --write updates)
 #   make down      delete the cluster; the image cache is kept
 SHELL := /bin/bash
@@ -27,7 +28,7 @@ export KUBECONFIG := $(CURDIR)/.state/kubeconfig
 # The demo apps under ../apps, each built into one image.
 APPS         := subnetcalc
 
-.PHONY: up images push status check smoke versions down cache-down
+.PHONY: up images push status check smoke e2e versions down cache-down
 up: images push
 	cp "$$(mkcert -CAROOT)/rootCA.pem" .state/ca.pem
 	set -e; for r in $(REGISTRIES); do \
@@ -118,6 +119,11 @@ check:
 
 smoke:
 	bash smoke.sh
+
+# Playwright reuses its browser download from ~/Library/Caches/ms-playwright;
+# on a fresh machine run `cd e2e && bunx playwright install chromium` once.
+e2e:
+	cd e2e && bun install --frozen-lockfile && bunx playwright test
 
 versions:
 	bash versions.sh
