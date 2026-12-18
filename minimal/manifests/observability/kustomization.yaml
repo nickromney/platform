@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability
+resources:
+  - namespace.yaml
+  - routes.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+configMapGenerator:
+  - name: dashboard-platform-launchpad
+    files: [dashboards/platform-launchpad.json]
+    options: {annotations: {grafana_folder: Platform}}
+  - name: dashboard-platform-overview
+    files: [dashboards/platform-overview.json]
+    options: {annotations: {grafana_folder: Platform}}
+  - name: dashboard-platform-namespace-health
+    files: [dashboards/platform-namespace-health.json]
+    options: {annotations: {grafana_folder: Platform}}
+  - name: dashboard-platform-mcp-observability
+    files: [dashboards/platform-mcp-observability.json]
+    options: {annotations: {grafana_folder: Platform}}
+  - name: dashboard-platform-logs
+    files: [dashboards/platform-logs.json]
+    options: {annotations: {grafana_folder: Platform}}
+  - name: dashboard-kubernetes-cluster
+    files: [dashboards/kubernetes-cluster.json]
+    options: {annotations: {grafana_folder: Kubernetes}}
+  - name: dashboard-kubernetes-namespace
+    files: [dashboards/kubernetes-namespace.json]
+    options: {annotations: {grafana_folder: Kubernetes}}
+  - name: dashboard-cilium-network
+    files: [dashboards/cilium-network.json]
+    options: {annotations: {grafana_folder: Cilium}}
+  - name: dashboard-cilium-security
+    files: [dashboards/cilium-security.json]
+    options: {annotations: {grafana_folder: Cilium}}
+  - name: dashboard-argocd-health
+    files: [dashboards/argocd-health.json]
+    options: {annotations: {grafana_folder: ArgoCD}}

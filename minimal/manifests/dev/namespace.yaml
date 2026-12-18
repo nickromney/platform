@@ -1,0 +1,9 @@
+# namespace-role makes Kyverno require app, tier, project and team labels on
+# every pod here; isolate makes it generate a default-deny NetworkPolicy.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev
+  labels:
+    platform.publiccloudexperiments.net/namespace-role: application
+    kyverno.io/isolate: "true"

@@ -1,0 +1,17 @@
+# Lets the Gateway API plugin (running inside the controller) manage HTTPRoute weights.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: argo-rollouts-gatewayapi
+rules:
+  - apiGroups: [gateway.networking.k8s.io]
+    resources: [httproutes, grpcroutes, tcproutes, tlsroutes]
+    verbs: [get, list, watch, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: argo-rollouts-gatewayapi
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: argo-rollouts-gatewayapi}
+subjects:
+  - {kind: ServiceAccount, name: argo-rollouts, namespace: argo-rollouts}

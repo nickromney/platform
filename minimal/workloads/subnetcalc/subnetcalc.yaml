@@ -1,0 +1,113 @@
+# One image run twice, as the API and as the UI, behind an nginx router.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: subnetcalc-api
+  labels: {app.kubernetes.io/name: subnetcalc-api, app: subnetcalc, tier: backend, project: kindlocal, team: dolphin}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: subnetcalc-api}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: subnetcalc-api, app: subnetcalc, tier: backend, project: kindlocal, team: dolphin}
+    spec:
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: api
+          image: subnetcalc
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - {name: RUNTIME_ROLE, value: "backend"}
+            - {name: AUTH_METHOD, value: "oidc"}
+            - {name: OIDC_ISSUER_URL, value: "https://dex.admin.127.0.0.1.sslip.io"}
+            - {name: OIDC_AUDIENCE, value: "oauth2-proxy"}
+            - {name: OIDC_JWKS_URI, value: "http://dex.sso.svc.cluster.local:5556/keys"}
+            # Comes from the platform vault by way of external-secret.yaml.
+            - {name: UPSTREAM_API_KEY, valueFrom: {secretKeyRef: {name: subnetcalc-vault, key: api-key}}}
+          readinessProbe: {httpGet: {path: /api/v1/health, port: http}, periodSeconds: 5}
+          resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 64Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: subnetcalc-api
+spec:
+  selector: {app.kubernetes.io/name: subnetcalc-api}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: subnetcalc-ui
+  labels: {app.kubernetes.io/name: subnetcalc-ui, app: subnetcalc, tier: frontend, project: kindlocal, team: dolphin}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: subnetcalc-ui}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: subnetcalc-ui, app: subnetcalc, tier: frontend, project: kindlocal, team: dolphin}
+    spec:
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: ui
+          image: subnetcalc
+          ports: [{name: http, containerPort: 8080}]
+          env:
+            - {name: RUNTIME_ROLE, value: "frontend"}
+            - {name: AUTH_METHOD, value: "gateway"}
+            - {name: API_AUTH_METHOD, value: "gateway"}
+            - {name: BACKEND_URL, value: "http://subnetcalc-api:8080"}
+            - {name: STACK_DESCRIPTION, value: "Vanilla JS + Go + OAuth2 Proxy"}
+            - {name: SHOW_NETWORK_PATH, value: "true"}
+            - {name: NETWORK_HOPS, value: "[{\"label\":\"Browser\",\"detail\":\"subnetcalc public host\",\"role\":\"User agent\"},{\"label\":\"Cilium Gateway\",\"detail\":\"Envoy on the node, port 443\",\"role\":\"TLS and routing by hostname\"},{\"label\":\"OAuth2 Proxy\",\"detail\":\"sso namespace\",\"role\":\"Login through Dex\"},{\"label\":\"Router\",\"detail\":\"nginx\",\"role\":\"Splits UI and API\"},{\"label\":\"API\",\"detail\":\"subnetcalc-api\",\"role\":\"Verifies the Dex token\"}]"}
+          readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 5}
+          resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 64Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: subnetcalc-ui
+spec:
+  selector: {app.kubernetes.io/name: subnetcalc-ui}
+  ports: [{name: http, port: 8080, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: subnetcalc-router
+  labels: {app.kubernetes.io/name: subnetcalc-router, app: subnetcalc, tier: gateway, project: kindlocal, team: dolphin}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: subnetcalc-router}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: subnetcalc-router, app: subnetcalc, tier: gateway, project: kindlocal, team: dolphin}
+    spec:
+      # The hardened nginx image names its user rather than numbering it, and
+      # Kubernetes can only confirm a numbered user is not root.
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: router
+          image: dhi.io/nginx:1.29.5-debian13
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {memory: 64Mi}}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d}
+            - {name: scratch, mountPath: /tmp}
+            - {name: scratch, mountPath: /var/cache/nginx}
+            - {name: scratch, mountPath: /var/run/nginx}
+      volumes:
+        - {name: conf, configMap: {name: router}}
+        - {name: scratch, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: subnetcalc-router
+spec:
+  selector: {app.kubernetes.io/name: subnetcalc-router}
+  ports: [{name: http, port: 8080, targetPort: http}]

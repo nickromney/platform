@@ -1,0 +1,164 @@
+{
+  "annotations": {"list": []},
+  "editable": true,
+  "graphTooltip": 1,
+  "panels": [
+    {
+      "gridPos": {"h": 3, "w": 24, "x": 0, "y": 0},
+      "id": 1,
+      "options": {
+        "content": "## Platform MCP Observability\nThis dashboard proves the MCP workload is deployed, scrapeable, callable, and logging. A fresh stack legitimately starts with zero tool calls; use the smoke command below or MCP Inspector to generate traffic.",
+        "mode": "markdown"
+      },
+      "title": "How to read this dashboard",
+      "type": "text"
+    },
+    {
+      "gridPos": {"h": 4, "w": 8, "x": 0, "y": 3},
+      "id": 2,
+      "options": {
+        "content": "### Endpoints\n- MCP API: https://mcp.127.0.0.1.sslip.io/mcp\n- MCP Console: https://mcp-console.127.0.0.1.sslip.io\n- Smoke: `curl -fsS https://mcp.127.0.0.1.sslip.io/mcp -H \"Authorization: Bearer ${PLATFORM_MCP_BEARER_TOKEN}\" -H \"Content-Type: application/json\" -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}'`",
+        "mode": "markdown"
+      },
+      "title": "Operator links",
+      "type": "text"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "mappings": [{"options": {"0": {"text": "No replicas"}, "1": {"text": "Ready"}}, "type": "value"}],
+          "max": 1,
+          "min": 0,
+          "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "green", "value": 1}]},
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 4, "w": 4, "x": 8, "y": 3},
+      "id": 3,
+      "options": {"colorMode": "background", "graphMode": "none", "justifyMode": "center"},
+      "targets": [{"expr": "((sum(kube_deployment_status_replicas_available{namespace=\"mcp\",deployment=\"platform-mcp\"}) > bool 0) or vector(0))", "refId": "A"}],
+      "title": "MCP Deployment Ready",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "mappings": [{"options": {"0": {"text": "Not scraped"}, "1": {"text": "Scraped"}}, "type": "value"}],
+          "max": 1,
+          "min": 0,
+          "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color": "green", "value": 1}]},
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {"h": 4, "w": 4, "x": 12, "y": 3},
+      "id": 4,
+      "options": {"colorMode": "background", "graphMode": "none", "justifyMode": "center"},
+      "targets": [{"expr": "(max(up{job=\"platform-mcp\"}) or vector(0))", "refId": "A"}],
+      "title": "Prometheus Scrape",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 4, "w": 4, "x": 16, "y": 3},
+      "id": 5,
+      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "center"},
+      "targets": [{"expr": "(sum(platform_mcp_tool_calls_total) or vector(0))", "refId": "A"}],
+      "title": "Total Tool Calls",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "ms"}, "overrides": []},
+      "gridPos": {"h": 4, "w": 4, "x": 20, "y": 3},
+      "id": 6,
+      "options": {"colorMode": "value", "graphMode": "area", "justifyMode": "center"},
+      "targets": [{"expr": "((sum(rate(platform_mcp_tool_duration_seconds_sum[5m])) / clamp_min(sum(rate(platform_mcp_tool_calls_total[5m])), 0.001)) * 1000 or vector(0))", "refId": "A"}],
+      "title": "Mean Tool Latency",
+      "type": "stat"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 0, "y": 7},
+      "id": 7,
+      "options": {"displayMode": "gradient", "legend": {"displayMode": "list", "placement": "bottom"}, "orientation": "horizontal"},
+      "targets": [{"expr": "sum(platform_mcp_tool_calls_total) by (tool, status)", "legendFormat": "{{tool}} {{status}}", "refId": "A"}],
+      "title": "Tool Calls by Tool",
+      "type": "bargauge"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 8, "y": 7},
+      "id": 8,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "targets": [{"expr": "sum(rate(platform_mcp_tool_calls_total[5m])) by (tool, status)", "legendFormat": "{{tool}} {{status}}", "refId": "A"}],
+      "title": "Tool Call Rate",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "ms"}, "overrides": []},
+      "gridPos": {"h": 7, "w": 8, "x": 16, "y": 7},
+      "id": 9,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi", "sort": "desc"}},
+      "targets": [{"expr": "(sum(rate(platform_mcp_tool_duration_seconds_sum[5m])) by (tool) / clamp_min(sum(rate(platform_mcp_tool_calls_total[5m])) by (tool), 0.001)) * 1000", "legendFormat": "{{tool}}", "refId": "A"}],
+      "title": "Average Tool Duration",
+      "type": "timeseries"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 6, "w": 8, "x": 0, "y": 14},
+      "id": 10,
+      "options": {"showHeader": true},
+      "targets": [{"expr": "up{job=\"platform-mcp\"}", "format": "table", "instant": true, "refId": "A"}],
+      "title": "Scrape Target Details",
+      "type": "table"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "short"}, "overrides": []},
+      "gridPos": {"h": 6, "w": 8, "x": 8, "y": 14},
+      "id": 11,
+      "options": {"showHeader": true},
+      "targets": [{"expr": "kube_pod_container_status_restarts_total{namespace=\"mcp\",container=\"server\"}", "format": "table", "instant": true, "refId": "A"}],
+      "title": "Container Restarts",
+      "type": "table"
+    },
+    {
+      "datasource": "Prometheus",
+      "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
+      "gridPos": {"h": 6, "w": 8, "x": 16, "y": 14},
+      "id": 12,
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}},
+      "targets": [{"expr": "sum(container_memory_working_set_bytes{namespace=\"mcp\",pod=~\"platform-mcp-.*\",container=\"server\"})", "legendFormat": "platform-mcp", "refId": "A"}],
+      "title": "Memory Working Set",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {"type": "victoriametrics-logs-datasource", "uid": "victorialogs"},
+      "gridPos": {"h": 10, "w": 24, "x": 0, "y": 20},
+      "id": 13,
+      "options": {"dedupStrategy": "none", "enableLogDetails": true, "prettifyLogMessage": false, "showLabels": true, "showTime": true, "sortOrder": "Descending", "wrapLogMessage": true},
+      "targets": [{"datasource": {"type": "victoriametrics-logs-datasource", "uid": "victorialogs"}, "expr": "k8s.namespace.name:mcp", "maxLines": 100, "queryType": "instant", "refId": "A"}],
+      "title": "Recent MCP Namespace Logs",
+      "type": "logs"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["platform", "mcp", "prometheus", "victorialogs"],
+  "templating": {"list": []},
+  "time": {"from": "now-15m", "to": "now"},
+  "title": "Platform MCP Observability",
+  "uid": "platform-mcp-observability",
+  "version": 2
+}

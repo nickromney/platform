@@ -1,0 +1,4 @@
+namespace: uat
+resources:
+  - namespace.yaml
+  - ../../workloads/subnetcalc

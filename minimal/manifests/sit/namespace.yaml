@@ -1,0 +1,8 @@
+# An environment with nothing deployed to it yet.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sit
+  labels:
+    platform.publiccloudexperiments.net/namespace-role: application
+    kyverno.io/isolate: "true"

@@ -1,0 +1,7 @@
+server:
+  retentionPeriod: 1d
+  persistentVolume:
+    enabled: false
+  resources:
+    requests: {cpu: 25m, memory: 64Mi}
+    limits: {memory: 256Mi}

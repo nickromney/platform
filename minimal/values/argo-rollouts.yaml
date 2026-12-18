@@ -1,0 +1,12 @@
+controller:
+  # The Gateway API traffic-router plugin is fetched by the controller at
+  # start-up; there is no upstream image for it. Pick the arch of the kind node.
+  trafficRouterPlugins:
+    - name: argoproj-labs/gatewayAPI
+      location: https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.5.0/gatewayapi-plugin-linux-arm64
+  image:
+    registry: dhi.io
+    repository: argo-rollouts
+    tag: 1.11.0-debian13
+dashboard:
+  enabled: true

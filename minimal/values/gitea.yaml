@@ -1,0 +1,68 @@
+# Smallest documented arrangement: sqlite3 on the data PVC, in-memory cache,
+# session and a leveldb queue. No Postgres, no Valkey.
+postgresql: {enabled: false}
+postgresql-ha: {enabled: false}
+valkey: {enabled: false}
+valkey-cluster: {enabled: false}
+strategy:
+  type: Recreate
+service:
+  http:
+    clusterIP: ""
+persistence:
+  size: 5Gi
+resources:
+  requests: {cpu: 50m, memory: 192Mi}
+  limits: {memory: 768Mi}
+# Trust the local CA, so Gitea can read Dex's discovery document.
+deployment:
+  env:
+    - {name: SSL_CERT_DIR, value: "/etc/ssl/certs:/local-ca"}
+extraVolumes:
+  - name: local-ca
+    configMap: {name: local-ca}
+extraVolumeMounts:
+  - {name: local-ca, mountPath: /local-ca}
+gitea:
+  # "Sign in with dex" on the login page. Members of platform-admins become
+  # Gitea administrators; everyone else who can log in to Dex is a user.
+  oauth:
+    - name: dex
+      provider: openidConnect
+      key: gitea
+      secret: bdfbb19552bc11a2dcb413710dd86a3c
+      autoDiscoverUrl: https://dex.admin.127.0.0.1.sslip.io/.well-known/openid-configuration
+      scopes: openid email profile groups
+      groupClaimName: groups
+      adminGroup: platform-admins
+  admin:
+    existingSecret: gitea-admin-secret
+    username: gitea-admin
+    email: gitea-admin@admin.127.0.0.1.sslip.io
+    passwordMode: initialOnlyNoReset
+  config:
+    database: {DB_TYPE: sqlite3}
+    cache: {ADAPTER: memory}
+    session: {PROVIDER: memory}
+    queue: {TYPE: level}
+    server:
+      DOMAIN: gitea.admin.127.0.0.1.sslip.io
+      ROOT_URL: https://gitea.admin.127.0.0.1.sslip.io/
+      DISABLE_SSH: true
+    security:
+      INSTALL_LOCK: true
+    packages:
+      ENABLED: true
+    actions:
+      ENABLED: true
+    # A first login through Dex creates the account, named after the Dex
+    # username. Naming it after the email would give both demo users the
+    # name "demo", and linking would then merge them into one account.
+    oauth2_client:
+      ENABLE_AUTO_REGISTRATION: true
+      USERNAME: preferred_username
+      ACCOUNT_LINKING: disabled
+    service:
+      ALLOW_ONLY_EXTERNAL_REGISTRATION: true
+test:
+  enabled: false

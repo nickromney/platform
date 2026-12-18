@@ -1,0 +1,17 @@
+crds:
+  enabled: true
+image:
+  repository: dhi.io/cert-manager-controller
+  tag: 1.21.3-debian13
+webhook:
+  image:
+    repository: dhi.io/cert-manager-webhook
+    tag: 1.21.3-debian13
+cainjector:
+  image:
+    repository: dhi.io/cert-manager-cainjector
+    tag: 1.21.3-debian13
+startupapicheck:
+  image:
+    repository: dhi.io/cert-manager-startupapicheck
+    tag: 1.21.3-debian13

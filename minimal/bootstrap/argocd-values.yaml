@@ -1,0 +1,43 @@
+dex:
+  enabled: false
+notifications:
+  enabled: false
+configs:
+  params:
+    # TLS ends at the gateway.
+    server.insecure: true
+  cm:
+    url: https://argocd.admin.127.0.0.1.sslip.io
+    admin.enabled: false
+    oidc.config: |
+      name: Dex
+      issuer: https://dex.admin.127.0.0.1.sslip.io
+      clientID: argocd
+      enablePKCEAuthentication: true
+      requestedScopes: [openid, profile, email, groups]
+  rbac:
+    scopes: "[groups]"
+    policy.default: ""
+    policy.csv: |
+      g, platform-admins, role:admin
+      g, platform-viewers, role:readonly
+# The local CA arrives in every namespace as the ConfigMap local-ca (see
+# manifests/trust). Go reads SSL_CERT_DIR on first use, which is at first login.
+server:
+  env:
+    - {name: SSL_CERT_DIR, value: "/etc/ssl/certs:/local-ca"}
+  volumes:
+    - name: local-ca
+      configMap: {name: local-ca, optional: true}
+  volumeMounts:
+    - {name: local-ca, mountPath: /local-ca}
+  repositories:
+    kgateway-oci:
+      type: helm
+      name: kgateway
+      url: ghcr.io/kgateway-dev/charts
+      enableOCI: "true"
+global:
+  image:
+    repository: dhi.io/argocd
+    tag: 3.6.6-debian13

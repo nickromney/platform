@@ -1,0 +1,52 @@
+# The oauth2-proxies forward logged-in users to the UIs they front, and those
+# UIs accept nothing else from outside their namespace.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: auth-proxies-to-upstreams
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: oauth2-proxy}
+  egress:
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": kube-system, k8s-app: hubble-ui}
+      toPorts:
+        - ports: [{port: "8081", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": observability, app.kubernetes.io/name: prometheus}
+      toPorts:
+        - ports: [{port: "9090", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": policy-reporter, app.kubernetes.io/name: policy-reporter-ui}
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {app.kubernetes.io/name: subnetcalc-router}
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: auth-proxy-to-prometheus
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": observability, app.kubernetes.io/name: prometheus}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: oauth2-proxy}
+      toPorts:
+        - ports: [{port: "9090", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: auth-proxy-to-policy-reporter
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": policy-reporter, app.kubernetes.io/name: policy-reporter-ui}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: oauth2-proxy}
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]

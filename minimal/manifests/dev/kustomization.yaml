@@ -1,0 +1,4 @@
+namespace: dev
+resources:
+  - namespace.yaml
+  - ../../workloads/subnetcalc

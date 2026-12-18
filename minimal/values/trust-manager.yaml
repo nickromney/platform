@@ -1,0 +1,3 @@
+image:
+  repository: dhi.io/trust-manager
+  tag: 0.26.0-debian13

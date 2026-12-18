@@ -1,0 +1,5 @@
+extraArgs:
+  upstream: http://subnetcalc-router.dev.svc:8080
+  redirect-url: https://subnetcalc.dev.127.0.0.1.sslip.io/oauth2/callback
+  # Sends the user's Dex ID token on, so the API can verify who is calling.
+  pass-authorization-header: true

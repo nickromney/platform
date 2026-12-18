@@ -1,0 +1,25 @@
+resources:
+  requests: {cpu: 50m, memory: 128Mi}
+  limits: {memory: 256Mi}
+config:
+  watchPlugins: false
+  oidc:
+    clientID: kubernetes
+    clientSecret: 6d73dde78b23c898ac20d4a241e2525d
+    issuerURL: https://dex.admin.127.0.0.1.sslip.io
+    scopes: profile,email,groups
+    callbackURL: https://headlamp.admin.127.0.0.1.sslip.io/oidc-callback
+  extraArgs:
+    # The hardened image keeps this in its default command, which the chart replaces.
+    - -html-static-dir=/usr/share/headlamp/frontend
+env:
+  - {name: SSL_CERT_DIR, value: "/etc/ssl/certs:/local-ca"}
+volumes:
+  - name: local-ca
+    configMap: {name: local-ca}
+volumeMounts:
+  - {name: local-ca, mountPath: /local-ca}
+image:
+  registry: dhi.io
+  repository: headlamp
+  tag: 0.46.0-debian13

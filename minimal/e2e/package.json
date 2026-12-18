@@ -1,0 +1,9 @@
+{
+  "name": "platform-min-e2e",
+  "private": true,
+  "description": "Browser journeys against the minimal cluster: log in through Dex, then do one real thing in each UI.",
+  "packageManager": "bun@1.3.10",
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}

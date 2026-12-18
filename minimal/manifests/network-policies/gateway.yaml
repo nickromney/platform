@@ -1,0 +1,110 @@
+# Traffic that came in through the gateway arrives with the identity
+# "ingress", not from a pod. Each UI accepts it on its own port only.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: gateway-to-argocd
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": argocd, app.kubernetes.io/name: argocd-server}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: gateway-to-grafana
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": observability, app.kubernetes.io/name: grafana}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: gateway-to-headlamp
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": headlamp, app.kubernetes.io/name: headlamp}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "4466", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: gateway-to-gitea
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": gitea, app.kubernetes.io/name: gitea}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: gateway-to-dex
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: dex}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "5556", protocol: TCP}]
+---
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: gateway-to-auth-proxies
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: oauth2-proxy}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts:
+        - ports: [{port: "4180", protocol: TCP}]
+---
+# Anything that logs users in must fetch Dex's keys from the same public URL
+# the browser uses, which leads back in through the gateway's Service. That
+# one connection is checked twice, so it needs two rules. The kernel sees an
+# address in the Service range (networking.serviceSubnet), because Cilium
+# hands it to Envoy without translating it to a pod. Envoy then picks the
+# route and asks whether the caller may reach the pod behind it, here Dex.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: login-clients-to-dex
+spec:
+  endpointSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [argocd-server, gitea, grafana, headlamp, oauth2-proxy]}
+  egress:
+    - toCIDR: [10.96.0.0/16]
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: dex}
+      toPorts:
+        - ports: [{port: "5556", protocol: TCP}]
+---
+# The demo API verifies tokens with Dex's signing keys, fetched in-cluster.
+apiVersion: cilium.io/v2
+kind: CiliumClusterwideNetworkPolicy
+metadata:
+  name: apis-to-dex
+spec:
+  endpointSelector:
+    matchLabels: {"k8s:io.kubernetes.pod.namespace": sso, app.kubernetes.io/name: dex}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {tier: backend, project: kindlocal}
+      toPorts:
+        - ports: [{port: "5556", protocol: TCP}]

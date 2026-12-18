@@ -1,0 +1,68 @@
+crds:
+  install: true
+  migration:
+    enabled: false
+# Fail open while Kyverno itself is starting.
+admissionController:
+  replicas: 1
+  forceFailurePolicyIgnore:
+    enabled: true
+  container:
+    image:
+      registry: dhi.io
+      repository: kyverno
+      tag: 1.18.2-debian13
+  initContainer:
+    image:
+      registry: dhi.io
+      repository: kyverno-init
+      tag: 1.18.2-debian13
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65534
+      runAsGroup: 65534
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+backgroundController:
+  replicas: 1
+  image:
+    registry: dhi.io
+    repository: kyverno-background-controller
+    tag: 1.18.2-debian13
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+cleanupController:
+  replicas: 1
+  image:
+    registry: dhi.io
+    repository: kyverno-cleanup-controller
+    tag: 1.18.2-debian13
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+reportsController:
+  replicas: 1
+  image:
+    registry: dhi.io
+    repository: kyverno-reports-controller
+    tag: 1.18.2-debian13
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65534
+    runAsGroup: 65534
+# Hook jobs and cronjobs that need a kubectl image add nothing on a laptop.
+cleanupJobs:
+  admissionReports: {enabled: false}
+  clusterAdmissionReports: {enabled: false}
+  ephemeralReports: {enabled: false}
+  clusterEphemeralReports: {enabled: false}
+  updateRequests: {enabled: false}
+webhooksCleanup:
+  enabled: false
+policyReportsCleanup:
+  enabled: false
