@@ -427,87 +427,81 @@ func (m Model) selectCurrent() (tea.Model, tea.Cmd) {
 
 	switch m.screen {
 	case screenTarget:
-		switch item.Value {
-		case "quit":
-			return m, tea.Quit
-		case "status":
-			m.variant = ""
-			m.action = ""
-			m.statusOnly = true
-			m.screen = screenPreview
-			m.cursor = 0
-			m.previewCommand = "make status"
-			return m, nil
-		default:
-			m.statusOnly = false
-			m.variant = item.Value
-			m.screen = screenStage
-			m.cursor = 0
-			return m, nil
-		}
+		return m.selectTarget(item.Value), nil
 	case screenStage:
 		m.stageLabel = item.Label
-		if item.Value == "reset" || item.Value == "state-reset" {
-			m.stage = "100"
-			m.action = item.Value
-			m.screen = screenPreview
-			m.cursor = 0
-			return m, m.loadPreviewCmd()
-		}
-		m.stage = item.Value
-		m.screen = screenAction
-		m.cursor = 0
-		return m, nil
+		return m.selectStage(item.Value)
 	case screenAction:
-		if item.Value == "preset" {
-			m.screen = screenPreset
-			m.cursor = 0
-			return m, nil
-		}
-		m.action = item.Value
-		m.cursor = 0
-		if m.hasAppToggles() && m.actionSupportsAppToggles(m.action) {
-			m.appIndex = 0
-			m.appOverrides = map[string]string{}
-			m.screen = screenSentiment
-			return m, nil
-		}
-		m.screen = screenPreview
-		return m, m.loadPreviewCmd()
+		return m.selectAction(item.Value)
 	case screenPreset:
 		m.applyPresetBundle(item.Value)
-		m.screen = screenAction
-		m.cursor = 0
-		return m, nil
-	case screenSentiment:
-		return m.selectAppOverride(item.Value)
-	case screenSubnetcalc:
+		return m.show(screenAction), nil
+	case screenSentiment, screenSubnetcalc:
 		return m.selectAppOverride(item.Value)
 	case screenPreview:
-		switch item.Value {
-		case "run":
-			if m.running {
-				return m, nil
-			}
-			m.running = true
-			m.runSucceeded = false
-			m.status = ""
-			if m.runOutput != "" {
-				m.lastRunOutput = m.runOutput
-			}
-			m.setRunOutput("")
-			m.autoFollow = true
-			m.runStartedAt = time.Now()
-			m.now = m.runStartedAt
-			m.runCh = make(chan tea.Msg)
-			return m, tea.Batch(m.runWorkflowCmd(m.runCh), elapsedTickCmd())
-		case "back":
-			return m.back(), nil
-		case "quit":
-			return m, tea.Quit
+		if item.Value == "run" && !m.running {
+			return m.startRun()
 		}
 	}
 	return m, nil
+}
+
+func (m Model) show(next screen) Model {
+	m.screen = next
+	m.cursor = 0
+	return m
+}
+
+func (m Model) selectTarget(value string) Model {
+	m.statusOnly = value == "status"
+	if m.statusOnly {
+		m.variant = ""
+		m.action = ""
+		m.previewCommand = "make status"
+		return m.show(screenPreview)
+	}
+	m.variant = value
+	return m.show(screenStage)
+}
+
+func (m Model) selectStage(value string) (tea.Model, tea.Cmd) {
+	if value == "reset" || value == "state-reset" {
+		m.stage = "100"
+		m.action = value
+		m = m.show(screenPreview)
+		return m, m.loadPreviewCmd()
+	}
+	m.stage = value
+	return m.show(screenAction), nil
+}
+
+func (m Model) selectAction(value string) (tea.Model, tea.Cmd) {
+	if value == "preset" {
+		return m.show(screenPreset), nil
+	}
+	m.action = value
+	if m.hasAppToggles() && m.actionSupportsAppToggles(m.action) {
+		m.appIndex = 0
+		m.appOverrides = map[string]string{}
+		return m.show(screenSentiment), nil
+	}
+	m = m.show(screenPreview)
+	return m, m.loadPreviewCmd()
+}
+
+func (m Model) startRun() (tea.Model, tea.Cmd) {
+	m.running = true
+	m.runSucceeded = false
+	m.status = ""
+	if m.runOutput != "" {
+		m.lastRunOutput = m.runOutput
+	}
+	m.setRunOutput("")
+	m.autoFollow = true
+	m.runStartedAt = time.Now()
+	m.now = m.runStartedAt
+	m.runCh = make(chan tea.Msg)
+	return m, tea.Batch(m.runWorkflowCmd(m.runCh), elapsedTickCmd())
 }
 
 func (m Model) back() Model {

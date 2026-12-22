@@ -55,12 +55,18 @@ func Run(ctx context.Context, cwd, script string, args []string, onLine LineHand
 	done := make(chan struct{}, 2)
 	stream := func(r io.Reader) {
 		defer func() { done <- struct{}{} }()
-		scanner := bufio.NewScanner(r)
-		for scanner.Scan() {
-			send(scanner.Text())
-		}
-		if err := scanner.Err(); err != nil {
-			send(err.Error())
+		// Not bufio.Scanner: it stops for good at a line over 64 KiB, and a pipe
+		// nobody drains blocks the child forever.
+		reader := bufio.NewReader(r)
+		for {
+			line, err := reader.ReadString('\n')
+			send(line)
+			if err != nil {
+				if err != io.EOF {
+					send(err.Error())
+				}
+				return
+			}
 		}
 	}
 	go stream(stdout)

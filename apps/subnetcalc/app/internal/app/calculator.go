@@ -579,6 +579,10 @@ func (a *subnetAnalyzer) subnetInfoIPv4(networkStr, mode string) (subnetIPv4Resp
 			Note: "Single host address",
 		}, nil
 	}
+	// Reserved addresses at the front plus the broadcast must leave one over.
+	if total < uint64(offset)+2 {
+		return subnetIPv4Response{}, fmt.Errorf("/%d is too small for %s mode", ones, mode)
+	}
 	broadcastStr := uint32ToIPv4(broadcast).String()
 	return subnetIPv4Response{
 		Network: networkStr, Mode: mode, NetworkAddress: uint32ToIPv4(networkIP).String(), BroadcastAddress: &broadcastStr,
@@ -603,6 +607,11 @@ func modeOffset(mode string) (uint32, error) {
 
 func parseAnyIPOrNet(value string) (net.IP, *net.IPNet, bool) {
 	if ip, network, err := net.ParseCIDR(value); err == nil {
+		// ::ffff:10.0.0.0/104 is an IPv4 address behind a 128-bit mask. Callers
+		// take the family from the address and the size from the mask.
+		if _, bits := network.Mask.Size(); ip.To4() != nil && bits != 32 {
+			return nil, nil, false
+		}
 		return ip, network, true
 	}
 	if ip := net.ParseIP(value); ip != nil {

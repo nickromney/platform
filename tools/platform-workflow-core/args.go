@@ -1,6 +1,9 @@
 package workflowcore
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 type ActionOption struct {
 	ID                 string
@@ -54,6 +57,8 @@ var presetOrder = []string{
 	"app-set",
 }
 
+var setOrder = []string{"worker_count", "node_image"}
+
 func HiddenFromActionDropdown(action string) bool {
 	return action == "reset" || action == "state-reset"
 }
@@ -102,49 +107,58 @@ func appDefaultOverride(app string, enabled bool) string {
 	return app + "=off"
 }
 
+// Args builds the workflow command line. The same selection always gives the
+// same arguments in the same order: known keys first, the rest sorted.
 func Args(options Options, sel Selection, subcommand, standardFlag string) []string {
-	args := []string{subcommand, standardFlag}
-	args = append(args, "--variant", sel.Variant, "--stage", sel.Stage, "--action", sel.Action)
-
-	seen := map[string]bool{}
-	for _, group := range presetOrder {
-		value := sel.Presets[group]
-		if value == "" || value == "default" {
-			continue
-		}
-		args = append(args, "--preset", group+"="+value)
-		seen[group] = true
+	args := []string{
+		subcommand, standardFlag,
+		"--variant", sel.Variant, "--stage", sel.Stage, "--action", sel.Action,
 	}
-	for group, value := range sel.Presets {
-		if seen[group] || value == "" || value == "default" {
-			continue
-		}
-		args = append(args, "--preset", strings.TrimPrefix(group, "preset_")+"="+value)
-	}
-
-	for _, key := range []string{"worker_count", "node_image"} {
-		if value := sel.Sets[key]; value != "" {
-			args = append(args, "--set", key+"="+value)
+	for _, group := range orderedKeys(sel.Presets, presetOrder) {
+		if value := sel.Presets[group]; value != "default" {
+			args = append(args, "--preset", strings.TrimPrefix(group, "preset_")+"="+value)
 		}
 	}
-	for key, value := range sel.Sets {
-		if key == "worker_count" || key == "node_image" || value == "" {
-			continue
-		}
-		args = append(args, "--set", key+"="+value)
+	for _, key := range orderedKeys(sel.Sets, setOrder) {
+		args = append(args, "--set", key+"="+sel.Sets[key])
 	}
-
-	if HasAppToggles(options, sel.Stage) {
-		for _, app := range options.Apps {
-			override := sel.Apps[app]
-			if override != "" && override != appDefaultOverride(app, AppDefault(options, sel, app)) {
-				args = append(args, "--app", override)
-			}
-		}
-	}
-
+	args = append(args, appArgs(options, sel)...)
 	if sel.AutoApprove && ActionUsesAutoApprove(options, sel.Action) {
 		args = append(args, "--auto-approve")
 	}
 	return args
+}
+
+// appArgs returns the app toggles that differ from what the stage and app set
+// already give.
+func appArgs(options Options, sel Selection) []string {
+	if !HasAppToggles(options, sel.Stage) {
+		return nil
+	}
+	var args []string
+	for _, app := range options.Apps {
+		override := sel.Apps[app]
+		if override != "" && override != appDefaultOverride(app, AppDefault(options, sel, app)) {
+			args = append(args, "--app", override)
+		}
+	}
+	return args
+}
+
+// orderedKeys returns the keys of values that hold something: those named in
+// first, in that order, then the rest sorted.
+func orderedKeys(values map[string]string, first []string) []string {
+	var known, rest []string
+	for _, key := range first {
+		if values[key] != "" {
+			known = append(known, key)
+		}
+	}
+	for key, value := range values {
+		if value != "" && !slices.Contains(first, key) {
+			rest = append(rest, key)
+		}
+	}
+	slices.Sort(rest)
+	return append(known, rest...)
 }

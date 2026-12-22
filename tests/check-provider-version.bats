@@ -128,3 +128,34 @@ EOF
   [ "${peak}" -gt 1 ]
   [ "${peak}" -le 2 ]
 }
+
+@test "Terraform constraints accept and reject what Terraform would" {
+  run bash -c "export CHECK_PROVIDER_VERSION_LIB_ONLY=1; source '${REPO_ROOT}/terraform/kubernetes/scripts/check-provider-version.sh'
+    while IFS='|' read -r constraint version want; do
+      got=no; constraint_allows_version \"\${constraint}\" \"\${version}\" && got=yes
+      [ \$got = \$want ] || echo \"\${constraint} \${version} gave \$got\"
+    done" <<'EOF'
+|9.9|yes
+~> 1.2|1.2.0|yes
+~> 1.2|1.9.0|yes
+~> 1.2|2.0.0|no
+~> 1.2|1.1.9|no
+~> 1.2.3|1.2.9|yes
+~> 1.2.3|1.3.0|no
+~> 1.2.3|1.2.2|no
+~> 1|1.9.0|yes
+~> 1|2.0.0|no
+~> 1.2|10.2.0|no
+!= 1.2.0|1.2.0|no
+!= 1.2.0|1.2.1|yes
+= 1.2|1.2.0|yes
+1.2.0|1.2.0|yes
+>=1.2, <2.0|1.5.0|yes
+>=1.2, <2.0|2.0.0|no
+> 1.2|1.2.0|no
+bogus constraint|1.2.0|no
+EOF
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}

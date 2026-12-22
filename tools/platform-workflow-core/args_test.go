@@ -79,3 +79,20 @@ func TestActionUsesAutoApproveFallback(t *testing.T) {
 		t.Fatal("plan does not use auto-approve")
 	}
 }
+
+func TestArgsAreDeterministic(t *testing.T) {
+	sel := Selection{
+		Presets: map[string]string{"zeta": "1", "preset_alpha": "2", "app-set": "minimal", "network-profile": "default"},
+		Sets:    map[string]string{"enable_b": "1", "enable_a": "2", "node_image": "n", "worker_count": "3", "empty": ""},
+	}
+	want := []string{
+		"apply", "--execute", "--variant", "", "--stage", "", "--action", "",
+		"--preset", "app-set=minimal", "--preset", "alpha=2", "--preset", "zeta=1",
+		"--set", "worker_count=3", "--set", "node_image=n", "--set", "enable_a=2", "--set", "enable_b=1",
+	}
+	for range 50 {
+		if got := Args(testOptions(), sel, "apply", "--execute"); !reflect.DeepEqual(got, want) {
+			t.Fatalf("want %#v\n got %#v", want, got)
+		}
+	}
+}

@@ -66,6 +66,7 @@ EOF
 set -eu
 printf '%s\n' \
   'LISTEN 0 4096 127.0.0.1:8300 0.0.0.0:*' \
+  'LISTEN 0 4096 0.0.0.0:8300 0.0.0.0:*' \
   'LISTEN 0 4096 [::1]:8300 [::]:*' \
   'LISTEN 0 4096 10.0.0.5:8300 0.0.0.0:*'
 EOF
@@ -76,6 +77,8 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"State Recv-Q Send-Q Local Address:Port Peer Address:Port"* ]]
   [[ "${output}" == *"127.0.0.1:8300"* ]]
+  # 0.0.0.0 covers loopback too; it used to be dropped and the port called free.
+  [[ "${output}" == *"0.0.0.0:8300 0.0.0.0"* ]]
   # The [::1] row also kills LOGICAL_AND_OR at host-port-listeners.sh:45:
   # ANDing the last two loopback alternatives makes both unsatisfiable, so
   # an IPv6 loopback listener stops counting as a conflict.

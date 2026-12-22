@@ -210,10 +210,6 @@ tfvar_bool() {
   operator_facts_bool "$1"
 }
 
-tfvar_get_in_file() {
-  operator_facts_scalar_from_file "$1" "$2"
-}
-
 tfvar_list_entries() {
   if [[ $# -ge 2 && ( -z "${1}" || -f "${1}" ) ]]; then
     operator_facts_list "$2"

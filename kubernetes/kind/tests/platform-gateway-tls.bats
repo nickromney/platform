@@ -242,11 +242,30 @@ PY
   grep -Fq "Kyverno admin gateway URL" "${script}"
 }
 
+# expected_apps_with NAME=VALUE...: the apps the health check expects when only
+# these toggles are set. It runs the script's own functions, not its main path.
+expected_apps_with() {
+  env -i PATH="${PATH}" "$@" bash -c '
+    eval "$(sed -n "/^apps_when() {/,/^# --- Argo CD Application snapshot/p" "$1")"
+    expected_argocd_apps
+  ' _ "${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
+}
+
+@test "cluster health expects no optional app when every toggle is off" {
+  run expected_apps_with
+
+  [ "${status}" -eq 0 ]
+  printf "out=%s\n" "${output}"
+  [ -z "${output}" ]
+}
+
 @test "cluster health expected inventory includes app-of-apps managed policy apps" {
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
   grep -Fq 'EXPECT_APP_OF_APPS=$(expected_from_tfvars enable_app_of_apps)' "${script}"
-  grep -Fq 'apps+=(app-of-apps)' "${script}"
+  [ "$(expected_apps_with EXPECT_APP_OF_APPS=true)" = "app-of-apps" ]
+  [ "$(expected_apps_with EXPECT_POLICIES=true EXPECT_CILIUM_POLICIES=true | xargs)" = "cilium-policies kyverno kyverno-policies policy-reporter" ]
+  [ -z "$(expected_apps_with EXPECT_CILIUM_POLICIES=true)" ]
   grep -Fq 'EXPECT_CILIUM_POLICIES="${EXPECT_POLICIES}"' "${script}"
 }
 
@@ -254,7 +273,7 @@ PY
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
   grep -Fq 'EXPECT_METRICS_SERVER=$(expected_from_tfvars enable_metrics_server)' "${script}"
-  grep -Fq 'if [[ "${EXPECT_METRICS_SERVER}" == "true" ]]; then apps+=(metrics-server); fi' "${script}"
+  [ "$(expected_apps_with EXPECT_METRICS_SERVER=true | xargs)" = "metrics-server" ]
   grep -Fq 'Argo CD app metrics-server missing (enable_metrics_server=true${tfvars_hint})' "${script}"
   grep -Fq 'metrics-server deployment Ready' "${script}"
 }
@@ -263,7 +282,7 @@ PY
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
   grep -Fq 'EXPECT_EXTERNAL_SECRETS=$(expected_from_tfvars enable_external_secrets)' "${script}"
-  grep -Fq 'if [[ "${EXPECT_EXTERNAL_SECRETS}" == "true" ]]; then apps+=(external-secrets eso-demo); fi' "${script}"
+  [ "$(expected_apps_with EXPECT_EXTERNAL_SECRETS=true | xargs)" = "eso-demo external-secrets" ]
   grep -Fq 'Argo CD app external-secrets missing (enable_external_secrets=true${tfvars_hint})' "${script}"
   grep -Fq 'external-secrets deployment Ready' "${script}"
   grep -Fq 'eso-demo materialized Secret exists' "${script}"
@@ -273,7 +292,7 @@ PY
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
   grep -Fq 'EXPECT_PROGRESSIVE_DELIVERY=$(expected_from_tfvars enable_progressive_delivery)' "${script}"
-  grep -Fq 'if [[ "${EXPECT_PROGRESSIVE_DELIVERY}" == "true" ]]; then apps+=(argo-rollouts); fi' "${script}"
+  [ "$(expected_apps_with EXPECT_PROGRESSIVE_DELIVERY=true | xargs)" = "argo-rollouts" ]
   grep -Fq 'Argo CD app argo-rollouts missing (enable_progressive_delivery=true${tfvars_hint})' "${script}"
   grep -Fq 'argo-rollouts deployment Ready' "${script}"
 }
@@ -281,7 +300,8 @@ PY
 @test "cluster health expected inventory includes APIM SSO proxy app when APIM is enabled" {
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
-  grep -Fq 'if [[ "${EXPECT_APIM_EFFECTIVE}" == "true" ]]; then apps+=(oauth2-proxy-apim); fi' "${script}"
+  [ "$(expected_apps_with EXPECT_APIM_EFFECTIVE=true)" = "apim" ]
+  expected_apps_with EXPECT_APIM_EFFECTIVE=true EXPECT_SSO=true | grep -Fxq oauth2-proxy-apim
   grep -Fq 'sso_apps+=(oauth2-proxy-apim)' "${script}"
 }
 

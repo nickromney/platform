@@ -1076,3 +1076,43 @@ __INDEX__
   [ "${status}" -eq 0 ]
   [ "${output}" = "$(printf 'cooldown_active\tcooldown\t10.3.0\t2026-08-12\t1\t1')" ]
 }
+
+@test "Python specifiers follow PEP 440" {
+  run bash -c "export CHECK_VERSION_LIB_ONLY=1; source '${SCRIPT}'
+    while IFS='|' read -r specifiers version want; do
+      got=no; python_version_satisfies_specifiers \"\${version}\" \"\${specifiers}\" && got=yes
+      [ \$got = \$want ] || echo \"\${specifiers} \${version} gave \$got\"
+    done" <<'EOF'
+|1.0|yes
+==1.2|1.2.0|yes
+==1.2.*|1.2|yes
+==1.2.*|1.20|no
+!=1.2.*|1.2.5|no
+!=1.2|1.2.0|no
+>1.2|1.2.0|no
+<1.2|1.2.0|no
+<2|2.0|no
+<2|2.0rc1|no
+>=1.2,<2|1.9|yes
+>=1.2,<2|2.0|no
+~=1.2|1.9|yes
+~=1.2|2.0|no
+~=1.4.2|1.4.9|yes
+~=1.4.2|1.5.0|no
+===1.2|1.2.0|no
+bogus|1.2|no
+EOF
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}
+
+@test "an older pre-release is not current when only pre-releases exist" {
+  run bash -c "export CHECK_VERSION_LIB_ONLY=1; source '${SCRIPT}'
+    dependency_update_status 0.62b0 '' '' 0.62b1; dependency_update_status 0.62b1 '' '' 0.62b1; dependency_update_status 0.63b0 '' '' 0.62b1"
+
+  [ "${status}" -eq 0 ]
+  [ "${lines[0]}" = "stable release unavailable; latest prerelease 0.62b1" ]
+  [ "${lines[1]}" = "current" ]
+  [ "${lines[2]}" = "current" ]
+}

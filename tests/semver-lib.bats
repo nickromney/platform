@@ -63,3 +63,47 @@ setup() {
     fi
   done
 }
+
+@test "version comparisons are one total order" {
+  run bash -c "source '${LIB}'
+    ordered=(0 0.0.1 0.9 1 1.2 1.2.0.1 1.9 1.10 2 10.0 2025.1 9007199254740991)
+    for i in \"\${!ordered[@]}\"; do for j in \"\${!ordered[@]}\"; do
+      a=\${ordered[i]} b=v\${ordered[j]} got=''
+      version_lt \$a \$b && got+=l; version_lte \$a \$b && got+=L
+      version_gt \$a \$b && got+=g; version_gte \$a \$b && got+=G
+      want=LG; ((i < j)) && want=lL; ((i > j)) && want=gG
+      [ \$got = \$want ] || echo \$a \$b \$got
+    done; done"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}
+
+@test "version_satisfies knows equal releases from equal strings and pre-releases" {
+  run bash -c "source '${LIB}'
+    while read -r version op target want; do
+      rc=0; version_satisfies \$version \$op \$target || rc=\$?
+      [ \$rc = \$want ] || echo \"\$version \$op \$target gave \$rc\"
+    done" <<'EOF'
+1.2.0 == 1.2 0
+1.2.0 = v1.2 0
+1.2.1 == 1.2 1
+2.0rc1 == 2.0 1
+2.0 == 2.0rc1 1
+2.0rc1 == 2.0rc1 0
+1.2.0 != 1.2 1
+2.0rc1 != 2.0 0
+1.2.0 > 1.2 1
+1.2.1 > 1.2 0
+1.2.0 < 1.2 1
+1.1 < 1.2 0
+1.2 >= 1.2.0 0
+1.2 <= 1.2.0 0
+1.3 <= 1.2 1
+1.1 >= 1.2 1
+1.2 ~> 1.2 2
+EOF
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}

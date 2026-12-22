@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Run drains stdout and stderr from two goroutines into one buffer and one
@@ -64,5 +65,21 @@ func TestRunReturnsCommandErrorWithOutput(t *testing.T) {
 	}
 	if output != "before failing" {
 		t.Fatalf("output = %q, want %q", output, "before failing")
+	}
+}
+
+// A line longer than bufio.Scanner's 64 KiB limit used to stop the reader, fill
+// the pipe and block the command forever.
+func TestRunReadsLinesOfAnyLength(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	const size = 300000
+	script := fmt.Sprintf("exec awk 'BEGIN { for (i = 0; i < %d; i++) printf \"x\"; print \"\"; print \"tail\" }'", size)
+	output, err := Run(ctx, "", "/bin/sh", []string{"-c", script}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Repeat("x", size) + "\ntail"; output != want {
+		t.Fatalf("got %d bytes, want %d", len(output), len(want))
 	}
 }

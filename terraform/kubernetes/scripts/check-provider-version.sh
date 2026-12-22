@@ -83,46 +83,26 @@ cleanup_temp_paths() {
 constraint_clause_allows_version() {
   local clause="$1"
   local version="$2"
+  local pattern='^[[:space:]]*(~>|[<>!]=|[<>=])?[[:space:]]*([^[:space:]]+)[[:space:]]*$'
 
-  clause="$(echo "${clause}" | xargs)"
-  if [ -z "${clause}" ]; then
-    return 0
+  [[ "${clause}" =~ [^[:space:]] ]] || return 0
+  [[ "${clause}" =~ ${pattern} ]] || return 1
+
+  if [ "${BASH_REMATCH[1]}" = "~>" ]; then
+    pessimistic_constraint_allows_version "${BASH_REMATCH[2]}" "${version}"
+  else
+    version_satisfies "${version}" "${BASH_REMATCH[1]:-=}" "${BASH_REMATCH[2]}"
   fi
+}
 
-  case "${clause}" in
-    "~> "*)
-      local base="${clause#~> }"
-      local base_major="" base_minor="" base_patch=""
-      local version_major="" version_minor=""
+# `~> 1.2.3` holds everything but the last field: 1.2.x from 1.2.3 up. `~> 1.2`
+# is 1.x from 1.2 up, and a bare `~> 1` has only its major to hold.
+pessimistic_constraint_allows_version() {
+  local base="$1"
+  local version="$2"
+  local held="${base%.*}"
 
-      IFS='.' read -r base_major base_minor base_patch <<<"${base}"
-      IFS='.' read -r version_major version_minor _ <<<"${version}"
-
-      if [ -n "${base_patch:-}" ]; then
-        [ "${version_major}" = "${base_major}" ] && [ "${version_minor}" = "${base_minor}" ] && version_gte "${version}" "${base}"
-      else
-        [ "${version_major}" = "${base_major}" ] && version_gte "${version}" "${base}"
-      fi
-      ;;
-    ">= "*)
-      version_gte "${version}" "${clause#>= }"
-      ;;
-    "<= "*)
-      version_lte "${version}" "${clause#<= }"
-      ;;
-    "> "*)
-      version_gt "${version}" "${clause#> }"
-      ;;
-    "< "*)
-      version_lt "${version}" "${clause#< }"
-      ;;
-    "= "*)
-      [ "${version}" = "${clause#= }" ]
-      ;;
-    *)
-      [ "${version}" = "${clause}" ]
-      ;;
-  esac
+  version_gte "${version}" "${base}" && [[ "${version}." == "${held}."* ]]
 }
 
 constraint_allows_version() {

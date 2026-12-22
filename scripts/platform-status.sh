@@ -109,10 +109,6 @@ shared_host_ports_claimed_by() {
   printf 'shared host ports claimed by %s\n' "$1"
 }
 
-lima_vms_claimed_by() {
-  printf 'Lima VMs claimed by %s\n' "$1"
-}
-
 registry_source_from_probe() {
   local probe_output="${1-}"
 
@@ -349,14 +345,6 @@ append_foreign_port_blockers() {
   done <<<"${ports_text}"
 }
 
-limactl_state_for() {
-  local limactl_list_output="${1-}"
-  local target_name="$2"
-
-  [ -n "${limactl_list_output}" ] || return 0
-  printf '%s\n' "${limactl_list_output}" | awk -v target="${target_name}" 'NR > 1 && $1 == target { print $2; exit }'
-}
-
 limactl_has_prefix() {
   local limactl_list_output="${1-}"
   local prefix="$2"
@@ -371,19 +359,6 @@ limactl_running_prefix() {
 
   [ -n "${limactl_list_output}" ] || return 1
   printf '%s\n' "${limactl_list_output}" | awk -v prefix="${prefix}" 'NR > 1 && index($1, prefix) == 1 && $2 == "Running" { found=1 } END { exit found ? 0 : 1 }'
-}
-
-build_bootstrap_readiness_json() {
-  local bootstrap_available="$1"
-  local bootstrap_name="${2-}"
-
-  jq -cn \
-    --argjson bootstrap_client "$(bool_json "${bootstrap_available}")" \
-    --arg bootstrap_client_name "${bootstrap_name}" \
-    '{
-      bootstrap_client: $bootstrap_client,
-      bootstrap_client_name: (if $bootstrap_client_name == "" then null else $bootstrap_client_name end)
-    }'
 }
 
 build_project_json() {

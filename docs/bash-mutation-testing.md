@@ -122,16 +122,21 @@ Score = killed / (killed + survived). Timeouts count as killed.
 
 | Script | Valid mutants | Killed | Survived | Score | Oracle |
 |---|---|---|---|---|---|
-| `semver.sh` | 3 | 3 | 0 | 100% | `tests/semver-lib.bats` |
-| `http-fetch.sh` | 13 | 11 | 2 | 85% (2 accepted equivalents) | `tests/http-fetch.bats` |
-| `mutation.sh` | 29 | 28 | 1 | 97% (1 accepted equivalent) | `tests/mutation-lib.bats` |
-| `host-port-listeners.sh` | 50 | 48 | 2 | 96% (2 accepted equivalents) | `tests/host-port-listeners.bats` |
-| `parallel.sh` | 9 | 9 | 0 | 100% | `tests/parallel.bats` |
+| `semver.sh` | 10 | 10 | 0 | 100% | `tests/semver-lib.bats` |
+| `http-fetch.sh` | 6 | 6 | 0 | 100% | `tests/http-fetch.bats` |
+| `mutation.sh` | 5 | 5 | 0 | 100% | `tests/mutation-lib.bats` |
+| `host-port-listeners.sh` | 53 | 51 | 2 | 96% (2 accepted equivalents) | `tests/host-port-listeners.bats` |
+| `parallel.sh` | 7 | 7 | 0 | 100% | `tests/parallel.bats` |
 | `timeout.sh` | 6 | 2 | 4 | 33% (4 accepted equivalents) | `tests/timeout-lib.bats` |
 | `shell-cli.sh` | 16 | 16 | 0 | 100% | `tests/shell-cli-lib.bats` |
 | `shell-cli-posix.sh` | 9 | 9 | 0 | 100% | `tests/shell-cli-posix-lib.bats` |
 | `compose-cli.sh` | 12 | 12 | 0 | 100% | `tests/compose-cli-lib.bats` |
-| `complexity.sh` | 9 | 9 | 0 | 100% | `tests/complexity-lib.bats` |
+
+`complexity.sh` has no mutation sites left. It and `mutation.sh` get function
+ranges and branch counts from `shell-functions.awk`, which this runner cannot
+mutate because it is not bash. Its oracle is bash itself:
+[`tests/shell-functions.bats`](../tests/shell-functions.bats) checks that every
+range it reports parses as exactly one function.
 
 ## Accepted equivalents
 
@@ -142,24 +147,11 @@ expected to kill them, never silently dropped from the score.
 - `timeout.sh:41-42` — the `|| true` guards on `kill` and `wait` in the expiry
   branch. Both are builtins, so PATH shims cannot reach them, and manufacturing
   their failure needs a race whose failure mode hangs the unmutated code too.
-- `http-fetch.sh:118` — `shift || true` in `http_status_code`. Bash exempts the
-  left of an `&&` list from errexit, and every real caller reads the value back
-  through `"$(...)"`, where errexit does not apply either. The survivors are
-  really saying the guard covers a case callers cannot reach.
 - `host-port-listeners.sh:26` — the `|| true` on the loopback `grep`. `grep -E`
   exits nonzero exactly when nothing matched, and nothing matched is exactly
   when `body` is empty, so the next line returns 1 either way. The guard cannot
   change a status or a byte of output; it only keeps an errexit caller from
   aborting one line earlier than it already does.
-- `mutation.sh:50` — the `-lt` bound on the `mutation_strip_comment` scan loop.
-  Under `-le` the loop runs one extra iteration at `i == len`, where
-  `${line:len:1}` is unavoidably the empty string. An empty `ch` matches no arm
-  of the `case`, and the only early return is the `'#'` arm, so the extra pass
-  can neither print nor return; it increments `i` past the bound and exits. A
-  differential run over 1583 inputs -- every hand-picked end state
-  (unterminated quote, trailing backslash, trailing hash) plus every string up
-  to length four over the six characters that drive each branch -- found no
-  difference in stdout or exit status.
 
 ## What the survivors keep saying
 
@@ -183,7 +175,7 @@ expected to kill them, never silently dropped from the score.
 
 ## Attack order, and how each file closed out
 
-1. `http-fetch.sh` — done; 15% -> 85%.
+1. `http-fetch.sh` — done; 15% -> 100%.
 2. `timeout.sh` — done; the boundary mutant is killed and the rest are
    documented equivalents.
 3. `parallel.sh` — done; 55% -> 100%.
@@ -194,21 +186,20 @@ expected to kill them, never silently dropped from the score.
 6. `compose-cli.sh`, `shell-cli-posix.sh` — done; both went from no oracle to
    100% on their first suite. Neither needs a container runtime: every backend
    probe is driven through a PATH holding nothing but stubs.
-7. `mutation.sh` — done; 63% -> 97%, with the one survivor a documented
-   equivalent. Keep it here as operators evolve; it gates itself.
+7. `mutation.sh` — done; 63% -> 100%. Keep it here as operators evolve; it
+   gates itself.
 
 Per file: strengthen assertions until the score plateaus, only then split
 functions toward do-one-thing, and re-mutate to confirm no behaviour drifted.
 
 ## Open question: cache-dir substitution
 
-`http_cache_dir_ensure` silently substitutes a fresh mktemp dir when
-`HTTP_FETCH_CACHE_DIR` is set but missing, and the substitution happens per
-call inside subshells — consecutive calls can resolve different directories,
-orphaning entries written earlier. The primed-hit test pins current semantics;
-whether production should instead fail fast or create the configured directory
-is an unresolved product decision, recorded here so the suite's shape is not
-mistaken for an endorsement.
+`http_cache_dir_ensure` substitutes a fresh mktemp dir when
+`HTTP_FETCH_CACHE_DIR` is unset or missing. `http_cached_output` looks the
+directory up in a subshell, so unless the caller primed the variable first, every
+call gets a new directory and nothing is ever cached. Both production callers
+prime it. Whether the library should fail fast instead is an unresolved product
+decision.
 
 ## Roadmap
 
@@ -217,11 +208,3 @@ Every script in `scripts/lib/` now has an oracle and a score. What is left:
 1. Resolve the cache-dir substitution question above.
 2. Hold the line: a new function in `scripts/lib/` arrives with its own suite,
    and a re-mutation is what proves the suite is worth having.
-
-`complexity.sh` is the first script added under that rule. Its suite passed on
-the first run and still left three `BOUNDARY_CHECK` mutants alive, all of them
-real gaps rather than equivalents: every range test opened on a `name() {` line
-and closed on a bare `}`, so nothing exercised a decision on the first or last
-line of a range, and the blanking test never asserted the blanked string for an
-unterminated quote. Sixteen passing tests is not the same as sixteen tests that
-would notice.

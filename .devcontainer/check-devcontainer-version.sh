@@ -298,22 +298,6 @@ check_tool_absent() {
   fi
 }
 
-report_live_tool_version() {
-  local label="$1"
-  local command="$2"
-  local actual=""
-
-  actual="$(run_in_live_env "${command}" 2>/dev/null || true)"
-  actual="$(trim "${actual}")"
-
-  if [[ -z "${actual}" ]]; then
-    warn "${label} is not available in the live devcontainer environment"
-    return 0
-  fi
-
-  ok "${label} ${actual}"
-}
-
 require_file "${DEVCONTAINER_CONFIG}"
 require_file "${DOCKERFILE_PATH}"
 require_file "${INSTALL_TOOLCHAIN_SCRIPT}"

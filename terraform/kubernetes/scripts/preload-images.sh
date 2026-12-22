@@ -291,72 +291,34 @@ is_actions_runner_image() {
   esac
 }
 
+image_is_any_of() {
+  local image="$1" component=""
+  shift
+  for component in "$@"; do
+    "is_${component}_image" "${image}" && return 0
+  done
+  return 1
+}
+
+# Takes one toggle per component, in the order of the list below.
 filter_images_by_toggles() {
-  local enable_prometheus="$1"
-  local enable_grafana="$2"
-  local enable_victoria_logs="$3"
-  local enable_headlamp="$4"
-  local enable_metrics_server="$5"
-  local enable_external_secrets="$6"
-  local enable_progressive_delivery="$7"
-  local enable_sso="$8"
-  local enable_actions_runner="$9"
-  local enable_hubble="${10}"
-  local output=""
-  local img
+  local component="" image=""
+  local -a disabled=()
 
-  while IFS= read -r img; do
-    [[ -z "${img}" ]] && continue
+  for component in prometheus grafana victoria_logs headlamp metrics_server \
+    external_secrets argo_rollouts sso actions_runner hubble; do
+    is_true "$1" || disabled+=("${component}")
+    shift
+  done
+  # The collector only feeds these three.
+  if [[ "${disabled[*]-} " == "prometheus grafana victoria_logs "* ]]; then
+    disabled+=(otel_collector)
+  fi
 
-    if ! is_true "${enable_prometheus}" && is_prometheus_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_grafana}" && is_grafana_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_victoria_logs}" && is_victoria_logs_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_headlamp}" && is_headlamp_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_metrics_server}" && is_metrics_server_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_external_secrets}" && is_external_secrets_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_progressive_delivery}" && is_argo_rollouts_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_sso}" && is_sso_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_actions_runner}" && is_actions_runner_image "${img}"; then
-      continue
-    fi
-
-
-    if ! is_true "${enable_hubble}" && is_hubble_image "${img}"; then
-      continue
-    fi
-
-    if ! is_true "${enable_prometheus}" && ! is_true "${enable_grafana}" && ! is_true "${enable_victoria_logs}" && is_otel_collector_image "${img}"; then
-      continue
-    fi
-
-    output+="${img}"$'\n'
+  while IFS= read -r image; do
+    [[ -n "${image}" ]] || continue
+    image_is_any_of "${image}" ${disabled[@]+"${disabled[@]}"} || printf '%s\n' "${image}"
   done <<< "$images"
-
-  printf "%s" "${output}"
 }
 
 normalize_arch() {
@@ -798,28 +760,6 @@ resolve_platform_digest() {
 
   [[ -n "${digest}" ]] || return 1
   printf '%s\n' "${digest}"
-}
-
-pin_image_to_platform_digest() {
-  local img="$1"
-  local repo digest ref
-
-  digest="$(resolve_platform_digest "$img")" || return 1
-  if [[ -z "$digest" ]]; then
-    return 1
-  fi
-
-  # If already pinned to the right manifest digest, don't hit the registry again.
-  if docker_image_repo_digests "$img" 2>/dev/null | grep -q "@${digest}$"; then
-    return 0
-  fi
-
-  repo="$(image_repo_no_tag "$img")"
-  ref="${repo}@${digest}"
-
-  echo "  pulling $img (pinning to $TARGET_PLATFORM via $ref)"
-  docker_pull_safe "$ref" >/dev/null
-  docker tag "$ref" "$img"
 }
 
 default_lock_file_for_platform() {

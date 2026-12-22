@@ -38,82 +38,59 @@ fail_soft() { echo "${RED}✖${NC} $*" >&2; FAILURES=$((FAILURES + 1)); }
 warn() { echo "${YELLOW}⚠${NC} $*"; }
 ok() { echo "${GREEN}✔${NC} $*"; }
 
+# apps_when TOGGLE APP...: print the apps when the toggle is "true".
+apps_when() {
+  [[ "$1" == "true" ]] || return 0
+  shift
+  printf '%s\n' "$@"
+}
+
+any_true() {
+  [[ " $* " != *" true "* ]] || printf 'true'
+}
+
+expected_workload_apps() {
+  apps_when "$(any_true "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" dev
+  # enable_uat_apps defaults to true, and expected_from_tfvars reports
+  # "not reported" for a key the operator never set, so only an explicit
+  # false drops the app. The uat workspace itself -- namespace, SSO proxies,
+  # gateway routes -- is Terraform-owned and still expected either way.
+  if [[ "${EXPECT_UAT_APPS}" != "false" ]]; then
+    apps_when "$(any_true "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" uat
+  fi
+}
+
+expected_sso_apps() {
+  apps_when true idp oauth2-proxy-argocd oauth2-proxy-gitea oauth2-proxy-idp-core
+  apps_when "${EXPECT_HUBBLE}" oauth2-proxy-hubble
+  apps_when "${EXPECT_GRAFANA}" oauth2-proxy-grafana
+  apps_when "${EXPECT_APP_REPO_SENTIMENT}" oauth2-proxy-sentiment-dev oauth2-proxy-sentiment-uat
+  apps_when "${EXPECT_APP_REPO_SUBNET_CALC}" oauth2-proxy-subnetcalc-dev oauth2-proxy-subnetcalc-uat
+  apps_when "${EXPECT_APIM_EFFECTIVE}" oauth2-proxy-apim
+}
+
 expected_argocd_apps() {
-  local apps=()
-
-  if [[ "${EXPECT_APP_OF_APPS}" == "true" ]]; then
-    apps+=(app-of-apps)
-  fi
-
-  if [[ "${EXPECT_GITEA}" == "true" ]]; then
-    apps+=(gitea)
-  fi
-
-  if [[ "${EXPECT_POLICIES}" == "true" ]]; then
-    apps+=(kyverno kyverno-policies policy-reporter)
-    if [[ "${EXPECT_CILIUM_POLICIES}" == "true" ]]; then
-      apps+=(cilium-policies)
-    fi
-  fi
-
-  if [[ "${EXPECT_GATEWAY_TLS}" == "true" ]]; then
-    apps+=(cert-manager cert-manager-config platform-gateway platform-gateway-routes)
-  fi
-
-  if [[ "${EXPECT_ACTIONS_RUNNER}" == "true" ]]; then
-    apps+=(gitea-actions-runner)
-  fi
-
-  if [[ "${EXPECT_PROMETHEUS}" == "true" ]]; then apps+=(prometheus); fi
-  if [[ "${EXPECT_METRICS_SERVER}" == "true" ]]; then apps+=(metrics-server); fi
-  if [[ "${EXPECT_EXTERNAL_SECRETS}" == "true" ]]; then apps+=(external-secrets eso-demo); fi
-  if [[ "${EXPECT_PROGRESSIVE_DELIVERY}" == "true" ]]; then apps+=(argo-rollouts); fi
-  if [[ "${EXPECT_GRAFANA}" == "true" ]]; then apps+=(grafana); fi
-  if [[ "${EXPECT_VICTORIA_LOGS}" == "true" ]]; then apps+=(victoria-logs); fi
-  if [[ "${EXPECT_PROMETHEUS}" == "true" || "${EXPECT_GRAFANA}" == "true" || "${EXPECT_VICTORIA_LOGS}" == "true" ]]; then
-    apps+=(otel-collector-prometheus)
-  fi
-
-  if [[ "${EXPECT_HEADLAMP}" == "true" ]]; then
-    apps+=(headlamp)
-  fi
-
-  if [[ "${EXPECT_APIM_EFFECTIVE}" == "true" ]]; then
-    apps+=(apim)
-  fi
-
-  if [[ "${EXPECT_AGENTGATEWAY_AI_GATEWAY}" == "true" ]]; then
-    apps+=(agentgateway-crds agentgateway agentgateway-ai-gateway)
-  fi
-
-
-  if [[ "${EXPECT_APP_REPO_SENTIMENT}" == "true" || "${EXPECT_APP_REPO_SUBNET_CALC}" == "true" ]]; then
-    apps+=(dev)
-    # enable_uat_apps defaults to true, and expected_from_tfvars reports
-    # "not reported" for a key the operator never set, so only an explicit
-    # false drops the app. The uat workspace itself -- namespace, SSO proxies,
-    # gateway routes -- is Terraform-owned and still expected either way.
-    if [[ "${EXPECT_UAT_APPS}" != "false" ]]; then
-      apps+=(uat)
-    fi
-  fi
-
-  if [[ "${EXPECT_SSO}" == "true" ]]; then
-    apps+=(idp oauth2-proxy-argocd oauth2-proxy-gitea oauth2-proxy-idp-core)
-    if [[ "${EXPECT_HUBBLE}" == "true" ]]; then apps+=(oauth2-proxy-hubble); fi
-    if [[ "${EXPECT_GRAFANA}" == "true" ]]; then apps+=(oauth2-proxy-grafana); fi
-    if [[ "${EXPECT_APP_REPO_SENTIMENT}" == "true" ]]; then apps+=(oauth2-proxy-sentiment-dev oauth2-proxy-sentiment-uat); fi
-    if [[ "${EXPECT_APP_REPO_SUBNET_CALC}" == "true" ]]; then apps+=(oauth2-proxy-subnetcalc-dev oauth2-proxy-subnetcalc-uat); fi
-    if [[ "${EXPECT_APIM_EFFECTIVE}" == "true" ]]; then apps+=(oauth2-proxy-apim); fi
-  fi
-
-  if [[ "${EXPECT_MCP_EFFECTIVE}" == "true" ]]; then
-    apps+=(mcp auth-chat chatgpt-sim oauth2-proxy-mcp-console oauth2-proxy-auth-chat oauth2-proxy-chatgpt-sim)
-  fi
-
-  # bash 3.2 + set -u treats empty-array expansion as unbound; guard it
-  # (standalone check-health runs without stage context can have zero apps).
-  printf '%s\n' ${apps[@]+"${apps[@]}"} | awk 'NF' | sort -u
+  {
+    apps_when "${EXPECT_APP_OF_APPS}" app-of-apps
+    apps_when "${EXPECT_GITEA}" gitea
+    apps_when "${EXPECT_POLICIES}" kyverno kyverno-policies policy-reporter
+    [[ "${EXPECT_POLICIES}" != "true" ]] || apps_when "${EXPECT_CILIUM_POLICIES}" cilium-policies
+    apps_when "${EXPECT_GATEWAY_TLS}" cert-manager cert-manager-config platform-gateway platform-gateway-routes
+    apps_when "${EXPECT_ACTIONS_RUNNER}" gitea-actions-runner
+    apps_when "${EXPECT_PROMETHEUS}" prometheus
+    apps_when "${EXPECT_METRICS_SERVER}" metrics-server
+    apps_when "${EXPECT_EXTERNAL_SECRETS}" external-secrets eso-demo
+    apps_when "${EXPECT_PROGRESSIVE_DELIVERY}" argo-rollouts
+    apps_when "${EXPECT_GRAFANA}" grafana
+    apps_when "${EXPECT_VICTORIA_LOGS}" victoria-logs
+    apps_when "$(any_true "${EXPECT_PROMETHEUS}" "${EXPECT_GRAFANA}" "${EXPECT_VICTORIA_LOGS}")" otel-collector-prometheus
+    apps_when "${EXPECT_HEADLAMP}" headlamp
+    apps_when "${EXPECT_APIM_EFFECTIVE}" apim
+    apps_when "${EXPECT_AGENTGATEWAY_AI_GATEWAY}" agentgateway-crds agentgateway agentgateway-ai-gateway
+    expected_workload_apps
+    [[ "${EXPECT_SSO}" != "true" ]] || expected_sso_apps
+    apps_when "${EXPECT_MCP_EFFECTIVE}" mcp auth-chat chatgpt-sim oauth2-proxy-mcp-console oauth2-proxy-auth-chat oauth2-proxy-chatgpt-sim
+  } | sort -u
 }
 
 # --- Argo CD Application snapshot -------------------------------------------
