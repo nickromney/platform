@@ -292,120 +292,56 @@ append_field_mask_args() {
   esac
 }
 
+# Append FLAG when its switch is 1.
+observe_switch() {
+  [[ "$2" -ne 1 ]] || observe_args+=("$1")
+}
+
+# Append FLAG VALUE for each value that is not empty.
+observe_option() {
+  local flag="$1" value=""
+  shift
+  for value in "$@"; do
+    [[ -z "${value}" ]] || observe_args+=("${flag}" "${value}")
+  done
+}
+
 build_common_observe_args() {
   observe_args=(observe --output jsonpb)
 
   append_field_mask_args
 
-  if [[ "${follow}" -eq 1 ]]; then
-    observe_args+=(--follow)
-  fi
-
-  if [[ -n "${server}" ]]; then
-    observe_args+=(--server "${server}")
-  fi
-
-  if [[ "${tls_enabled}" -eq 1 ]]; then
-    observe_args+=(--tls)
-  fi
-
-  if [[ -n "${tls_server_name}" ]]; then
-    observe_args+=(--tls-server-name "${tls_server_name}")
-  fi
-
-  if [[ "${#tls_ca_cert_files[@]}" -gt 0 ]]; then
-    for value in "${tls_ca_cert_files[@]}"; do
-      observe_args+=(--tls-ca-cert-files "${value}")
-    done
-  fi
-
-  if [[ -n "${tls_client_cert_file}" ]]; then
-    observe_args+=(--tls-client-cert-file "${tls_client_cert_file}")
-  fi
-
-  if [[ -n "${tls_client_key_file}" ]]; then
-    observe_args+=(--tls-client-key-file "${tls_client_key_file}")
-  fi
-
-  if [[ "${tls_allow_insecure}" -eq 1 ]]; then
-    observe_args+=(--tls-allow-insecure)
-  fi
+  observe_switch --follow "${follow}"
+  observe_option --server "${server}"
+  observe_switch --tls "${tls_enabled}"
+  observe_option --tls-server-name "${tls_server_name}"
+  observe_option --tls-ca-cert-files ${tls_ca_cert_files[@]+"${tls_ca_cert_files[@]}"}
+  observe_option --tls-client-cert-file "${tls_client_cert_file}"
+  observe_option --tls-client-key-file "${tls_client_key_file}"
+  observe_switch --tls-allow-insecure "${tls_allow_insecure}"
 
   if [[ "${port_forward}" -eq 1 ]]; then
     observe_args+=(--port-forward)
-    if [[ -n "${port_forward_port}" ]]; then
-      observe_args+=(--port-forward-port "${port_forward_port}")
-    fi
-    if [[ -n "${kubeconfig}" ]]; then
-      observe_args+=(--kubeconfig "${kubeconfig}")
-    fi
-    if [[ -n "${kube_context}" ]]; then
-      observe_args+=(--kube-context "${kube_context}")
-    fi
+    observe_option --port-forward-port "${port_forward_port}"
+    observe_option --kubeconfig "${kubeconfig}"
+    observe_option --kube-context "${kube_context}"
     observe_args+=(--kube-namespace "${kube_namespace}")
   fi
 
-  if [[ "${#namespaces[@]}" -gt 0 ]]; then
-    for value in "${namespaces[@]}"; do
-      observe_args+=(--namespace "${value}")
-    done
-  fi
-
-  if [[ "${#from_namespaces[@]}" -gt 0 ]]; then
-    for value in "${from_namespaces[@]}"; do
-      observe_args+=(--from-namespace "${value}")
-    done
-  fi
-
-  if [[ "${#to_namespaces[@]}" -gt 0 ]]; then
-    for value in "${to_namespaces[@]}"; do
-      observe_args+=(--to-namespace "${value}")
-    done
-  fi
-
-  if [[ "${#pods[@]}" -gt 0 ]]; then
-    for value in "${pods[@]}"; do
-      observe_args+=(--pod "${value}")
-    done
-  fi
-
-  if [[ "${#from_pods[@]}" -gt 0 ]]; then
-    for value in "${from_pods[@]}"; do
-      observe_args+=(--from-pod "${value}")
-    done
-  fi
-
-  if [[ "${#to_pods[@]}" -gt 0 ]]; then
-    for value in "${to_pods[@]}"; do
-      observe_args+=(--to-pod "${value}")
-    done
-  fi
-
-  if [[ "${#protocols[@]}" -gt 0 ]]; then
-    for value in "${protocols[@]}"; do
-      observe_args+=(--protocol "${value}")
-    done
-  fi
-
-  if [[ "${#verdicts[@]}" -gt 0 ]]; then
-    for value in "${verdicts[@]}"; do
-      observe_args+=(--verdict "${value}")
-    done
-  fi
-
-  if [[ "${#types[@]}" -gt 0 ]]; then
-    for value in "${types[@]}"; do
-      observe_args+=(--type "${value}")
-    done
-  fi
+  observe_option --namespace ${namespaces[@]+"${namespaces[@]}"}
+  observe_option --from-namespace ${from_namespaces[@]+"${from_namespaces[@]}"}
+  observe_option --to-namespace ${to_namespaces[@]+"${to_namespaces[@]}"}
+  observe_option --pod ${pods[@]+"${pods[@]}"}
+  observe_option --from-pod ${from_pods[@]+"${from_pods[@]}"}
+  observe_option --to-pod ${to_pods[@]+"${to_pods[@]}"}
+  observe_option --protocol ${protocols[@]+"${protocols[@]}"}
+  observe_option --verdict ${verdicts[@]+"${verdicts[@]}"}
+  observe_option --type ${types[@]+"${types[@]}"}
 
   if [[ "${world_only}" -eq 1 ]]; then
     observe_args+=(--label reserved:world)
   fi
-
-  if [[ "${#passthrough[@]}" -gt 0 ]]; then
-    observe_args+=("${passthrough[@]}")
-  fi
+  observe_args+=(${passthrough[@]+"${passthrough[@]}"})
 }
 
 run_hubble_with_args() {

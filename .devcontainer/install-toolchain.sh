@@ -165,31 +165,11 @@ VIM_SENSIBLE_INSTALL_DIR="${VIM_SENSIBLE_INSTALL_DIR:-/usr/local/share/platform-
 shell_cli_maybe_execute_or_preview_summary usage \
   "would install the devcontainer toolchain for ${username}"
 
-run_as_user() {
-  local command="$1"
-  sudo -Hiu "${username}" env PATH="/usr/local/bin:/usr/bin:/bin" bash -lc "${command}"
-}
-
 install_arkade_tool() {
   local tool="$1"
   local version="$2"
 
   arkade get "${tool}" --version "${version}" --path /usr/local/bin
-}
-
-arch_for_go_tools() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'amd64\n'
-      ;;
-    aarch64|arm64)
-      printf 'arm64\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
 }
 
 arch_for_kyverno() {

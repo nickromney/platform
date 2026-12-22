@@ -41,9 +41,7 @@ export type AppShellTextValue = string | number | boolean | null | undefined;
 export type AppShellJSONValue = JSONValue | object | undefined;
 
 export type AppShellErrorInput =
-	| Error
-	| AppShellTextValue
-	| { message?: AppShellTextValue };
+	Error | AppShellTextValue | { message?: AppShellTextValue };
 
 export type AppShellStatusTone = "success" | "warning" | "error" | "";
 

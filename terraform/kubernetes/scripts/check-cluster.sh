@@ -94,52 +94,6 @@ check_gitea_repos() {
 	echo ""
 }
 
-check_gitea_actions() {
-	echo "=== Gitea Actions (recent runs) ==="
-
-	if [ "${EXPECT_ACTIONS_RUNS}" != "1" ]; then
-		warn "Skipping workflow run checks (actions runner not expected)"
-		echo ""
-		return 0
-	fi
-
-	local repos=()
-
-	if [ "${EXPECT_SENTIMENT_REPO}" = "1" ]; then
-		repos+=("sentiment")
-	fi
-
-	if [ "${EXPECT_SUBNETCALC_REPO}" = "1" ]; then
-		repos+=("subnetcalc")
-	fi
-
-	if [ "${#repos[@]}" -eq 0 ]; then
-		warn "Skipping workflow run checks (no app repos expected)"
-		echo ""
-		return 0
-	fi
-
-	for repo in "${repos[@]}"; do
-		echo "--- $repo ---"
-		local json
-		json=$(curl -s -u "${GITEA_USER}:${GITEA_PWD}" "http://${GITEA_HOST}/api/v1/repos/platform/${repo}/actions/runs?limit=3" 2>/dev/null || echo "{}")
-
-		if echo "$json" | jq -e '.workflow_runs' >/dev/null 2>&1; then
-			local count
-			count=$(echo "$json" | jq -r '.workflow_runs | length' 2>/dev/null || echo "0")
-			if [ "$count" -eq 0 ] || [ "$count" = "0" ]; then
-				warn "No workflow runs for $repo"
-				continue
-			fi
-
-			echo "$json" | jq -r '.workflow_runs[] | "\(.head_sha[0:8]) \(.status) \(.conclusion // "nil")"' 2>/dev/null || warn "Failed to parse $repo workflows"
-		else
-			warn "No workflows or API error for $repo"
-		fi
-		echo ""
-	done
-}
-
 check_registry_images() {
 	echo "=== Docker Registry Images ==="
 

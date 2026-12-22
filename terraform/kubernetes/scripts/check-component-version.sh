@@ -901,104 +901,38 @@ filter_prerelease_versions() {
   done
 }
 
-python_compatible_upper_bound() {
-  local spec="$1"
-  local -a parts=()
-  local keep_count=0
-  local idx value
+# One PEP 440 clause, such as `>=1.2`, `==1.2.*` or `~=1.4.2`. A clause that is
+# not one of those rejects every version rather than being skipped.
+python_specifier_allows_version() {
+  local clause="$1"
+  local version="$2"
+  local pattern='^(===|~=|[=!<>]=|[<>])[[:space:]]*([^[:space:]]+)$'
+  local op="" target=""
 
-  IFS='.' read -r -a parts <<<"${spec}"
-  if [ "${#parts[@]}" -eq 0 ]; then
-    printf '\n'
-    return 0
-  fi
+  [[ "${clause}" =~ ${pattern} ]] || return 1
+  op="${BASH_REMATCH[1]}"
+  target="${BASH_REMATCH[2]}"
 
-  if [ "${#parts[@]}" -eq 1 ]; then
-    keep_count=1
-  else
-    keep_count=$(("${#parts[@]}" - 1))
-  fi
-
-  if ! [[ "${parts[$((keep_count - 1))]}" =~ ^[0-9]+$ ]]; then
-    printf '\n'
-    return 0
-  fi
-
-  parts[keep_count - 1]=$(("${parts[keep_count - 1]}" + 1))
-  for ((idx = keep_count; idx < ${#parts[@]}; idx++)); do
-    parts[idx]=0
-  done
-
-  value="${parts[0]}"
-  for ((idx = 1; idx < keep_count; idx++)); do
-    value+=".${parts[idx]}"
-  done
-  printf '%s\n' "${value}"
+  case "${op}${target}" in
+    '==='*) [ "${version}" = "${target}" ] ;;
+    '=='*'.*') [[ "${version}." == "${target%\*}"* ]] ;;
+    '!='*'.*') [[ "${version}." != "${target%\*}"* ]] ;;
+    # ~=1.4.2 is >=1.4.2 and ==1.4.*
+    '~='*) version_gte "${version}" "${target}" && [[ "${version}." == "${target%.*}."* ]] ;;
+    *) version_satisfies "${version}" "${op}" "${target}" ;;
+  esac
 }
 
 python_version_satisfies_specifiers() {
   local version="$1"
-  local specifiers="$2"
-  local token target prefix upper_bound
+  local token
   local -a tokens=()
 
-  [ -n "${specifiers}" ] || return 0
-
-  IFS=',' read -r -a tokens <<<"${specifiers}"
-  for token in "${tokens[@]}"; do
+  IFS=',' read -r -a tokens <<<"$2"
+  for token in ${tokens[@]+"${tokens[@]}"}; do
     token="$(trim_surrounding_whitespace "${token}")"
-    [ -n "${token}" ] || continue
-
-    case "${token}" in
-      '!='*)
-        target="${token#'!='}"
-        if [[ "${target}" == *'*' ]]; then
-          prefix="${target%\*}"
-          [[ "${version}" == "${prefix}"* ]] && return 1
-        else
-          [ "${version}" = "${target}" ] && return 1
-        fi
-        ;;
-      '=='*)
-        target="${token#'=='}"
-        if [[ "${target}" == *'*' ]]; then
-          prefix="${target%\*}"
-          [[ "${version}" == "${prefix}"* ]] || return 1
-        else
-          [ "${version}" = "${target}" ] || return 1
-        fi
-        ;;
-      '>='*)
-        target="${token#'>='}"
-        version_gte "${version}" "${target}" || return 1
-        ;;
-      '<='*)
-        target="${token#'<='}"
-        version_gte "${target}" "${version}" || return 1
-        ;;
-      '>'*)
-        target="${token#'>'}"
-        [ "${version}" != "${target}" ] || return 1
-        version_gte "${version}" "${target}" || return 1
-        ;;
-      '<'*)
-        target="${token#'<'}"
-        [ "${version}" != "${target}" ] || return 1
-        version_gte "${target}" "${version}" || return 1
-        ;;
-      '~='*)
-        target="${token#'~='}"
-        version_gte "${version}" "${target}" || return 1
-        upper_bound="$(python_compatible_upper_bound "${target}")"
-        if [ -n "${upper_bound}" ]; then
-          [ "${version}" != "${upper_bound}" ] || return 1
-          version_gte "${upper_bound}" "${version}" || return 1
-        fi
-        ;;
-    esac
+    [ -z "${token}" ] || python_specifier_allows_version "${token}" "${version}" || return 1
   done
-
-  return 0
 }
 
 filter_python_versions_by_specifiers() {
@@ -1261,64 +1195,39 @@ dependency_update_status() {
   local latest_overall="$3"
   local latest_any="${4:-}"
 
-  if [ -z "${current}" ] || { [ -z "${latest_overall}" ] && [ -z "${latest_any}" ]; }; then
-    if [ -z "${current}" ]; then
-      printf 'lockfile missing or unverified\n'
-    else
-      printf 'latest lookup failed\n'
-    fi
-    return 0
-  fi
-
-  if [ "${current}" = "${latest_overall}" ]; then
+  if [ -z "${current}" ]; then
+    printf 'lockfile missing or unverified\n'
+  elif [ -z "${latest_overall}${latest_any}" ]; then
+    printf 'latest lookup failed\n'
+  elif [ "${current}" = "${latest_overall}" ]; then
     printf 'current\n'
-    return 0
-  fi
-
-  if [ -z "${latest_overall}" ] && [ -n "${latest_any}" ]; then
-    if version_is_prerelease "${latest_any}" && version_is_prerelease "${current}" && version_gte "${current}" "${latest_any}"; then
-      printf 'current\n'
-    else
-      printf 'stable release unavailable; latest prerelease %s\n' "${latest_any}"
-    fi
-    return 0
-  fi
-
-  if [ -z "${latest_eligible}" ] && [ -n "${latest_overall}" ]; then
+  elif [ -z "${latest_overall}" ]; then
+    prerelease_only_update_status "${current}" "${latest_any}"
+  elif [ -z "${latest_eligible}" ]; then
     printf 'cooldown active\n'
-    return 0
-  fi
-
-  if version_is_prerelease "${current}" && ! version_prerelease_allowed "${current}"; then
+  elif ! version_prerelease_allowed "${current}"; then
     printf 'update available\n'
-    return 0
-  fi
-
-  if version_gte "${current}" "${latest_overall}"; then
+  elif version_gte "${current}" "${latest_overall}"; then
     printf 'current\n'
-    return 0
-  fi
-
-  if [ -n "${latest_eligible}" ] && version_gte "${current}" "${latest_eligible}"; then
-    if [ "${latest_eligible}" != "${latest_overall}" ]; then
-      printf 'cooldown active\n'
-    else
-      printf 'current\n'
-    fi
-    return 0
-  fi
-
-  if [ -n "${latest_eligible}" ] && [ "${current}" != "${latest_eligible}" ]; then
-    printf 'update available\n'
-    return 0
-  fi
-
-  if [ -n "${latest_eligible}" ] && [ "${latest_eligible}" != "${latest_overall}" ]; then
+  elif version_gte "${current}" "${latest_eligible}"; then
     printf 'cooldown active\n'
-    return 0
+  else
+    printf 'update available\n'
   fi
+}
 
-  printf 'update available\n'
+# No stable release exists. version_gte cannot tell 0.62b0 from 0.62b1, so equal
+# cores only count as current when the strings match.
+prerelease_only_update_status() {
+  local current="$1"
+  local latest_any="$2"
+
+  if version_is_prerelease "${current}" && version_is_prerelease "${latest_any}" &&
+    { [ "${current}" = "${latest_any}" ] || version_gt "${current}" "${latest_any}"; }; then
+    printf 'current\n'
+  else
+    printf 'stable release unavailable; latest prerelease %s\n' "${latest_any}"
+  fi
 }
 
 external_image_update_status() {
@@ -1327,20 +1236,11 @@ external_image_update_status() {
 
   if [ -z "${current}" ] || [ -z "${latest}" ]; then
     printf 'latest lookup failed\n'
-    return 0
-  fi
-
-  if [ "${current}" = "${latest}" ]; then
+  elif version_gte "${current}" "${latest}"; then
     printf 'current\n'
-    return 0
+  else
+    printf 'update available\n'
   fi
-
-  if version_gte "${current}" "${latest}"; then
-    printf 'current\n'
-    return 0
-  fi
-
-  printf 'update available\n'
 }
 
 image_ref_registry() {
@@ -2511,117 +2411,91 @@ component_tags_equivalent() {
   return 1
 }
 
-print_row() {
-  local name="$1"
-  local deployed="$2"
-  local codebase="$3"
-  local latest="$4"
-  local deployed_tag="$5"
-  local codebase_tag="$6"
-  local dhi_tag="$7"
-  local latest_tag="$8"
-  local prefer_hardened="${9:-0}"
-  local preferred_tag_status="${10:-}"
-  local status
-  local deploy_state
-  local codebase_latest_state
-  local update_available=0
-  local all_match=0
-  local codebase_matches_latest=0
-  local not_deployed_current=0
-  local tag_update_available=0
-  local deployed_tag_drift=0
-  local tag_latest_state=""
+component_tags_differ() {
+  [ -n "$2" ] && [ -n "$3" ] && ! component_tags_equivalent "$1" "$2" "$3"
+}
 
-  if [ -n "$codebase" ] && [ -n "$latest" ] && [ "$codebase" != "$latest" ]; then
-    if [ "${prefer_hardened}" = "1" ]; then
-      if [ "${preferred_tag_status}" = "available" ]; then
-        update_available=1
-      fi
-    else
-      update_available=1
-    fi
-  fi
-
-  if [ -n "$codebase_tag" ] && [ -n "$latest_tag" ] && ! component_tags_equivalent "$name" "$codebase_tag" "$latest_tag"; then
-    tag_update_available=1
-    update_available=1
-    tag_latest_state="; code tag != latest tag (${codebase_tag} vs ${latest_tag})"
-  fi
-
-  if [ "${CLUSTER_OK:-0}" -eq 1 ] && [ -n "$deployed_tag" ] && [ "$deployed_tag" != "Unavailable" ] && \
-    [ -n "$codebase_tag" ] && ! component_tags_equivalent "$name" "$deployed_tag" "$codebase_tag"; then
-    deployed_tag_drift=1
-  fi
-
-  if [ -n "$codebase" ] && [ -n "$latest" ] && [ "$codebase" = "$latest" ]; then
-    codebase_matches_latest=1
-  fi
+# What the cluster runs, against what the code asks for.
+component_deploy_state() {
+  local name="$1" deployed="$2" codebase="$3" deployed_tag="$4" codebase_tag="$5"
 
   if [ "${CLUSTER_OK:-0}" -ne 1 ]; then
-    deploy_state="deployed ? (${CHECK_VERSION_DEPLOYED_REASON})"
-  elif [ -z "$deployed" ]; then
-    deploy_state="not deployed"
-  elif [ -n "$codebase" ] && [ "$deployed" = "$codebase" ]; then
-    if [ "${deployed_tag_drift}" -eq 1 ]; then
-      deploy_state="deployed tag != code tag (${deployed_tag} vs ${codebase_tag})"
-    else
-      deploy_state="deployed == codebase (${codebase})"
-    fi
+    printf 'deployed ? (%s)' "${CHECK_VERSION_DEPLOYED_REASON}"
+  elif [ -z "${deployed}" ]; then
+    printf 'not deployed'
+  elif [ -z "${codebase}" ]; then
+    printf 'deployed == %s' "${deployed}"
+  elif [ "${deployed}" != "${codebase}" ]; then
+    printf 'deployed != codebase (%s vs %s)' "${deployed}" "${codebase}"
+  elif [ "${deployed_tag}" != "Unavailable" ] && component_tags_differ "${name}" "${deployed_tag}" "${codebase_tag}"; then
+    printf 'deployed tag != code tag (%s vs %s)' "${deployed_tag}" "${codebase_tag}"
   else
-    if [ -n "$codebase" ]; then
-      deploy_state="deployed != codebase (${deployed} vs ${codebase})"
-    else
-      deploy_state="deployed == ${deployed}"
-    fi
+    printf 'deployed == codebase (%s)' "${codebase}"
   fi
+}
 
-  if [ -z "$codebase" ] && [ -z "$latest" ]; then
-    codebase_latest_state="codebase ?; latest ?"
-  elif [ -z "$codebase" ]; then
-    codebase_latest_state="codebase ?; latest == ${latest}"
-  elif [ -z "$latest" ]; then
-    codebase_latest_state="codebase == ${codebase}; latest ?"
-  elif [ "${codebase_matches_latest}" -eq 1 ]; then
-    codebase_latest_state="codebase == latest (${codebase})"
-  elif [ "${prefer_hardened}" = "1" ] && [ -n "${dhi_tag}" ]; then
-    case "${preferred_tag_status}" in
-      available) codebase_latest_state="codebase != latest (${codebase} vs ${latest}); preferred image available (${dhi_tag})" ;;
-      missing) codebase_latest_state="codebase != latest (${codebase} vs ${latest}); preferred image missing (${dhi_tag})" ;;
-      auth-required) codebase_latest_state="codebase != latest (${codebase} vs ${latest}); preferred image requires auth (${dhi_tag})" ;;
-      not-checked) codebase_latest_state="codebase != latest (${codebase} vs ${latest}); preferred image not checked (${dhi_tag})" ;;
-      *) codebase_latest_state="codebase != latest (${codebase} vs ${latest}); preferred image candidate ${dhi_tag}" ;;
+# What the code asks for, against the newest upstream release.
+component_latest_state() {
+  local codebase="$1" latest="$2" preferred_note="$3"
+
+  if [ -z "${codebase}" ]; then
+    printf 'codebase ?; latest %s' "${latest:+== }${latest:-?}"
+  elif [ -z "${latest}" ]; then
+    printf 'codebase == %s; latest ?' "${codebase}"
+  elif [ "${codebase}" = "${latest}" ]; then
+    printf 'codebase == latest (%s)' "${codebase}"
+  else
+    printf 'codebase != latest (%s vs %s)%s' "${codebase}" "${latest}" "${preferred_note}"
+  fi
+}
+
+preferred_image_note() {
+  local dhi_tag="$1" status="$2"
+
+  case "${status}" in
+    available) printf '; preferred image available (%s)' "${dhi_tag}" ;;
+    missing) printf '; preferred image missing (%s)' "${dhi_tag}" ;;
+    auth-required) printf '; preferred image requires auth (%s)' "${dhi_tag}" ;;
+    not-checked) printf '; preferred image not checked (%s)' "${dhi_tag}" ;;
+    *) printf '; preferred image candidate %s' "${dhi_tag}" ;;
+  esac
+}
+
+# Red when the cluster runs something other than the code asks for, green when
+# everything known agrees, yellow for the rest: a newer release, or a gap.
+print_row() {
+  local name="$1" deployed="$2" codebase="$3" latest="$4"
+  local deployed_tag="$5" codebase_tag="$6" dhi_tag="$7" latest_tag="$8"
+  local prefer_hardened="${9:-0}" preferred_tag_status="${10:-}"
+  local deploy_state="" latest_state="" preferred_note="" status="" color="${YELLOW}"
+
+  if [ "${prefer_hardened}" = "1" ] && [ -n "${dhi_tag}" ]; then
+    preferred_note="$(preferred_image_note "${dhi_tag}" "${preferred_tag_status}")"
+  fi
+  deploy_state="$(component_deploy_state "${name}" "${deployed}" "${codebase}" "${deployed_tag}" "${codebase_tag}")"
+  latest_state="$(component_latest_state "${codebase}" "${latest}" "${preferred_note}")"
+  status="${deploy_state}; ${latest_state}"
+
+  if component_tags_differ "${name}" "${codebase_tag}" "${latest_tag}"; then
+    status="${status}; code tag != latest tag (${codebase_tag} vs ${latest_tag})"
+  elif [ -n "${codebase}" ] && [ "${codebase}" = "${latest}" ]; then
+    case "${deployed}" in
+      '') status="not deployed; ${latest_state}"; color="${GREEN}" ;;
+      "${codebase}") color="${GREEN}" ;;
     esac
-  else
-    codebase_latest_state="codebase != latest (${codebase} vs ${latest})"
   fi
-  codebase_latest_state="${codebase_latest_state}${tag_latest_state}"
 
-  if [ -n "$codebase" ] && [ -n "$deployed" ] && [ -n "$latest" ] && \
-    [ "$codebase" = "$deployed" ] && [ "$codebase" = "$latest" ] && \
-    [ "${tag_update_available}" -eq 0 ] && [ "${deployed_tag_drift}" -eq 0 ]; then
-    all_match=1
+  case "${deploy_state}" in
+    'deployed !='*|'deployed tag !='*) color="${RED}" ;;
+  esac
+  if [ "${color}" = "${GREEN}" ] && [ -n "${deployed}" ]; then
     status="deployed == codebase == latest (${codebase})"
-  elif [ -z "$deployed" ] && [ "${codebase_matches_latest}" -eq 1 ] && [ "${tag_update_available}" -eq 0 ]; then
-    not_deployed_current=1
-    status="not deployed; ${codebase_latest_state}"
-  else
-    status="${deploy_state}; ${codebase_latest_state}"
-  fi
-
-  if [[ "$deploy_state" == deployed\ !=* ]] || [[ "$deploy_state" == deployed\ tag\ !=* ]]; then
-    status="${RED}${status}${NC}"
-  elif [ "${all_match}" -eq 1 ] || [ "${not_deployed_current}" -eq 1 ]; then
-    status="${GREEN}${status}${NC}"
-  elif [ "${update_available}" -eq 1 ] || [[ "$deploy_state" == not* ]] || [[ "$deploy_state" == deployed\ ?* ]] || [[ "$codebase_latest_state" == *"latest ?"* ]] || [[ "$codebase_latest_state" == codebase\ ?* ]]; then
-    status="${YELLOW}${status}${NC}"
-  else
-    status="${GREEN}${status}${NC}"
   fi
 
   # Emit a sortable TSV row; rendering happens after sorting by component name.
   printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" \
-    "$name" "${deployed:-}" "$codebase" "$latest" "${deployed_tag:-}" "${codebase_tag:-}" "${dhi_tag:-}" "${latest_tag:-}" "$status"
+    "${name}" "${deployed}" "${codebase}" "${latest}" "${deployed_tag}" "${codebase_tag}" "${dhi_tag}" "${latest_tag}" \
+    "${color}${status}${NC}"
 }
 
 preload_alignment_source_enabled() {
@@ -2957,26 +2831,6 @@ argocd_app_deployed_chart_version() {
   )
 
   chart_version_from_label "${label}"
-}
-
-argocd_app_deployed_target_revision() {
-  local app="$1"
-  local ns="${2:-argocd}"
-
-  if ! command -v kubectl >/dev/null 2>&1; then
-    echo ""
-    return 0
-  fi
-
-  # Prefer the live synced revision when present; fall back to desired targetRevision.
-  local rev
-  rev=$(kubectl -n "$ns" get application "$app" -o jsonpath='{.status.sync.revision}' 2>/dev/null || true)
-  if [ -n "$rev" ]; then
-    echo "$rev"
-    return 0
-  fi
-
-  kubectl -n "$ns" get application "$app" -o jsonpath='{.spec.source.targetRevision}' 2>/dev/null || true
 }
 
 check_consistent_tfvars() {

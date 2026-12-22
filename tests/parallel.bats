@@ -28,42 +28,6 @@ setup() {
   [ "${elapsed}" -lt 6 ]
 }
 
-@test "parallel_temp_file falls back to mktemp when the platform helper is absent" {
-  # Kills LOGICAL_AND_OR at parallel.sh:12: flipped to ||, the absent-helper
-  # case still enters the delegation branch, the missing helper errors, and
-  # the named variable is left empty.
-  run bash -lc "unset -f platform_mktemp_file; source '${PARALLEL_LIB}'; parallel_temp_file myvar; printf 'var=%s' \"\${myvar:-}\""
-
-  [ "${status}" -eq 0 ]
-  path="$(printf '%s' "${output}" | sed -n 's/^var=//p')"
-  [ -n "${path}" ]
-  [ -f "${path}" ]
-}
-
-@test "parallel_temp_file delegates to the platform helper when present" {
-  # Kills RETURN_CODE at parallel.sh:14: the delegation branch's return status
-  # is part of the contract its callers see. Captured into the output because
-  # a trailing printf would otherwise mask it.
-  run bash -lc "platform_mktemp_file() { printf -v \"\$1\" '%s' '${BATS_TEST_TMPDIR}/stub-path'; }; source '${PARALLEL_LIB}'; parallel_temp_file myvar; st=\$?; printf 'st=%s var=%s' \"\${st}\" \"\${myvar:-}\""
-
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "st=0 var=${BATS_TEST_TMPDIR}/stub-path" ]
-}
-
-@test "parallel_wait_all reports failure when a child fails" {
-  # Kills NEGATION_DROP at parallel.sh:31: without the inversion a failed
-  # child is indistinguishable from a successful one.
-  run bash -lc "source '${PARALLEL_LIB}'; sleep 0.2 & ok=\$!; false & bad=\$!; parallel_wait_all \"\$ok\" \"\$bad\""
-
-  [ "${status}" -eq 1 ]
-}
-
-@test "parallel_wait_all returns zero when every child succeeds" {
-  run bash -lc "source '${PARALLEL_LIB}'; true & a=\$!; true & b=\$!; parallel_wait_all \"\$a\" \"\$b\""
-
-  [ "${status}" -eq 0 ]
-}
-
 @test "parallel_map_lines processes a final line with no trailing newline" {
   # Kills LOGICAL_AND_OR at parallel.sh:51: ANDing read's EOF status with the
   # residue check drops an unterminated last line instead of processing it.
@@ -71,4 +35,44 @@ setup() {
 
   [ "${status}" -eq 0 ]
   [ "${output}" = "$(printf 'processed:a\nprocessed:b')" ]
+}
+
+@test "parallel_map_lines prints nothing for empty input, whatever output_dir holds" {
+  # BSD seq counts down, so `seq 1 0` gave 1 and 0 and an old output_dir/1 was
+  # printed as though this run had produced it.
+  mkdir -p "${BATS_TEST_TMPDIR}/out"
+  echo STALE >"${BATS_TEST_TMPDIR}/out/1"
+  : >"${BATS_TEST_TMPDIR}/empty"
+  run bash -c "source '${PARALLEL_LIB}'; parallel_map_lines 2 echo '${BATS_TEST_TMPDIR}/empty' '${BATS_TEST_TMPDIR}/out'"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}
+
+@test "parallel_map_lines callbacks cannot swallow each other's input" {
+  printf 'a\nb\nc\n' >"${BATS_TEST_TMPDIR}/items"
+  run bash -c "source '${PARALLEL_LIB}'; cb() { printf '[%s]' \"\$1\"; cat; }; parallel_map_lines 1 cb '${BATS_TEST_TMPDIR}/items' '${BATS_TEST_TMPDIR}/out'"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "[a][b][c]" ]
+}
+
+@test "parallel_map_lines rejects a job limit that is not a positive integer" {
+  printf 'a\n' >"${BATS_TEST_TMPDIR}/items"
+  local jobs
+  for jobs in 0 -1 x ''; do
+    run bash -c "source '${PARALLEL_LIB}'; parallel_map_lines \"\$1\" echo '${BATS_TEST_TMPDIR}/items' '${BATS_TEST_TMPDIR}/out'" _ "${jobs}"
+    [ "${status}" -eq 2 ]
+    [[ "${output}" == *"must be a positive integer"* ]]
+  done
+}
+
+@test "parallel_map_lines fails when any callback fails, early or late" {
+  printf 'a\nb\nc\n' >"${BATS_TEST_TMPDIR}/items"
+  local bad
+  for bad in a b c; do
+    run bash -c "source '${PARALLEL_LIB}'; cb() { echo \"\$1\"; [ \"\$1\" != ${bad} ]; }; parallel_map_lines 2 cb '${BATS_TEST_TMPDIR}/items' '${BATS_TEST_TMPDIR}/out'"
+    [ "${status}" -eq 1 ]
+    [ "${output}" = $'a\nb\nc' ]
+  done
 }

@@ -226,21 +226,6 @@ load_gitops_render_input_contract_defaults() {
   done < <(render_gitops_render_inputs)
 }
 
-external_image_input_value() {
-  local wanted_scope="$1"
-  local wanted_image="$2"
-  local scope env_name contract_key image_name manifest_group value
-
-  while IFS='|' read -r scope env_name contract_key image_name manifest_group; do
-    [[ "${scope}" == "${wanted_scope}" && "${image_name}" == "${wanted_image}" ]] || continue
-    eval "value=\"\${${env_name}:-}\""
-    printf '%s\n' "${value}"
-    return 0
-  done < <(render_external_image_inputs)
-
-  printf '\n'
-}
-
 load_gitops_render_contract_defaults() {
   local file="${GITOPS_RENDER_CONTRACT_FILE:-}"
 
@@ -2673,28 +2658,6 @@ clone_remote_repo() {
   done
 
   return 1
-}
-
-show_dry_run_diff() {
-  local rendered_dir="$1"
-  local remote_dir
-  local changes=""
-
-  remote_dir="$(dirname "${rendered_dir}")/remote"
-  if ! clone_remote_repo "${remote_dir}"; then
-    fail "could not clone remote repo for dry-run"
-  fi
-
-  rsync -a --delete --exclude=.git "${rendered_dir}/" "${remote_dir}/"
-  changes="$(git -C "${remote_dir}" status --short --untracked-files=all)"
-
-  if [[ -z "${changes// }" ]]; then
-    echo "No diff after sync for policies; nothing to push."
-    return 0
-  fi
-
-  echo "==> [dry-run] Would commit with message: sync(policies): $(date -Iseconds)"
-  printf '%s\n' "${changes}"
 }
 
 push_rendered_repo() {

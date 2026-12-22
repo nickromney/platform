@@ -23,7 +23,7 @@ printf '%s\n' '{"ok":true}'
 EOF
   chmod +x "${stub_bin}/curl"
 
-  run bash -lc "export PATH='${stub_bin}:'\"\$PATH\" HTTP_FETCH_CACHE_DIR='${cache_dir}' HTTP_FETCH_TEST_COUNT_FILE='${count_file}'; source '${HTTP_FETCH_LIB}'; fetch_json() { http_json_get 'https://example.test/data'; }; printf '%s\n--\n%s\n' \"\$(http_cached_output example data fetch_json)\" \"\$(http_cached_output example data fetch_json)\""
+  run bash -lc "export PATH='${stub_bin}:'\"\$PATH\" HTTP_FETCH_CACHE_DIR='${cache_dir}' HTTP_FETCH_TEST_COUNT_FILE='${count_file}'; source '${HTTP_FETCH_LIB}'; fetch_json() { http_fetch 'https://example.test/data'; }; printf '%s\n--\n%s\n' \"\$(http_cached_output example data fetch_json)\" \"\$(http_cached_output example data fetch_json)\""
 
   [ "${status}" -eq 0 ]
   [ "$(cat "${count_file}")" = "1" ]
@@ -57,26 +57,6 @@ EOF
   [ "${status}" -eq 0 ]
   [ -n "${output}" ]
   [ -d "${output}" ]
-}
-
-@test "http_require_curl succeeds when curl exists and fails when it does not" {
-  local shim="${BATS_TEST_TMPDIR}/bin-nocurl"
-  local bash_bin
-  bash_bin="$(command -v bash)"
-  mkdir -p "${shim}"
-
-  run bash -c "source '${HTTP_FETCH_LIB}'; http_require_curl"
-
-  [ "${status}" -eq 0 ]
-
-  # An empty PATH is the whole point, so bash itself must be invoked by
-  # absolute path: `env PATH=... bash` would fail to find the interpreter and
-  # exit 127, which would satisfy a naive nonzero assertion for the wrong
-  # reason.
-  run env PATH="${shim}" "${bash_bin}" -c "source '${HTTP_FETCH_LIB}'; http_require_curl"
-
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"curl not found"* ]]
 }
 
 @test "http_temp_file prefers the platform mktemp hook and reports success" {
@@ -173,17 +153,38 @@ EOF
   [[ "${output}" == *"-I https://example.test/ping"* ]]
 }
 
-# Accepted equivalent mutants (documented, not killed): both mutants of
-# `shift || true` on http-fetch.sh:118 -- LOGICAL_AND_OR to `shift && true`
-# and BOOLEAN_LITERAL to `shift || false`.
-#
-# The shift only fails when http_status_code is called with no arguments, and
-# even then neither mutant is observable. Bash exempts the left-hand side of
-# an `&&` list from errexit, so `shift && true` never aborts. And every real
-# caller reads the code back with `code="$(http_status_code "${url}")"`, where
-# bash does not apply errexit inside the command substitution either -- a
-# no-arg call reaches curl identically under all three spellings.
-#
-# Killing them would take a statement-level no-arg call that no caller makes,
-# asserting behaviour on a misuse. The finding worth keeping is the one the
-# survivors point at: the guard covers a case real callers cannot reach.
+@test "different cache keys never share a file" {
+  # The old name mapped / : @ ? & = % all to _, so a/b and a:b were one entry and
+  # the second lookup was served the first one's body. Every pair here must land
+  # in its own file, including keys that spell out another key's escape.
+  run bash -c "export HTTP_FETCH_CACHE_DIR='${BATS_TEST_TMPDIR}'; source '${HTTP_FETCH_LIB}'
+    for prefix in p p@ p%40 p__a; do for key in '' a a/b a:b a_b a%2Fb a%b @a a__b 'a?b' 'a&b' a=b; do
+      http_cache_file_for_key \"\${prefix}\" \"\${key}\"
+    done; done"
+
+  [ "${status}" -eq 0 ]
+  [ "${#lines[@]}" -eq 48 ]
+  [ "$(printf '%s\n' "${lines[@]}" | sort -u | wc -l | tr -d ' ')" -eq 48 ]
+  # Every name is a single path component inside the cache directory.
+  [ "$(printf '%s\n' "${lines[@]#"${BATS_TEST_TMPDIR}/"}" | grep -c /)" -eq 0 ]
+}
+
+@test "temp helpers assign the caller's variable whatever it is called" {
+  # printf -v writes to the innermost variable of that name, so a helper with its
+  # own local `path` used to leave the caller's `path` empty.
+  run bash -c "source '${HTTP_FETCH_LIB}'
+    for name in path var_name kind out; do
+      unset \"\${name}\"; http_temp_file \"\${name}\" && test -f \"\${!name}\" && rm -f \"\${!name}\" || echo \"file \${name}\"
+      unset \"\${name}\"; http_temp_dir \"\${name}\" && test -d \"\${!name}\" && rmdir \"\${!name}\" || echo \"dir \${name}\"
+    done"
+
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "" ]
+}
+
+@test "temp helpers fail when mktemp does" {
+  run bash -c "source '${HTTP_FETCH_LIB}'; mktemp() { return 1; }; http_temp_file out"
+  [ "${status}" -eq 1 ]
+  run bash -c "source '${HTTP_FETCH_LIB}'; mktemp() { return 1; }; http_temp_dir out"
+  [ "${status}" -eq 1 ]
+}

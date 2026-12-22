@@ -398,3 +398,9 @@ EOF
   [ ! -s "${BATS_TEST_TMPDIR}/plain-report/guard-calls.log" ]
 }
 
+
+@test "an option without its value is reported by name" {
+  run "${REPO_ROOT}/scripts/mutation-test.sh" --script
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"missing value for --script"* ]]
+}

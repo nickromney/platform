@@ -435,16 +435,6 @@ yaml_escape() {
   printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
-selector_display_name() {
-  local selector_key="$1"
-  local selector_value="$2"
-  local fallback="$3"
-
-  [[ -n "${selector_value}" ]] && printf '%s\n' "${selector_value}" && return 0
-  [[ -n "${selector_key}" ]] && printf '%s\n' "${selector_key}" && return 0
-  printf '%s\n' "${fallback}"
-}
-
 observed_traffic_description() {
   local direction="$1"
   local namespace="$2"
@@ -1086,16 +1076,6 @@ namespace_is_default_excluded() {
     done
   fi
 
-  return 1
-}
-
-# shellcheck disable=SC2329 # called from the awk-driven filter path, not directly
-peer_namespace_should_be_excluded() {
-  local namespace="$1"
-
-  [[ -n "${namespace}" ]] || return 1
-  namespace_is_user_excluded "${namespace}" && return 0
-  namespace_is_default_excluded "${namespace}" && return 0
   return 1
 }
 
@@ -1828,689 +1808,278 @@ write_namespace_policy_header() {
   } > "${policy_file}"
 }
 
-append_ingress_spec() {
-  local policy_file="$1"
-  local description="$2"
-  local namespace="$3"
-  local selector_key="$4"
-  local selector_value="$5"
-  local rules_file="$6"
+append_policy_spec() {
+  local direction="$1"
+  local policy_file="$2"
+  local description="$3"
+  local namespace="$4"
+  local selector_key="$5"
+  local selector_value="$6"
+  local rules_file="$7"
 
   {
     printf '  - description: >-\n'
     printf '      %s\n' "$(yaml_escape "${description}")"
     printf '    endpointSelector:\n'
     emit_selector_block "${namespace}" "${selector_key}" "${selector_value}"
-    printf '    ingress:\n'
+    printf '    %s:\n' "${direction}"
     cat "${rules_file}"
   } >> "${policy_file}"
 }
 
-append_egress_spec() {
-  local policy_file="$1"
-  local description="$2"
-  local namespace="$3"
-  local selector_key="$4"
-  local selector_value="$5"
-  local rules_file="$6"
+# Print one rule: who may talk (`from` or `to`), on which port. items_file holds
+# "peer<TAB>selector key<TAB>selector value"; only workload peers fill the last
+# two, and world and host rules need no items at all.
+build_policy_rule_block() {
+  local side="$1"
+  local items_file="$2"
+  local protocol="$3"
+  local port="$4"
+  local kind="$5"
 
-  {
-    printf '  - description: >-\n'
-    printf '      %s\n' "$(yaml_escape "${description}")"
-    printf '    endpointSelector:\n'
-    emit_selector_block "${namespace}" "${selector_key}" "${selector_value}"
-    printf '    egress:\n'
-    cat "${rules_file}"
-  } >> "${policy_file}"
-}
-
-build_ingress_rule_block() {
-  local items_file="$1"
-  local protocol="$2"
-  local port="$3"
-  local kind="$4"
-  local output_file="$5"
-  local peer_ns=""
-  local selector_key=""
-  local selector_value=""
-
-  if [[ "${kind}" == "cidr" ]]; then
-    {
-      printf '      - fromCIDRSet:\n'
-      while IFS= read -r selector_value; do
-        [[ -n "${selector_value}" ]] || continue
-        printf '          - cidr: "%s"\n' "$(yaml_escape "${selector_value}")"
-      done < "${items_file}"
-      printf '        toPorts:\n'
-      printf '          - ports:\n'
-      printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
-      printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
-    } > "${output_file}"
-    return 0
-  fi
-
-  if [[ "${kind}" == "world" || "${kind}" == "host" ]]; then
-    {
-      printf '      - fromEntities:\n'
+  case "${kind}" in
+    fqdn)
+      printf '      - %sFQDNs:\n' "${side}"
+      print_rule_values matchName "${items_file}"
+      ;;
+    cidr)
+      printf '      - %sCIDRSet:\n' "${side}"
+      print_rule_values cidr "${items_file}"
+      ;;
+    world|host)
+      printf '      - %sEntities:\n' "${side}"
       printf '          - %s\n' "${kind}"
-      printf '        toPorts:\n'
-      printf '          - ports:\n'
-      printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
-      printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
-    } > "${output_file}"
-    return 0
-  fi
-
-  {
-    printf '      - fromEndpoints:\n'
-    while IFS=$'\037' read -r peer_ns selector_key selector_value; do
-      [[ -n "${peer_ns}" ]] || continue
-      printf '          - matchLabels:\n'
-      printf '              "k8s:io.kubernetes.pod.namespace": "%s"\n' "$(yaml_escape "${peer_ns}")"
-      if [[ "${kind}" == "workload" ]]; then
-        printf '              "k8s:%s": "%s"\n' "$(yaml_escape "${selector_key}")" "$(yaml_escape "${selector_value}")"
-      fi
-    done < <(tsv_rows "${items_file}")
-    printf '        toPorts:\n'
-    printf '          - ports:\n'
-    printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
-    printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
-  } > "${output_file}"
+      ;;
+    *)
+      printf '      - %sEndpoints:\n' "${side}"
+      print_rule_endpoints "${kind}" "${items_file}"
+      ;;
+  esac
+  printf '        toPorts:\n'
+  printf '          - ports:\n'
+  printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
+  printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
 }
 
-build_egress_rule_block() {
-  local items_file="$1"
-  local protocol="$2"
-  local port="$3"
-  local kind="$4"
-  local output_file="$5"
-  local peer_ns=""
-  local selector_key=""
-  local selector_value=""
+print_rule_values() {
+  local field="$1"
+  local items_file="$2"
+  local value=""
 
-  if [[ "${kind}" == "fqdn" ]]; then
-    {
-      printf '      - toFQDNs:\n'
-      while IFS= read -r selector_value; do
-        [[ -n "${selector_value}" ]] || continue
-        printf '          - matchName: "%s"\n' "$(yaml_escape "${selector_value}")"
-      done < "${items_file}"
-      printf '        toPorts:\n'
-      printf '          - ports:\n'
-      printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
-      printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
-    } > "${output_file}"
-    return 0
-  fi
-
-  if [[ "${kind}" == "cidr" ]]; then
-    {
-      printf '      - toCIDRSet:\n'
-      while IFS= read -r selector_value; do
-        [[ -n "${selector_value}" ]] || continue
-        printf '          - cidr: "%s"\n' "$(yaml_escape "${selector_value}")"
-      done < "${items_file}"
-      printf '        toPorts:\n'
-      printf '          - ports:\n'
-      printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
-      printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
-    } > "${output_file}"
-    return 0
-  fi
-
-  if [[ "${kind}" == "world" || "${kind}" == "host" ]]; then
-    {
-      printf '      - toEntities:\n'
-      printf '          - %s\n' "${kind}"
-      printf '        toPorts:\n'
-      printf '          - ports:\n'
-      printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
-      printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
-    } > "${output_file}"
-    return 0
-  fi
-
-  {
-    printf '      - toEndpoints:\n'
-    while IFS=$'\037' read -r peer_ns selector_key selector_value; do
-      [[ -n "${peer_ns}" ]] || continue
-      printf '          - matchLabels:\n'
-      printf '              "k8s:io.kubernetes.pod.namespace": "%s"\n' "$(yaml_escape "${peer_ns}")"
-      if [[ "${kind}" == "workload" ]]; then
-        printf '              "k8s:%s": "%s"\n' "$(yaml_escape "${selector_key}")" "$(yaml_escape "${selector_value}")"
-      fi
-    done < <(tsv_rows "${items_file}")
-    printf '        toPorts:\n'
-    printf '          - ports:\n'
-    printf '              - port: "%s"\n' "$(yaml_escape "${port}")"
-    printf '                protocol: %s\n' "$(printf '%s' "${protocol}" | tr '[:lower:]' '[:upper:]')"
-  } > "${output_file}"
+  while IFS=$'\037' read -r value _; do
+    [[ -n "${value}" ]] || continue
+    printf '          - %s: "%s"\n' "${field}" "$(yaml_escape "${value}")"
+  done < <(tsv_rows "${items_file}")
 }
 
-generate_ingress_policy() {
-  local namespace="$1"
-  local mode="$2"
-  local edges_file="$3"
-  local world_file="$4"
-  local policy_file="$5"
-  local row_count="$6"
-  local tmp_entries
-  local tmp_rules
-  local tmp_group
-  local tmp_used_entries
-  local spec_count=0
-  local usable_row_count=0
-  local target_selector_key=""
-  local target_selector_value=""
-  local target_display_name=""
-  local protocol=""
-  local port=""
-  local kind=""
-  local description=""
-  local policy_name=""
-  local title=""
-  local target_kind=""
-  local target_value=""
+print_rule_endpoints() {
+  local kind="$1"
+  local items_file="$2"
+  local peer_ns="" selector_key="" selector_value=""
 
-  tmp_entries="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-ingress-entries.XXXXXX")"
-  tmp_rules="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-ingress-rules.XXXXXX")"
-  tmp_group="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-ingress-group.XXXXXX")"
-  tmp_used_entries="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-ingress-used.XXXXXX")"
-  LAST_POLICY_USABLE_ROWS=0
-
-  if [[ "${mode}" == "workload" ]]; then
-    while IFS=$'\037' read -r count direction verdict protocol src_ns src dst_class dst_ns dst dst_port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${dst_class}" == "workload" && "${dst_ns}" == "${namespace}" ]] || continue
-      [[ -n "${src}" && -n "${dst}" && -n "${dst_port}" ]] || continue
-
-      if ! resolve_selector "${namespace}" "${dst}"; then
-        warn_once "selector:ingress-target:${namespace}/${dst}:${RESOLVE_ERROR_MSG}" "skipping ingress target ${namespace}/${dst}: ${RESOLVE_ERROR_MSG}"
-        continue
-      fi
-      target_selector_key="${RESOLVED_SELECTOR_KEY}"
-      target_selector_value="${RESOLVED_SELECTOR_VALUE}"
-
-      if [[ -n "${src_ns}" ]]; then
-        is_ip_like "${src_ns}" && continue
-        if ! resolve_selector "${src_ns}" "${src}"; then
-          warn_once "selector:ingress-source:${src_ns}/${src}:${RESOLVE_ERROR_MSG}" "skipping ingress source ${src_ns}/${src} for ${namespace}/${dst}: ${RESOLVE_ERROR_MSG}"
-          continue
-        fi
-
-        printf '%s\t%s\t%s\t%s\tworkload\t%s\t%s\t%s\n' \
-          "${target_selector_key}" \
-          "${target_selector_value}" \
-          "${protocol}" \
-          "${dst_port}" \
-          "${src_ns}" \
-          "${RESOLVED_SELECTOR_KEY}" \
-          "${RESOLVED_SELECTOR_VALUE}" >> "${tmp_entries}"
-      elif is_host_peer_ip "${src}"; then
-        printf '%s\t%s\t%s\t%s\thost\t\t\t\n' \
-          "${target_selector_key}" \
-          "${target_selector_value}" \
-          "${protocol}" \
-          "${dst_port}" >> "${tmp_entries}"
-      fi
-    done < <(tsv_rows "${edges_file}")
-
-    while IFS=$'\037' read -r count direction verdict protocol world_side peer_ns peer world_names world_ip port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-      : "${world_names}" "${world_ip}"
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${world_side}" == "source" && "${peer_ns}" == "${namespace}" && -n "${peer}" && -n "${port}" ]] || continue
-
-      if ! resolve_selector "${namespace}" "${peer}"; then
-        warn_once "selector:ingress-target:${namespace}/${peer}:${RESOLVE_ERROR_MSG}" "skipping ingress target ${namespace}/${peer}: ${RESOLVE_ERROR_MSG}"
-        continue
-      fi
-
-      while IFS=$'\t' read -r target_kind target_value; do
-        [[ -n "${target_kind}" && -n "${target_value}" ]] || continue
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t\t\n' \
-          "${RESOLVED_SELECTOR_KEY}" \
-          "${RESOLVED_SELECTOR_VALUE}" \
-          "${protocol}" \
-          "${port}" \
-          "${target_kind}" \
-          "${target_value}" >> "${tmp_entries}"
-      done < <({ collect_world_targets "ingress" "${world_names}" "${world_ip}" || true; })
-    done < <(tsv_rows "${world_file}")
-
-    if [[ ! -s "${tmp_entries}" ]]; then
-      return 1
+  while IFS=$'\037' read -r peer_ns selector_key selector_value; do
+    [[ -n "${peer_ns}" ]] || continue
+    printf '          - matchLabels:\n'
+    printf '              "k8s:io.kubernetes.pod.namespace": "%s"\n' "$(yaml_escape "${peer_ns}")"
+    if [[ "${kind}" == "workload" ]]; then
+      printf '              "k8s:%s": "%s"\n' "$(yaml_escape "${selector_key}")" "$(yaml_escape "${selector_value}")"
     fi
+  done < <(tsv_rows "${items_file}")
+}
 
-    sort -u "${tmp_entries}" -o "${tmp_entries}"
+# An observed flow becomes one entry: the workload the policy selects, the port,
+# and the peer. Columns: selector key, selector value, protocol, port, peer kind,
+# peer, peer selector key, peer selector value. A namespace-wide policy selects
+# no single workload and holds "-" in the first two.
+#
+# "Subject" is the end the policy selects: the destination for ingress, the
+# source for egress. The peer is the other end.
 
-    policy_name="$(sanitize_filename "cnp-${namespace}-observed-ingress-candidate")"
-    title="$(title_case_words "${namespace}") observed ingress candidate"
-    write_namespace_policy_header "${policy_file}" "${policy_name}" "${namespace}" "${title}" "ingress" "${mode}" "${row_count}"
-    : > "${tmp_used_entries}"
+append_policy_entry() {
+  local entries_file="$1"
+  shift
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >> "${entries_file}"
+}
 
-    while IFS=$'\t' read -r target_selector_key target_selector_value; do
-      [[ -n "${target_selector_value}" ]] || continue
+# Resolve a selector into RESOLVED_*, or warn once that role was skipped.
+resolve_policy_selector() {
+  local role="$1"
+  local namespace="$2"
+  local name="$3"
+  local context="${4:-}"
 
-      : > "${tmp_rules}"
-      while IFS=$'\t' read -r protocol port kind; do
-        [[ -n "${protocol}" && -n "${port}" && -n "${kind}" ]] || continue
-        case "${kind}" in
-          workload|namespace)
-            awk -F'\t' -v key="${target_selector_key}" -v val="${target_selector_value}" -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-              $1 == key && $2 == val && $3 == p && $4 == d && $5 == k {
-                print $6 "\t" $7 "\t" $8
-              }
-            ' "${tmp_entries}" | sort -u > "${tmp_group}"
-            ;;
-          cidr)
-            awk -F'\t' -v key="${target_selector_key}" -v val="${target_selector_value}" -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-              $1 == key && $2 == val && $3 == p && $4 == d && $5 == k && $6 != "" {
-                print $6
-              }
-            ' "${tmp_entries}" | sort -u > "${tmp_group}"
-            ;;
-          host|world)
-            : > "${tmp_group}"
-            ;;
-          *)
-            continue
-            ;;
-        esac
-        build_ingress_rule_block "${tmp_group}" "${protocol}" "${port}" "${kind}" "${tmp_group}.rule"
-        cat "${tmp_group}.rule" >> "${tmp_rules}"
-        rm -f "${tmp_group}.rule"
-      done < <(awk -F'\t' -v key="${target_selector_key}" -v val="${target_selector_value}" '$1 == key && $2 == val { print $3 "\t" $4 "\t" $5 }' "${tmp_entries}" | sort -u)
+  resolve_selector "${namespace}" "${name}" && return 0
+  warn_once "selector:${role}:${namespace}/${name}:${RESOLVE_ERROR_MSG}" \
+    "skipping ${role/-/ } ${namespace}/${name}${context}: ${RESOLVE_ERROR_MSG}"
+  return 1
+}
 
-      if [[ ! -s "${tmp_rules}" ]]; then
-        continue
-      fi
+# shellcheck disable=SC2329 # collect_edge_entries calls it as append_${mode}_edge_entry
+append_workload_edge_entry() {
+  local direction="$1" namespace="$2" entries_file="$3" protocol="$4" port="$5"
+  local subject="$6" peer_ns="$7" peer="$8"
+  local subject_role="ingress-target" peer_role="ingress-source"
+  local key="" value=""
 
-      target_display_name="$(selector_display_name "${target_selector_key}" "${target_selector_value}" "")"
-      description="$(observed_traffic_description "ingress" "${namespace}" "${target_display_name}")"
-      append_ingress_spec \
-        "${policy_file}" \
-        "${description}" \
-        "${namespace}" \
-        "${target_selector_key}" \
-        "${target_selector_value}" \
-        "${tmp_rules}"
-      awk -F'\t' -v key="${target_selector_key}" -v val="${target_selector_value}" '$1 == key && $2 == val { print }' "${tmp_entries}" >> "${tmp_used_entries}"
-      spec_count=$((spec_count + 1))
-    done < <(awk -F'\t' '{ print $1 "\t" $2 }' "${tmp_entries}" | sort -u)
+  if [[ "${direction}" == "egress" ]]; then
+    subject_role="egress-source"
+    peer_role="egress-destination"
+  fi
 
-    if [[ -s "${tmp_used_entries}" ]]; then
-      sort -u "${tmp_used_entries}" -o "${tmp_used_entries}"
-      usable_row_count="$(count_lines "${tmp_used_entries}")"
+  [[ -n "${subject}" && -n "${peer}" ]] || return 0
+  resolve_policy_selector "${subject_role}" "${namespace}" "${subject}" || return 0
+  key="${RESOLVED_SELECTOR_KEY}"
+  value="${RESOLVED_SELECTOR_VALUE}"
+
+  if [[ -z "${peer_ns}" ]]; then
+    is_host_peer_ip "${peer}" || return 0
+    append_policy_entry "${entries_file}" "${key}" "${value}" "${protocol}" "${port}" host "" "" ""
+    return 0
+  fi
+
+  is_ip_like "${peer_ns}" && return 0
+  resolve_policy_selector "${peer_role}" "${peer_ns}" "${peer}" " for ${namespace}/${subject}" || return 0
+  append_policy_entry "${entries_file}" "${key}" "${value}" "${protocol}" "${port}" \
+    workload "${peer_ns}" "${RESOLVED_SELECTOR_KEY}" "${RESOLVED_SELECTOR_VALUE}"
+}
+
+# shellcheck disable=SC2329 # collect_edge_entries calls it as append_${mode}_edge_entry
+append_namespace_edge_entry() {
+  local entries_file="$3" protocol="$4" port="$5" peer_ns="$7" peer="$8"
+
+  if [[ -n "${peer_ns}" ]]; then
+    append_policy_entry "${entries_file}" - - "${protocol}" "${port}" namespace "${peer_ns}" "" ""
+  elif is_host_peer_ip "${peer}"; then
+    append_policy_entry "${entries_file}" - - "${protocol}" "${port}" host "" "" ""
+  fi
+}
+
+collect_edge_entries() {
+  local direction="$1" namespace="$2" mode="$3" edges_file="$4" entries_file="$5"
+  local verdict protocol src_ns src dst_class dst_ns dst port
+  local subject_ns subject peer_ns peer
+
+  # The header row falls out with every other row that was not forwarded.
+  while IFS=$'\037' read -r _ _ verdict protocol src_ns src dst_class dst_ns dst port; do
+    [[ "${verdict}" == "FORWARDED" ]] || continue
+    supported_policy_protocol "${protocol}" || continue
+    if [[ "${direction}" == "ingress" ]]; then
+      subject_ns="${dst_ns}" subject="${dst}" peer_ns="${src_ns}" peer="${src}"
+    else
+      subject_ns="${src_ns}" subject="${src}" peer_ns="${dst_ns}" peer="${dst}"
     fi
+    [[ "${dst_class}" == "workload" && "${subject_ns}" == "${namespace}" && -n "${port}" ]] || continue
+    "append_${mode}_edge_entry" "${direction}" "${namespace}" "${entries_file}" \
+      "${protocol}" "${port}" "${subject}" "${peer_ns}" "${peer}"
+  done < <(tsv_rows "${edges_file}")
+}
+
+append_world_entries() {
+  local direction="$1" entries_file="$2" key="$3" value="$4" protocol="$5" port="$6"
+  local world_names="$7" world_ip="$8" subject_label="$9"
+  local kind="" peer="" added=0
+
+  while IFS=$'\t' read -r kind peer; do
+    [[ -n "${kind}" && -n "${peer}" ]] || continue
+    append_policy_entry "${entries_file}" "${key}" "${value}" "${protocol}" "${port}" "${kind}" "${peer}" "" ""
+    added=1
+  done < <(collect_world_targets "${direction}" "${world_names}" "${world_ip}" || true)
+
+  if [[ "${direction}" == "egress" && "${added}" -eq 0 ]]; then
+    warn "skipping ${subject_label} on ${protocol}/${port}: no observed FQDN or IP"
+  fi
+}
+
+collect_world_entries() {
+  local direction="$1" namespace="$2" mode="$3" world_file="$4" entries_file="$5"
+  local verdict protocol world_side peer_ns peer world_names world_ip port
+  local wanted_side="source" role="ingress-target"
+
+  if [[ "${direction}" == "egress" ]]; then
+    wanted_side="destination"
+    role="egress-source"
+  fi
+
+  while IFS=$'\037' read -r _ _ verdict protocol world_side peer_ns peer world_names world_ip port; do
+    [[ "${verdict}" == "FORWARDED" ]] || continue
+    supported_policy_protocol "${protocol}" || continue
+    [[ "${world_side}" == "${wanted_side}" && "${peer_ns}" == "${namespace}" && -n "${port}" ]] || continue
+
+    if [[ "${mode}" == "namespace" ]]; then
+      append_world_entries "${direction}" "${entries_file}" - - "${protocol}" "${port}" \
+        "${world_names}" "${world_ip}" "namespace-aggregate world egress for ${namespace}"
+    elif [[ -n "${peer}" ]] && resolve_policy_selector "${role}" "${namespace}" "${peer}"; then
+      append_world_entries "${direction}" "${entries_file}" \
+        "${RESOLVED_SELECTOR_KEY}" "${RESOLVED_SELECTOR_VALUE}" "${protocol}" "${port}" \
+        "${world_names}" "${world_ip}" "egress world destination for ${namespace}/${peer}"
+    fi
+  done < <(tsv_rows "${world_file}")
+}
+
+# Print the rules for one subject: one per protocol, port and kind of peer.
+build_subject_rules() {
+  local side="$1" entries_file="$2" key="$3" value="$4" items_file="$5"
+  local subject_file="${items_file}.subject"
+  local protocol="" port="" kind=""
+
+  awk -F'\t' -v key="${key}" -v val="${value}" '$1 == key && $2 == val' "${entries_file}" > "${subject_file}"
+  while IFS=$'\t' read -r protocol port kind; do
+    awk -F'\t' -v p="${protocol}" -v d="${port}" -v k="${kind}" '
+      $3 == p && $4 == d && $5 == k { print $6 "\t" $7 "\t" $8 }
+    ' "${subject_file}" | sort -u > "${items_file}"
+    build_policy_rule_block "${side}" "${items_file}" "${protocol}" "${port}" "${kind}"
+  done < <(cut -f3-5 "${subject_file}" | sort -u)
+}
+
+append_subject_spec() {
+  local direction="$1" namespace="$2" policy_file="$3" entries_file="$4" key="$5" value="$6" work_dir="$7"
+  local side="from" description=""
+
+  [[ "${direction}" == "ingress" ]] || side="to"
+  build_subject_rules "${side}" "${entries_file}" "${key}" "${value}" "${work_dir}/items" > "${work_dir}/rules"
+
+  if [[ "${key}" == "-" ]]; then
+    description="$(observed_namespace_traffic_description "${direction}" "${namespace}")"
+    key=""
+    value=""
   else
-    while IFS=$'\037' read -r count direction verdict protocol src_ns src dst_class dst_ns dst dst_port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${dst_class}" == "workload" && "${dst_ns}" == "${namespace}" && -n "${dst_port}" ]] || continue
-
-      if [[ -n "${src_ns}" ]]; then
-        printf '%s\t%s\tnamespace\t%s\t\t\n' \
-          "${protocol}" \
-          "${dst_port}" \
-          "${src_ns}" >> "${tmp_entries}"
-      elif is_host_peer_ip "${src}"; then
-        printf '%s\t%s\thost\thost\t\t\n' "${protocol}" "${dst_port}" >> "${tmp_entries}"
-      fi
-    done < <(tsv_rows "${edges_file}")
-
-    while IFS=$'\037' read -r count direction verdict protocol world_side peer_ns peer world_names world_ip port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-      : "${world_names}" "${world_ip}"
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${world_side}" == "source" && "${peer_ns}" == "${namespace}" && -n "${port}" ]] || continue
-
-      while IFS=$'\t' read -r target_kind target_value; do
-        [[ -n "${target_kind}" && -n "${target_value}" ]] || continue
-        printf '%s\t%s\t%s\t%s\t\t\n' "${protocol}" "${port}" "${target_kind}" "${target_value}" >> "${tmp_entries}"
-      done < <({ collect_world_targets "ingress" "${world_names}" "${world_ip}" || true; })
-    done < <(tsv_rows "${world_file}")
-
-    if [[ ! -s "${tmp_entries}" ]]; then
-      return 1
-    fi
-
-    sort -u "${tmp_entries}" -o "${tmp_entries}"
-
-    policy_name="$(sanitize_filename "cnp-${namespace}-observed-ingress-candidate")"
-    title="$(title_case_words "${namespace}") observed ingress candidate"
-    write_namespace_policy_header "${policy_file}" "${policy_name}" "${namespace}" "${title}" "ingress" "${mode}" "${row_count}"
-
-    : > "${tmp_rules}"
-    # shellcheck disable=SC2034 # positional column; dropping it would shift the rest
-    while IFS=$'\t' read -r protocol port kind peer_value _ _; do
-      [[ -n "${protocol}" && -n "${port}" && -n "${kind}" ]] || continue
-      case "${kind}" in
-        namespace)
-          awk -F'\t' -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-            $1 == p && $2 == d && $3 == k { print $4 "\t" $5 "\t" $6 }
-          ' "${tmp_entries}" | sort -u > "${tmp_group}"
-          ;;
-        cidr)
-          awk -F'\t' -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-            $1 == p && $2 == d && $3 == k && $4 != "" { print $4 }
-          ' "${tmp_entries}" | sort -u > "${tmp_group}"
-          ;;
-        host|world)
-          : > "${tmp_group}"
-          ;;
-        *)
-          continue
-          ;;
-      esac
-      build_ingress_rule_block "${tmp_group}" "${protocol}" "${port}" "${kind}" "${tmp_group}.rule"
-      cat "${tmp_group}.rule" >> "${tmp_rules}"
-      rm -f "${tmp_group}.rule"
-    done < <(awk -F'\t' '{ print $1 "\t" $2 "\t" $3 }' "${tmp_entries}" | sort -u)
-
-    if [[ -s "${tmp_rules}" ]]; then
-      description="$(observed_namespace_traffic_description "ingress" "${namespace}")"
-      append_ingress_spec "${policy_file}" "${description}" "${namespace}" "" "" "${tmp_rules}"
-      spec_count=1
-      usable_row_count="$(count_lines "${tmp_entries}")"
-    fi
+    description="$(observed_traffic_description "${direction}" "${namespace}" "${value}")"
   fi
-
-  if [[ "${spec_count}" -eq 0 ]]; then
-    LAST_POLICY_USABLE_ROWS=0
-    rm -f "${policy_file}"
-    rm -f "${tmp_entries}" "${tmp_rules}" "${tmp_group}" "${tmp_used_entries}"
-    return 1
-  fi
-
-  LAST_POLICY_USABLE_ROWS="${usable_row_count}"
-  rm -f "${tmp_entries}" "${tmp_rules}" "${tmp_group}" "${tmp_used_entries}"
-  return 0
+  append_policy_spec "${direction}" "${policy_file}" "${description}" "${namespace}" "${key}" "${value}" "${work_dir}/rules"
 }
 
-generate_egress_policy() {
-  local namespace="$1"
-  local mode="$2"
-  local edges_file="$3"
-  local world_file="$4"
-  local policy_file="$5"
-  local row_count="$6"
-  local tmp_entries
-  local tmp_rules
-  local tmp_group
-  local tmp_used_entries
-  local spec_count=0
-  local usable_row_count=0
-  local source_selector_key=""
-  local source_selector_value=""
-  local source_display_name=""
-  local protocol=""
-  local port=""
-  local kind=""
-  local description=""
-  local policy_name=""
-  local title=""
-  local target_kind=""
-  local target_value=""
-  local world_targets_added=0
+write_candidate_policy() {
+  local direction="$1" namespace="$2" mode="$3" edges_file="$4" world_file="$5"
+  local policy_file="$6" row_count="$7" work_dir="$8"
+  local entries_file="${work_dir}/entries"
+  local policy_name="" title="" key="" value=""
 
-  tmp_entries="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-egress-entries.XXXXXX")"
-  tmp_rules="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-egress-rules.XXXXXX")"
-  tmp_group="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-egress-group.XXXXXX")"
-  tmp_used_entries="$(mktemp "${TMPDIR:-/tmp}/hubble-audit-egress-used.XXXXXX")"
+  : > "${entries_file}"
+  collect_edge_entries "${direction}" "${namespace}" "${mode}" "${edges_file}" "${entries_file}"
+  collect_world_entries "${direction}" "${namespace}" "${mode}" "${world_file}" "${entries_file}"
+  [[ -s "${entries_file}" ]] || return 1
+  sort -u "${entries_file}" -o "${entries_file}"
+
+  policy_name="$(sanitize_filename "cnp-${namespace}-observed-${direction}-candidate")"
+  title="$(title_case_words "${namespace}") observed ${direction} candidate"
+  write_namespace_policy_header "${policy_file}" "${policy_name}" "${namespace}" "${title}" "${direction}" "${mode}" "${row_count}"
+
+  while IFS=$'\t' read -r key value; do
+    append_subject_spec "${direction}" "${namespace}" "${policy_file}" "${entries_file}" "${key}" "${value}" "${work_dir}"
+  done < <(cut -f1,2 "${entries_file}" | sort -u)
+  LAST_POLICY_USABLE_ROWS="$(count_lines "${entries_file}")"
+}
+
+# generate_policy ingress|egress: write a candidate policy and set
+# LAST_POLICY_USABLE_ROWS. Fails, leaving no file, when no flow was usable.
+generate_policy() {
+  local work_dir="" status=0
+
   LAST_POLICY_USABLE_ROWS=0
-
-  if [[ "${mode}" == "workload" ]]; then
-    while IFS=$'\037' read -r count direction verdict protocol src_ns src dst_class dst_ns dst dst_port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${src_ns}" == "${namespace}" && "${dst_class}" == "workload" ]] || continue
-      [[ -n "${src}" && -n "${dst}" && -n "${dst_port}" ]] || continue
-
-      if ! resolve_selector "${namespace}" "${src}"; then
-        warn_once "selector:egress-source:${namespace}/${src}:${RESOLVE_ERROR_MSG}" "skipping egress source ${namespace}/${src}: ${RESOLVE_ERROR_MSG}"
-        continue
-      fi
-      source_selector_key="${RESOLVED_SELECTOR_KEY}"
-      source_selector_value="${RESOLVED_SELECTOR_VALUE}"
-
-      if [[ -n "${dst_ns}" ]]; then
-        is_ip_like "${dst_ns}" && continue
-        if ! resolve_selector "${dst_ns}" "${dst}"; then
-          warn_once "selector:egress-destination:${dst_ns}/${dst}:${RESOLVE_ERROR_MSG}" "skipping egress destination ${dst_ns}/${dst} for ${namespace}/${src}: ${RESOLVE_ERROR_MSG}"
-          continue
-        fi
-
-        printf '%s\t%s\t%s\t%s\tworkload\t%s\t%s\t%s\n' \
-          "${source_selector_key}" \
-          "${source_selector_value}" \
-          "${protocol}" \
-          "${dst_port}" \
-          "${dst_ns}" \
-          "${RESOLVED_SELECTOR_KEY}" \
-          "${RESOLVED_SELECTOR_VALUE}" >> "${tmp_entries}"
-      elif is_host_peer_ip "${dst}"; then
-        printf '%s\t%s\t%s\t%s\thost\t\t\t\n' \
-          "${source_selector_key}" \
-          "${source_selector_value}" \
-          "${protocol}" \
-          "${dst_port}" >> "${tmp_entries}"
-      fi
-    done < <(tsv_rows "${edges_file}")
-
-    while IFS=$'\037' read -r count direction verdict protocol world_side peer_ns peer world_names world_ip port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-      : "${world_names}" "${world_ip}"
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${world_side}" == "destination" && "${peer_ns}" == "${namespace}" && -n "${peer}" && -n "${port}" ]] || continue
-
-      if ! resolve_selector "${namespace}" "${peer}"; then
-        warn_once "selector:egress-source:${namespace}/${peer}:${RESOLVE_ERROR_MSG}" "skipping egress source ${namespace}/${peer}: ${RESOLVE_ERROR_MSG}"
-        continue
-      fi
-
-      world_targets_added=0
-      while IFS=$'\t' read -r target_kind target_value; do
-        [[ -n "${target_kind}" && -n "${target_value}" ]] || continue
-        printf '%s\t%s\t%s\t%s\t%s\t%s\t\t\n' \
-          "${RESOLVED_SELECTOR_KEY}" \
-          "${RESOLVED_SELECTOR_VALUE}" \
-          "${protocol}" \
-          "${port}" \
-          "${target_kind}" \
-          "${target_value}" >> "${tmp_entries}"
-        world_targets_added=1
-      done < <({ collect_world_targets "egress" "${world_names}" "${world_ip}" || true; })
-      if [[ "${world_targets_added}" -eq 0 ]]; then
-        warn "skipping egress world destination for ${namespace}/${peer} on ${protocol}/${port}: no observed FQDN or IP"
-      fi
-    done < <(tsv_rows "${world_file}")
-
-    if [[ ! -s "${tmp_entries}" ]]; then
-      return 1
-    fi
-
-    sort -u "${tmp_entries}" -o "${tmp_entries}"
-
-    policy_name="$(sanitize_filename "cnp-${namespace}-observed-egress-candidate")"
-    title="$(title_case_words "${namespace}") observed egress candidate"
-    write_namespace_policy_header "${policy_file}" "${policy_name}" "${namespace}" "${title}" "egress" "${mode}" "${row_count}"
-    : > "${tmp_used_entries}"
-
-    while IFS=$'\t' read -r source_selector_key source_selector_value; do
-      [[ -n "${source_selector_value}" ]] || continue
-      : > "${tmp_rules}"
-      while IFS=$'\t' read -r protocol port kind; do
-        [[ -n "${protocol}" && -n "${port}" && -n "${kind}" ]] || continue
-        case "${kind}" in
-          workload|namespace)
-            awk -F'\t' -v key="${source_selector_key}" -v val="${source_selector_value}" -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-              $1 == key && $2 == val && $3 == p && $4 == d && $5 == k {
-                print $6 "\t" $7 "\t" $8
-              }
-            ' "${tmp_entries}" | sort -u > "${tmp_group}"
-            ;;
-          fqdn|cidr)
-            awk -F'\t' -v key="${source_selector_key}" -v val="${source_selector_value}" -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-              $1 == key && $2 == val && $3 == p && $4 == d && $5 == k && $6 != "" {
-                print $6
-              }
-            ' "${tmp_entries}" | sort -u > "${tmp_group}"
-            ;;
-          host|world)
-            : > "${tmp_group}"
-            ;;
-          *)
-            continue
-            ;;
-        esac
-        build_egress_rule_block "${tmp_group}" "${protocol}" "${port}" "${kind}" "${tmp_group}.rule"
-        cat "${tmp_group}.rule" >> "${tmp_rules}"
-        rm -f "${tmp_group}.rule"
-      done < <(awk -F'\t' -v key="${source_selector_key}" -v val="${source_selector_value}" '$1 == key && $2 == val { print $3 "\t" $4 "\t" $5 }' "${tmp_entries}" | sort -u)
-
-      if [[ ! -s "${tmp_rules}" ]]; then
-        continue
-      fi
-
-      source_display_name="$(selector_display_name "${source_selector_key}" "${source_selector_value}" "")"
-      description="$(observed_traffic_description "egress" "${namespace}" "${source_display_name}")"
-      append_egress_spec \
-        "${policy_file}" \
-        "${description}" \
-        "${namespace}" \
-        "${source_selector_key}" \
-        "${source_selector_value}" \
-        "${tmp_rules}"
-      awk -F'\t' -v key="${source_selector_key}" -v val="${source_selector_value}" '$1 == key && $2 == val { print }' "${tmp_entries}" >> "${tmp_used_entries}"
-      spec_count=$((spec_count + 1))
-    done < <(awk -F'\t' '{ print $1 "\t" $2 }' "${tmp_entries}" | sort -u)
-
-    if [[ -s "${tmp_used_entries}" ]]; then
-      sort -u "${tmp_used_entries}" -o "${tmp_used_entries}"
-      usable_row_count="$(count_lines "${tmp_used_entries}")"
-    fi
-  else
-    while IFS=$'\037' read -r count direction verdict protocol src_ns src dst_class dst_ns dst dst_port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${src_ns}" == "${namespace}" && "${dst_class}" == "workload" && -n "${dst_port}" ]] || continue
-
-      if [[ -n "${dst_ns}" ]]; then
-        printf '%s\t%s\tnamespace\t%s\t\t\n' \
-          "${protocol}" \
-          "${dst_port}" \
-          "${dst_ns}" >> "${tmp_entries}"
-      elif is_host_peer_ip "${dst}"; then
-        printf '%s\t%s\thost\thost\t\t\n' "${protocol}" "${dst_port}" >> "${tmp_entries}"
-      fi
-    done < <(tsv_rows "${edges_file}")
-
-    while IFS=$'\037' read -r count direction verdict protocol world_side peer_ns peer world_names world_ip port; do
-      if [[ "${count}" == "count" && "${direction}" == "direction" ]]; then
-        continue
-      fi
-      : "${world_names}" "${world_ip}"
-
-      [[ "${verdict}" == "FORWARDED" ]] || continue
-      supported_policy_protocol "${protocol}" || continue
-      [[ "${world_side}" == "destination" && "${peer_ns}" == "${namespace}" && -n "${port}" ]] || continue
-
-      world_targets_added=0
-      while IFS=$'\t' read -r target_kind target_value; do
-        [[ -n "${target_kind}" && -n "${target_value}" ]] || continue
-        printf '%s\t%s\t%s\t%s\t\t\n' "${protocol}" "${port}" "${target_kind}" "${target_value}" >> "${tmp_entries}"
-        world_targets_added=1
-      done < <({ collect_world_targets "egress" "${world_names}" "${world_ip}" || true; })
-      if [[ "${world_targets_added}" -eq 0 ]]; then
-        warn "skipping namespace-aggregate world egress for ${namespace} on ${protocol}/${port}: no observed FQDN or IP"
-      fi
-    done < <(tsv_rows "${world_file}")
-
-    if [[ ! -s "${tmp_entries}" ]]; then
-      return 1
-    fi
-
-    sort -u "${tmp_entries}" -o "${tmp_entries}"
-
-    policy_name="$(sanitize_filename "cnp-${namespace}-observed-egress-candidate")"
-    title="$(title_case_words "${namespace}") observed egress candidate"
-    write_namespace_policy_header "${policy_file}" "${policy_name}" "${namespace}" "${title}" "egress" "${mode}" "${row_count}"
-
-    : > "${tmp_rules}"
-    # shellcheck disable=SC2034 # positional column; dropping it would shift the rest
-    while IFS=$'\t' read -r protocol port kind peer_value _ _; do
-      [[ -n "${protocol}" && -n "${port}" && -n "${kind}" ]] || continue
-      case "${kind}" in
-        namespace)
-          awk -F'\t' -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-            $1 == p && $2 == d && $3 == k { print $4 "\t" $5 "\t" $6 }
-          ' "${tmp_entries}" | sort -u > "${tmp_group}"
-          ;;
-        fqdn|cidr)
-          awk -F'\t' -v p="${protocol}" -v d="${port}" -v k="${kind}" '
-            $1 == p && $2 == d && $3 == k && $4 != "" { print $4 }
-          ' "${tmp_entries}" | sort -u > "${tmp_group}"
-          ;;
-        host|world)
-          : > "${tmp_group}"
-          ;;
-        *)
-          continue
-          ;;
-      esac
-      build_egress_rule_block "${tmp_group}" "${protocol}" "${port}" "${kind}" "${tmp_group}.rule"
-      cat "${tmp_group}.rule" >> "${tmp_rules}"
-      rm -f "${tmp_group}.rule"
-    done < <(awk -F'\t' '{ print $1 "\t" $2 "\t" $3 }' "${tmp_entries}" | sort -u)
-
-    if [[ -s "${tmp_rules}" ]]; then
-      description="$(observed_namespace_traffic_description "egress" "${namespace}")"
-      append_egress_spec "${policy_file}" "${description}" "${namespace}" "" "" "${tmp_rules}"
-      spec_count=1
-      usable_row_count="$(count_lines "${tmp_entries}")"
-    fi
-  fi
-
-  if [[ "${spec_count}" -eq 0 ]]; then
-    LAST_POLICY_USABLE_ROWS=0
-    rm -f "${policy_file}"
-    rm -f "${tmp_entries}" "${tmp_rules}" "${tmp_group}" "${tmp_used_entries}"
-    return 1
-  fi
-
-  LAST_POLICY_USABLE_ROWS="${usable_row_count}"
-  rm -f "${tmp_entries}" "${tmp_rules}" "${tmp_group}" "${tmp_used_entries}"
-  return 0
+  work_dir="$(mktemp -d "${TMPDIR:-/tmp}/hubble-audit-$1.XXXXXX")"
+  write_candidate_policy "$@" "${work_dir}" || status=1
+  rm -rf "${work_dir}"
+  return "${status}"
 }
 
 write_report_markdown() {
@@ -2980,7 +2549,7 @@ while IFS= read -r namespace; do
 
   info "${namespace}: generating ingress candidate (mode=${ingress_mode}, raw rows=${ingress_raw_rows})"
   ingress_policy_path="${policy_dir}/cnp-${namespace}-observed-ingress-candidate.yaml"
-  if generate_ingress_policy "${namespace}" "${ingress_mode}" "${ingress_edges}" "${ingress_world}" "${ingress_policy_path}" "${ingress_raw_rows}"; then
+  if generate_policy ingress "${namespace}" "${ingress_mode}" "${ingress_edges}" "${ingress_world}" "${ingress_policy_path}" "${ingress_raw_rows}"; then
     ingress_policy="${ingress_policy_path}"
     TOTAL_CANDIDATE_POLICIES=$((TOTAL_CANDIDATE_POLICIES + 1))
     if [[ "${promote_to_module}" -eq 1 ]]; then
@@ -2993,7 +2562,7 @@ while IFS= read -r namespace; do
 
   info "${namespace}: generating egress candidate (mode=${egress_mode}, raw rows=${egress_raw_rows})"
   egress_policy_path="${policy_dir}/cnp-${namespace}-observed-egress-candidate.yaml"
-  if generate_egress_policy "${namespace}" "${egress_mode}" "${egress_edges}" "${egress_world}" "${egress_policy_path}" "${egress_raw_rows}"; then
+  if generate_policy egress "${namespace}" "${egress_mode}" "${egress_edges}" "${egress_world}" "${egress_policy_path}" "${egress_raw_rows}"; then
     egress_policy="${egress_policy_path}"
     TOTAL_CANDIDATE_POLICIES=$((TOTAL_CANDIDATE_POLICIES + 1))
     if [[ "${promote_to_module}" -eq 1 ]]; then

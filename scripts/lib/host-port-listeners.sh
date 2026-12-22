@@ -42,7 +42,7 @@ host_port_listeners_for_port_ss() {
       printf '%s\n' "${body}" | awk -v port="${port}" '
         {
           addr = $4
-          if (addr == "*:" port || addr == "127.0.0.1:" port || addr == "[::1]:" port || addr == "::1:" port) {
+          if (addr == "*:" port || addr == "0.0.0.0:" port || addr == "127.0.0.1:" port || addr == "[::1]:" port || addr == "::1:" port) {
             print
           }
         }

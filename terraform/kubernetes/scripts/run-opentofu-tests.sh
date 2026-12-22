@@ -86,6 +86,29 @@ $(shell_cli_standard_options)
 EOF
 }
 
+add_tier_filters() {
+  case "$1" in
+    fast) TEST_FILTERS+=("${FAST_TIER[@]}") ;;
+    full) : ;; # no filters == every test file
+    *)
+      printf 'unknown tier: %s (expected fast or full)\n' "$1" >&2
+      return 1
+      ;;
+  esac
+}
+
+set_option() {
+  case "$1" in
+    --module-dir|--stack-dir) MODULE_DIR="$2" ;;
+    --filter) TEST_FILTERS+=("$2") ;;
+    --tier) add_tier_filters "$2" ;;
+    --timeout-seconds) TIMEOUT_SECONDS="$2" ;;
+    --binary) TERRAFORM_BINARY="$2" ;;
+    --extra-validation|--terraform-1-15-validation) EXTRA_VALIDATION="$2" ;;
+    --json-log-dir) JSON_LOG_DIR="$2" ;;
+  esac
+}
+
 parse_args() {
   local script_name
 
@@ -99,75 +122,14 @@ parse_args() {
     fi
 
     case "$1" in
-      --module-dir|--stack-dir)
-        if [[ $# -lt 2 ]]; then
-          shell_cli_missing_value "${script_name}" "$1"
-          return 1
-        fi
-        MODULE_DIR="$2"
-        shift 2
-        ;;
-      --filter)
-        if [[ $# -lt 2 ]]; then
-          shell_cli_missing_value "${script_name}" "$1"
-          return 1
-        fi
-        TEST_FILTERS+=("$2")
-        shift 2
-        ;;
-      --tier)
-        if [[ $# -lt 2 ]]; then
-          shell_cli_missing_value "${script_name}" "$1"
-          return 1
-        fi
-        case "$2" in
-          fast) TEST_FILTERS+=("${FAST_TIER[@]}") ;;
-          full) : ;; # no filters == every test file
-          *)
-            printf 'unknown tier: %s (expected fast or full)\n' "$2" >&2
-            return 1
-            ;;
-        esac
-        shift 2
-        ;;
-      --timeout-seconds)
-        if [[ $# -lt 2 ]]; then
-          shell_cli_missing_value "${script_name}" "$1"
-          return 1
-        fi
-        TIMEOUT_SECONDS="$2"
-        shift 2
-        ;;
-      --binary)
-        if [[ $# -lt 2 ]]; then
-          shell_cli_missing_value "${script_name}" "$1"
-          return 1
-        fi
-        TERRAFORM_BINARY="$2"
-        shift 2
-        ;;
-      --extra-validation|--terraform-1-15-validation)
-        if [[ $# -lt 2 ]]; then
-          shell_cli_missing_value "${script_name}" "$1"
-          return 1
-        fi
-        EXTRA_VALIDATION="$2"
-        shift 2
-        ;;
-      --json-log-dir)
-        if [[ $# -lt 2 ]]; then
-          shell_cli_missing_value "${script_name}" "$1"
-          return 1
-        fi
-        JSON_LOG_DIR="$2"
+      --module-dir|--stack-dir|--filter|--tier|--timeout-seconds|--binary|--extra-validation|--terraform-1-15-validation|--json-log-dir)
+        [[ $# -ge 2 ]] || { shell_cli_missing_value "${script_name}" "$1"; return 1; }
+        set_option "$1" "$2" || return 1
         shift 2
         ;;
       --)
         shift
-        if [[ $# -gt 0 ]]; then
-          shell_cli_unexpected_arg "${script_name}" "$1"
-          return 1
-        fi
+        [[ $# -eq 0 ]] || { shell_cli_unexpected_arg "${script_name}" "$1"; return 1; }
         ;;
       -*)
         shell_cli_unknown_flag "${script_name}" "$1"

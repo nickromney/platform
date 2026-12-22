@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -1381,79 +1382,98 @@ func connectorAllowsLocalBearerFallback(conn connector) bool {
 }
 
 func (s *server) callMCPResolved(mcpURL string, internalURL string, toolName string, args map[string]any, requestedTool string, message string, authorization string, allowLocalBearerFallback bool) ([]map[string]any, map[string]any, string, error) {
-	hostOverride := s.mcpHostOverride(mcpURL, internalURL)
-	mcpURL = s.resolveMCPURL(mcpURL, internalURL)
 	if authorization == "" && allowLocalBearerFallback {
 		authorization = "Bearer local-chatgpt-go"
 	}
-	steps := []map[string]any{}
-	post := func(id int, method string, params any) (map[string]any, error) {
-		payload := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
-		if params != nil {
-			payload["params"] = params
-		}
-		body, _ := json.Marshal(payload)
-		req, err := http.NewRequest(http.MethodPost, mcpURL, strings.NewReader(string(body)))
-		if err != nil {
-			return nil, err
-		}
-		if hostOverride != "" {
-			req.Host = hostOverride
-		}
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", authorization)
-		resp, err := s.client.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-		respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		if err != nil {
-			return nil, err
-		}
-		var rpc map[string]any
-		if err := json.Unmarshal(respBody, &rpc); err != nil {
-			return nil, err
-		}
-		steps = append(steps, map[string]any{"method": method, "status": resp.StatusCode, "response": rpc})
-		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return nil, fmt.Errorf("%s from %s%s", resp.Status, method, httpErrorSuffix(rpc, respBody))
-		}
-		if _, ok := rpc["error"]; ok {
-			return nil, errors.New("json-rpc error from " + method + rpcErrorSuffix(rpc["error"]))
-		}
-		return rpc, nil
+	session := &mcpSession{
+		client:        s.client,
+		url:           s.resolveMCPURL(mcpURL, internalURL),
+		hostOverride:  s.mcpHostOverride(mcpURL, internalURL),
+		authorization: authorization,
+		steps:         []map[string]any{},
 	}
-	if _, err := post(1, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "go-local-chatgpt", "version": "0.1.0"}}); err != nil {
+	if _, err := session.post("initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]string{"name": "go-local-chatgpt", "version": "0.1.0"}}); err != nil {
 		return nil, nil, "", err
 	}
-	tools, err := post(2, "tools/list", nil)
+	tools, err := session.post("tools/list", nil)
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if toolName == "tools/list" {
-		return steps, discoveredToolsResult(tools), toolName, nil
+	autoChosen := requestedTool == "" || requestedTool == "auto"
+	if toolName != "tools/list" && autoChosen && !toolAdvertised(tools, toolName) {
+		toolName, args = chooseAdvertisedTool(tools, message)
 	}
-	if !toolAdvertised(tools, toolName) {
-		if requestedTool == "" || requestedTool == "auto" {
-			toolName, args = chooseAdvertisedTool(tools, message)
-			if toolName == "tools/list" {
-				return steps, discoveredToolsResult(tools), toolName, nil
-			}
-		}
+	if toolName == "tools/list" {
+		return session.steps, discoveredToolsResult(tools), toolName, nil
 	}
 	if !toolAdvertised(tools, toolName) {
 		return nil, nil, "", errors.New("tool is not advertised: " + toolName)
 	}
-	result, err := post(3, "tools/call", map[string]any{"name": toolName, "arguments": args})
+	response, err := session.post("tools/call", map[string]any{"name": toolName, "arguments": args})
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if resultMap, ok := result["result"].(map[string]any); ok {
-		return steps, resultMap, toolName, nil
+	result, ok := response["result"].(map[string]any)
+	if !ok {
+		result = map[string]any{}
 	}
-	return steps, map[string]any{}, toolName, nil
+	return session.steps, result, toolName, nil
+}
+
+// mcpSession is one conversation with an MCP server. steps records every
+// exchange, for the evidence panel.
+type mcpSession struct {
+	client        HTTPDoer
+	url           string
+	hostOverride  string
+	authorization string
+	steps         []map[string]any
+}
+
+// post sends one JSON-RPC request. Its id is its position in the session.
+func (m *mcpSession) post(method string, params any) (map[string]any, error) {
+	payload := map[string]any{"jsonrpc": "2.0", "id": len(m.steps) + 1, "method": method}
+	if params != nil {
+		payload["params"] = params
+	}
+	resp, body, err := m.send(payload)
+	if err != nil {
+		return nil, err
+	}
+	var rpc map[string]any
+	if err := json.Unmarshal(body, &rpc); err != nil {
+		return nil, err
+	}
+	m.steps = append(m.steps, map[string]any{"method": method, "status": resp.StatusCode, "response": rpc})
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return nil, fmt.Errorf("%s from %s%s", resp.Status, method, httpErrorSuffix(rpc, body))
+	}
+	if _, ok := rpc["error"]; ok {
+		return nil, errors.New("json-rpc error from " + method + rpcErrorSuffix(rpc["error"]))
+	}
+	return rpc, nil
+}
+
+// send returns the response, its body already read and closed, and that body.
+func (m *mcpSession) send(payload map[string]any) (*http.Response, []byte, error) {
+	body, _ := json.Marshal(payload)
+	req, err := http.NewRequest(http.MethodPost, m.url, strings.NewReader(string(body)))
+	if err != nil {
+		return nil, nil, err
+	}
+	if m.hostOverride != "" {
+		req.Host = m.hostOverride
+	}
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", m.authorization)
+	resp, err := m.client.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer resp.Body.Close()
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return resp, respBody, err
 }
 
 func rpcErrorSuffix(value any) string {
@@ -1479,7 +1499,7 @@ func httpErrorSuffix(rpc map[string]any, body []byte) string {
 		return ""
 	}
 	if len(text) > 240 {
-		text = text[:240] + "..."
+		text = strings.ToValidUTF8(text[:240], "") + "..."
 	}
 	return ": " + text
 }
@@ -1577,77 +1597,68 @@ func routeEvidence() map[string]any {
 	return map[string]any{"cloudflare": map[string]any{"present": false, "ray_id": ""}, "app_gateway": map[string]any{"present": false, "trace_id": ""}, "apim": map[string]any{"present": false, "validated": false}, "aca": map[string]any{"present": false, "revision": ""}}
 }
 
+// toolIntent maps words in a message to the tool that answers it.
+type toolIntent struct {
+	keywords []string
+	// tool answers on this repo's own MCP server.
+	tool string
+	// candidates are tried in order on a server with other tool names. With none
+	// of them advertised, the answer is the tool list, unless anyTool allows
+	// falling back to whatever the server has.
+	candidates []string
+	anyTool    bool
+}
+
+var (
+	modelTools = []string{"model_catalogue", "model_ping", "infer"}
+
+	toolIntents = []toolIntent{
+		{keywords: []string{"who", "identity"}, tool: "whoami", candidates: []string{"whoami", "identity", "user_info", "userinfo", "profile", "me"}},
+		{keywords: []string{"route", "path"}, tool: "route_trace", candidates: []string{"route_trace", "explain_route", "collect_evidence"}},
+		{keywords: []string{"security"}, tool: "security_posture", candidates: []string{"security_posture", "collect_evidence"}},
+		{keywords: []string{"health"}, tool: "service_health", candidates: []string{"service_health"}},
+		{keywords: []string{"catalog", "model"}, tool: "model_catalogue", candidates: modelTools, anyTool: true},
+		{keywords: []string{"infer", "prompt"}, tool: "infer", candidates: modelTools, anyTool: true},
+	}
+
+	defaultIntent = toolIntent{tool: "collect_evidence", anyTool: true}
+)
+
+func intentOf(message string) toolIntent {
+	lower := strings.ToLower(message)
+	if wantsDiscovery(lower) {
+		return toolIntent{tool: "tools/list"}
+	}
+	for _, intent := range toolIntents {
+		if slices.ContainsFunc(intent.keywords, func(word string) bool { return strings.Contains(lower, word) }) {
+			return intent
+		}
+	}
+	return defaultIntent
+}
+
 func chooseTool(requested, message string) (string, map[string]any) {
 	if requested != "" && requested != "auto" {
 		return requested, argsForTool(requested, message)
 	}
-	lower := strings.ToLower(message)
-	switch {
-	case wantsDiscovery(lower):
-		return "tools/list", nil
-	case strings.Contains(lower, "who") || strings.Contains(lower, "identity"):
-		return "whoami", nil
-	case strings.Contains(lower, "route") || strings.Contains(lower, "path"):
-		return "route_trace", nil
-	case strings.Contains(lower, "security"):
-		return "security_posture", nil
-	case strings.Contains(lower, "health"):
-		return "service_health", nil
-	case strings.Contains(lower, "catalog") || strings.Contains(lower, "model"):
-		return "model_catalogue", nil
-	case strings.Contains(lower, "infer") || strings.Contains(lower, "prompt"):
-		return "infer", argsForTool("infer", message)
-	default:
-		return "collect_evidence", nil
+	tool := intentOf(message).tool
+	if tool == "infer" {
+		return tool, argsForTool(tool, message)
 	}
+	return tool, nil
 }
 
 func chooseAdvertisedTool(rpc map[string]any, message string) (string, map[string]any) {
 	names := advertisedToolNames(rpc)
-	has := func(candidates ...string) (string, bool) {
-		for _, candidate := range candidates {
-			for _, name := range names {
-				if name == candidate {
-					return name, true
-				}
-			}
-		}
-		return "", false
+	intent := intentOf(message)
+	candidates := intent.candidates
+	if intent.anyTool {
+		candidates = slices.Concat(candidates, []string{"model_ping", "infer", "collect_evidence"}, names)
 	}
-	lower := strings.ToLower(message)
-	switch {
-	case wantsDiscovery(lower):
-		return "tools/list", nil
-	case strings.Contains(lower, "who") || strings.Contains(lower, "identity"):
-		if name, ok := has("whoami", "identity", "user_info", "userinfo", "profile", "me"); ok {
+	for _, name := range candidates {
+		if slices.Contains(names, name) {
 			return name, argsForTool(name, message)
 		}
-		return "tools/list", nil
-	case strings.Contains(lower, "route") || strings.Contains(lower, "path"):
-		if name, ok := has("route_trace", "explain_route", "collect_evidence"); ok {
-			return name, argsForTool(name, message)
-		}
-		return "tools/list", nil
-	case strings.Contains(lower, "security"):
-		if name, ok := has("security_posture", "collect_evidence"); ok {
-			return name, argsForTool(name, message)
-		}
-		return "tools/list", nil
-	case strings.Contains(lower, "health"):
-		if name, ok := has("service_health"); ok {
-			return name, argsForTool(name, message)
-		}
-		return "tools/list", nil
-	case strings.Contains(lower, "catalog") || strings.Contains(lower, "model") || strings.Contains(lower, "infer") || strings.Contains(lower, "prompt"):
-		if name, ok := has("model_catalogue", "model_ping", "infer"); ok {
-			return name, argsForTool(name, message)
-		}
-	}
-	if name, ok := has("model_ping", "infer", "collect_evidence"); ok {
-		return name, argsForTool(name, message)
-	}
-	if len(names) > 0 {
-		return names[0], argsForTool(names[0], message)
 	}
 	return "tools/list", nil
 }

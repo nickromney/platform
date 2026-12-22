@@ -152,6 +152,8 @@ Useful references once the kind path is working:
   the main sample application workflow
 - [`docs/bash-mutation-testing.md`](docs/bash-mutation-testing.md) for how the
   bash test suites are measured for assertion strength
+- [`docs/invariants.md`](docs/invariants.md) for the rules the code relies on
+  and how each one was checked
 
 ## Devcontainer
 

@@ -206,6 +206,21 @@ suite_label() {
   printf '%s\n' "${out}"
 }
 
+count_rows() {
+  wc -l <"$1" | tr -d ' '
+}
+
+write_mutant() {
+  local mutant_id="$1" func="$2" lineno="$3" op="$4"
+
+  printf '%s\n' "${mutated}" >"${WORKDIR}/mutants/${mutant_id}.line"
+  awk -v ln="${lineno}" -v replacement="${WORKDIR}/mutants/${mutant_id}.line" \
+    'NR == ln { getline < replacement } { print }' \
+    "${SOURCE}" >"${WORKDIR}/mutants/${mutant_id}.sh" ||
+    die "failed to write mutant ${mutant_id}"
+  printf '%s\t%s\t%s\t%s\n' "${mutant_id}" "${func}" "${lineno}" "${op}" >>"${WORKDIR}/manifest.tsv"
+}
+
 generate_mutants() {
   mkdir -p "${WORKDIR}/mutants"
   cp "${TARGET}" "${BACKUP}"
@@ -215,62 +230,22 @@ generate_mutants() {
   : >"${WORKDIR}/manifest.tsv"
   mutation_list_functions "${SOURCE}" >"${WORKDIR}/functions.tsv"
 
-  local lineno=0 id=0 in_heredoc=0
-  local line="" candidate="" tag_record="" heredoc_tag="" heredoc_dash=""
-  local func=""
-
-  # Body only writes mutants/, manifests, and stats; SOURCE is read-only.
-  # shellcheck disable=SC2094
-  while IFS= read -r line || [ -n "${line}" ]; do
-    lineno=$((lineno + 1))
-
-    if [ "${in_heredoc}" -eq 1 ]; then
-      candidate="${line}"
-      if [ "${heredoc_dash}" = "dash" ]; then
-        candidate="${candidate#"${candidate%%[!"${_MUTATION_TAB}"]*}"}"
-      fi
-      if [ "${candidate}" = "${heredoc_tag}" ]; then
-        in_heredoc=0
-      fi
-      continue
-    fi
-
-    func="$(awk -F'\t' -v ln="${lineno}" '$2 <= ln && ln <= $3 {print $1; exit}' \
-      "${WORKDIR}/functions.tsv")"
-    [ -n "${func}" ] || func="(top-level)"
-
+  local id=0 lineno="" func="" line="" op="" mutated=""
+  while IFS=$'\037' read -r lineno func line; do
     while IFS=$'\t' read -r op mutated; do
-      [ -n "${op}" ] || continue
-      if grep -Fqx "${func}"$'\t'"${mutated}" "${WORKDIR}/seen.tsv"; then
+      if grep -Fqx -- "${func}"$'\t'"${mutated}" "${WORKDIR}/seen.tsv"; then
         continue
       fi
       if [ "${id}" -ge "${MAX_MUTANTS}" ]; then
-        printf '%s: mutant cap %s reached; raising --max-mutants\n' \
+        printf '%s: mutant cap %s reached; raise --max-mutants to cover the rest\n' \
           "$(shell_cli_script_name)" "${MAX_MUTANTS}" >&2
         break 2
       fi
       id=$((id + 1))
-      local mutant_id
-      mutant_id="$(printf '%04d' "${id}")"
-      # Reads the pristine copy; writes a distinct mutants/<id>.sh file.
-      # shellcheck disable=SC2094
-      awk -v ln="${lineno}" -v repl="${mutated}" \
-        'NR == ln { print repl; next } { print }' \
-        "${SOURCE}" >"${WORKDIR}/mutants/${mutant_id}.sh" ||
-        die "failed to write mutant ${mutant_id}"
-      printf '%s\n' "${mutated}" >"${WORKDIR}/mutants/${mutant_id}.line"
-      printf '%s\t%s\t%s\t%s\n' "${mutant_id}" "${func}" "${lineno}" "${op}" \
-        >>"${WORKDIR}/manifest.tsv"
+      write_mutant "$(printf '%04d' "${id}")" "${func}" "${lineno}" "${op}"
       printf '%s\t%s\n' "${func}" "${mutated}" >>"${WORKDIR}/seen.tsv"
     done < <(mutation_generate_line_mutants "${line}")
-
-    tag_record="$(mutation_heredoc_tag "${line}")"
-    if [ -n "${tag_record}" ]; then
-      heredoc_tag="${tag_record%%$'\t'*}"
-      heredoc_dash="${tag_record##*$'\t'}"
-      in_heredoc=1
-    fi
-  done <"${SOURCE}"
+  done < <(mutation_code_lines "${SOURCE}")
 
   printf '%s\n' "${id}"
 }
@@ -326,6 +301,28 @@ on_interrupt() {
   exit 130
 }
 
+# Wait for the supervisor to write a file. Fails if it exits first.
+await_suite_file() {
+  while [ ! -f "$1" ]; do
+    kill -0 "${SUITE_PID}" 2>/dev/null || return 1
+    sleep 0.05
+  done
+}
+
+# Reap the supervisor and return its status, after killing the process group
+# when one is given. Signals stay deferred, through run_suite's `interrupted`,
+# until SUITE_PID is cleared: on_interrupt must never signal a reaped PID.
+reap_suite() {
+  local status=0
+  trap 'interrupted=1' INT TERM
+  [ -z "${1:-}" ] || kill -KILL "$1" 2>/dev/null || true
+  wait "${SUITE_PID}" 2>/dev/null || status=$?
+  SUITE_PID=""
+  trap on_interrupt INT TERM
+  if [ "${interrupted}" -ne 0 ]; then on_interrupt; fi
+  return "${status}"
+}
+
 run_suite() {
   local ready="${WORKDIR}/suite-ready" result="${WORKDIR}/suite-result" rc=0 interrupted=0
   rm -f "${ready}" "${result}" "${result}.tmp"
@@ -365,39 +362,14 @@ run_suite() {
   SUITE_PID=$!
   trap on_interrupt INT TERM
   if [ "${interrupted}" -ne 0 ]; then on_interrupt; fi
-  while [ ! -f "${ready}" ]; do
-    if ! kill -0 "${SUITE_PID}" 2>/dev/null; then
-      trap 'interrupted=1' INT TERM
-      wait "${SUITE_PID}" || rc=$?
-      SUITE_PID=""
-      [ "${rc}" -ne 0 ] || rc=1
-      trap on_interrupt INT TERM
-      if [ "${interrupted}" -ne 0 ]; then on_interrupt; fi
-      return "${rc}"
-    fi
-    sleep 0.05
-  done
-  kill -USR1 "${SUITE_PID}"
-  while [ ! -f "${result}" ]; do
-    if ! kill -0 "${SUITE_PID}" 2>/dev/null; then
-      trap 'interrupted=1' INT TERM
-      wait "${SUITE_PID}" || rc=$?
-      SUITE_PID=""
-      [ "${rc}" -ne 0 ] || rc=1
-      trap on_interrupt INT TERM
-      if [ "${interrupted}" -ne 0 ]; then on_interrupt; fi
-      return "${rc}"
-    fi
-    sleep 0.05
-  done
-  IFS= read -r rc <"${result}"
-  # Keep signals deferred between reaping the group leader and clearing its PID.
-  trap 'interrupted=1' INT TERM
-  kill -KILL "-${SUITE_PID}" 2>/dev/null || true
-  wait "${SUITE_PID}" 2>/dev/null || true
-  SUITE_PID=""
-  trap on_interrupt INT TERM
-  if [ "${interrupted}" -ne 0 ]; then on_interrupt; fi
+  if await_suite_file "${ready}" && kill -USR1 "${SUITE_PID}" && await_suite_file "${result}"; then
+    IFS= read -r rc <"${result}"
+    reap_suite "-${SUITE_PID}" || true
+  else
+    # The supervisor died before it could report, which is never a pass.
+    reap_suite || rc=$?
+    [ "${rc}" -ne 0 ] || rc=1
+  fi
   return "${rc}"
 }
 
@@ -486,6 +458,73 @@ write_report() {
   } >"${out}"
 }
 
+fail_baseline() {
+  restore_target
+  sed 's/^/  refused: /' "${GUARD_LOG}" >&2
+  die "$1"
+}
+
+check_baseline() {
+  printf 'Baseline suite run...\n'
+  if ! run_suite; then
+    sed -n '1,40p' "${WORKDIR}/run.log" >&2
+    fail_baseline "baseline suite fails on unmutated ${TARGET_REL}; fix tests before mutating"
+  fi
+  [ ! -s "${GUARD_LOG}" ] ||
+    fail_baseline "the suite reaches real tools on unmutated ${TARGET_REL}, so every mutant would too. Stub them in the suite, or pass --allow-tool NAME for a read-only use."
+}
+
+run_mutant() {
+  local id="$1" rc=0 func="" outcome="killed" note=""
+
+  cp "${WORKDIR}/mutants/${id}.sh" "${TARGET}"
+  run_suite || rc=$?
+  cp "${BACKUP}" "${TARGET}"
+
+  case "${rc}" in
+    0) outcome="survived" ;;
+    124) note=" (timeout)" ;;
+  esac
+  func="$(awk -F'\t' -v i="${id}" '$1 == i {print $2}' "${WORKDIR}/manifest.tsv")"
+  printf '%s\t%s\n' "${func}" "${id}" >>"${WORKDIR}/${outcome}.tsv"
+  printf '  %s %s%s\n' "${id}" "${outcome/survived/SURVIVED}" "${note}"
+}
+
+# Every valid mutant must have been recorded exactly once, as killed or as
+# survived. Without this the score is computed from whatever the two files
+# happen to hold and is printed with no indication that anything is missing:
+# a real run reported "72 valid mutants, 16 killed, 6 survived" -- 22
+# accounted for, 50 silently dropped -- and a score derived from the 22 as
+# though it were the whole run. A wrong score is worse than no score here,
+# because the entire question being asked is whether the assertions bite.
+#
+# Concurrent runs sharing a report directory are one way to get here:
+# killed.tsv and survived.tsv are truncated at the start of the loop, so a
+# second run resets the first one's bookkeeping underneath it. That needs the
+# same --report-dir, which for the default means the same script stem, since
+# the default is .run/mutation/<stem>. Cross-repo runs collide most easily,
+# because REPO_ROOT decides whose .run/ is used.
+require_reconciled_counts() {
+  local killed="$1" survived="$2" valid="$3"
+  mutation_counts_reconcile "${killed}" "${survived}" "${valid}" ||
+    die "bookkeeping does not reconcile: ${valid} valid mutant(s) but $((killed + survived)) recorded (${killed} killed, ${survived} survived) in ${WORKDIR}. Refusing to report a score from partial results; a concurrent run sharing this report directory is the usual cause."
+}
+
+report_run() {
+  local elapsed="$1" valid="$2" killed="$3" survived="$4"
+  local report="${WORKDIR}/report.md"
+
+  write_report "${report}"
+  printf '\nDone in %ss: %s valid mutants, %s killed, %s survived.\n' \
+    "${elapsed}" "${valid}" "${killed}" "${survived}"
+  report_survivors
+  if [ -s "${GUARD_LOG}" ]; then
+    printf 'Refused %s call(s) to real tools made by mutants; see %s\n' \
+      "$(count_rows "${GUARD_LOG}")" "${GUARD_LOG#"${REPO_ROOT}/"}"
+  fi
+  printf 'Report: %s\n' "${report#"${REPO_ROOT}/"}"
+}
+
 execute_run() {
   resolve_inputs
   require_sandbox_markers
@@ -493,12 +532,10 @@ execute_run() {
   mkdir -p "${WORKDIR}"
   install_guard
 
-  local total
-  total="$(generate_mutants)"
+  generate_mutants >/dev/null
   filter_invalid_mutants
-  local valid
-  valid="$(wc -l <"${WORKDIR}/valid_ids.txt" | tr -d ' ')"
-
+  local valid killed survived started id
+  valid="$(count_rows "${WORKDIR}/valid_ids.txt")"
   if [ "${valid}" -eq 0 ]; then
     printf 'No valid mutants generated for %s; nothing to test.\n' "${TARGET_REL}"
     return 0
@@ -506,44 +543,13 @@ execute_run() {
 
   trap restore_target EXIT
   trap on_interrupt INT TERM
-  printf 'Baseline suite run...\n'
-  if ! run_suite; then
-    sed -n '1,40p' "${WORKDIR}/run.log" >&2
-    restore_target
-    if [ -s "${GUARD_LOG}" ]; then
-      sed 's/^/  refused: /' "${GUARD_LOG}" >&2
-    fi
-    die "baseline suite fails on unmutated ${TARGET_REL}; fix tests before mutating"
-  fi
-  if [ -s "${GUARD_LOG}" ]; then
-    sed 's/^/  refused: /' "${GUARD_LOG}" >&2
-    restore_target
-    die "the suite reaches real tools on unmutated ${TARGET_REL}, so every mutant would too. Stub them in the suite, or pass --allow-tool NAME for a read-only use."
-  fi
+  check_baseline
 
   : >"${WORKDIR}/killed.tsv"
   : >"${WORKDIR}/survived.tsv"
-  local started
   started="$(date +%s)"
-  local id rc safe_func
   while IFS= read -r id; do
-    [ -n "${id}" ] || continue
-    cp "${WORKDIR}/mutants/${id}.sh" "${TARGET}"
-    rc=0
-    run_suite || rc=$?
-    cp "${BACKUP}" "${TARGET}"
-    safe_func="$(awk -F'\t' -v i="${id}" '$1 == i {print $2}' "${WORKDIR}/manifest.tsv")"
-    if [ "${rc}" -eq 0 ]; then
-      printf '%s\t%s\n' "${safe_func}" "${id}" >>"${WORKDIR}/survived.tsv"
-      printf '  %s SURVIVED\n' "${id}"
-    else
-      printf '%s\t%s\n' "${safe_func}" "${id}" >>"${WORKDIR}/killed.tsv"
-      if [ "${rc}" -eq 124 ]; then
-        printf '  %s killed (timeout)\n' "${id}"
-      else
-        printf '  %s killed\n' "${id}"
-      fi
-    fi
+    run_mutant "${id}"
   done <"${WORKDIR}/valid_ids.txt"
   trap - EXIT INT TERM
 
@@ -552,111 +558,50 @@ execute_run() {
     die "target did not match backup after run; restored original"
   fi
 
-  # Every valid mutant must have been recorded exactly once, as killed or as
-  # survived. Without this the score is computed from whatever the two files
-  # happen to hold and is printed with no indication that anything is missing:
-  # a real run reported "72 valid mutants, 16 killed, 6 survived" -- 22
-  # accounted for, 50 silently dropped -- and a score derived from the 22 as
-  # though it were the whole run. A wrong score is worse than no score here,
-  # because the entire question being asked is whether the assertions bite.
-  #
-  # Concurrent runs sharing a report directory are one way to get here:
-  # killed.tsv and survived.tsv are truncated at the start of the loop, so a
-  # second run resets the first one's bookkeeping underneath it. That needs the
-  # same --report-dir, which for the default means the same script stem, since
-  # the default is .run/mutation/<stem>. Cross-repo runs collide most easily,
-  # because REPO_ROOT decides whose .run/ is used.
-  local recorded_killed recorded_survived expected_valid
-  recorded_killed="$(wc -l <"${WORKDIR}/killed.tsv" | tr -d ' ')"
-  recorded_survived="$(wc -l <"${WORKDIR}/survived.tsv" | tr -d ' ')"
-  expected_valid="$(wc -l <"${WORKDIR}/valid_ids.txt" | tr -d ' ')"
-  if ! mutation_counts_reconcile "${recorded_killed}" "${recorded_survived}" "${expected_valid}"; then
-    die "bookkeeping does not reconcile: ${expected_valid} valid mutant(s) but $((recorded_killed + recorded_survived)) recorded (${recorded_killed} killed, ${recorded_survived} survived) in ${WORKDIR}. Refusing to report a score from partial results; a concurrent run sharing this report directory is the usual cause."
-  fi
+  killed="$(count_rows "${WORKDIR}/killed.tsv")"
+  survived="$(count_rows "${WORKDIR}/survived.tsv")"
+  require_reconciled_counts "${killed}" "${survived}" "${valid}"
+  report_run "$(($(date +%s) - started))" "${valid}" "${killed}" "${survived}"
 
-  local elapsed=$(( $(date +%s) - started ))
-  local report="${WORKDIR}/report.md"
-  write_report "${report}"
-
-  local survived
-  survived="$(wc -l <"${WORKDIR}/survived.tsv" | tr -d ' ')"
-  printf '\nDone in %ss: %s valid mutants, %s killed, %s survived.\n' \
-    "${elapsed}" "${valid}" "$(wc -l <"${WORKDIR}/killed.tsv" | tr -d ' ')" "${survived}"
-  if [ "${survived}" -gt 0 ]; then
-    report_survivors
-  fi
-  if [ -s "${GUARD_LOG}" ]; then
-    printf 'Refused %s call(s) to real tools made by mutants; see %s\n' \
-      "$(wc -l <"${GUARD_LOG}" | tr -d ' ')" "${GUARD_LOG#"${REPO_ROOT}/"}"
-  fi
-  printf 'Report: %s\n' "${report#"${REPO_ROOT}/"}"
-
-  if [ "${survived}" -gt 0 ] && [ "${NO_FAIL}" -ne 1 ]; then
-    exit 1
-  fi
-}
-
-require_value() {
-  local flag="$1"
-  shift
-  [ $# -gt 0 ] || {
-    shell_cli_missing_value "$(shell_cli_script_name)" "${flag}" >&2
-    exit 1
-  }
+  [ "${survived}" -eq 0 ] || [ "${NO_FAIL}" -eq 1 ] || exit 1
 }
 
 is_positive_int() {
   [[ "${1}" =~ ^[1-9][0-9]*$ ]]
 }
 
-main() {
-  shell_cli_init_standard_flags
+set_option() {
+  case "$1" in
+    --script) SCRIPT_ARG="$2" ;;
+    --bats) BATS_ARGS+=("$2") ;;
+    --report-dir) REPORT_DIR_ARG="$2" ;;
+    --allow-tool) ALLOWED_TOOLS+=("$2") ;;
+    --timeout)
+      is_positive_int "$2" || die "--timeout wants a positive integer, got: $2"
+      TIMEOUT_SECS="$2"
+      ;;
+    --max-mutants)
+      is_positive_int "$2" || die "--max-mutants wants a positive integer, got: $2"
+      [ "$2" -le 9999 ] || die "--max-mutants caps at 9999"
+      MAX_MUTANTS="$2"
+      ;;
+  esac
+}
+
+parse_args() {
   while [ $# -gt 0 ]; do
     if shell_cli_handle_standard_flag usage "$1"; then
       shift
       continue
     fi
     case "$1" in
-      --script)
-        require_value "$1" "$@"
+      --script|--bats|--timeout|--max-mutants|--report-dir|--allow-tool)
+        [ $# -ge 2 ] || { shell_cli_missing_value "$(shell_cli_script_name)" "$1" >&2; exit 1; }
+        set_option "$1" "$2"
         shift
-        SCRIPT_ARG="$1"
         ;;
-      --bats)
-        require_value "$1" "$@"
-        shift
-        BATS_ARGS+=("$1")
-        ;;
-      --timeout)
-        require_value "$1" "$@"
-        shift
-        is_positive_int "$1" || die "--timeout wants a positive integer, got: $1"
-        TIMEOUT_SECS="$1"
-        ;;
-      --max-mutants)
-        require_value "$1" "$@"
-        shift
-        is_positive_int "$1" || die "--max-mutants wants a positive integer, got: $1"
-        [ "$1" -le 9999 ] || die "--max-mutants caps at 9999"
-        MAX_MUTANTS="$1"
-        ;;
-      --report-dir)
-        require_value "$1" "$@"
-        shift
-        REPORT_DIR_ARG="$1"
-        ;;
-      --no-fail)
-        NO_FAIL=1
-        ;;
-      --allow-tool)
-        require_value "$1" "$@"
-        shift
-        ALLOWED_TOOLS+=("$1")
-        ;;
-      --)
-        shift
-        break
-        ;;
+      --no-fail) NO_FAIL=1 ;;
+      --) ;;
       -*)
         shell_cli_unknown_flag "$(shell_cli_script_name)" "$1"
         exit 1
@@ -668,11 +613,11 @@ main() {
     esac
     shift
   done
-  [ $# -eq 0 ] || {
-    shell_cli_unexpected_arg "$(shell_cli_script_name)" "$1"
-    exit 1
-  }
+}
 
+main() {
+  shell_cli_init_standard_flags
+  parse_args "$@"
   shell_cli_maybe_execute_or_preview usage preview_plan
   execute_run
 }

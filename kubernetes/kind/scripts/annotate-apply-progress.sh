@@ -16,59 +16,14 @@ $(shell_cli_standard_options)
 EOF
 }
 
+# Each phase is announced once, however many log lines point at it.
 emit_phase() {
   local phase="$1"
   local label="$2"
 
-  case "${phase}" in
-    1)
-      [[ "${PHASE_1_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_1_PRINTED=1
-      ;;
-    2)
-      [[ "${PHASE_2_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_2_PRINTED=1
-      ;;
-    3)
-      [[ "${PHASE_3_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_3_PRINTED=1
-      ;;
-    4)
-      [[ "${PHASE_4_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_4_PRINTED=1
-      ;;
-    5)
-      [[ "${PHASE_5_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_5_PRINTED=1
-      ;;
-    6)
-      [[ "${PHASE_6_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_6_PRINTED=1
-      ;;
-    7)
-      [[ "${PHASE_7_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_7_PRINTED=1
-      ;;
-    8)
-      [[ "${PHASE_8_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_8_PRINTED=1
-      ;;
-    9)
-      [[ "${PHASE_9_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_9_PRINTED=1
-      ;;
-    10)
-      [[ "${PHASE_10_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_10_PRINTED=1
-      ;;
-    11)
-      [[ "${PHASE_11_PRINTED:-0}" -eq 0 ]] || return 0
-      PHASE_11_PRINTED=1
-      ;;
-    *)
-      return 0
-      ;;
-  esac
+  [[ "${phase}" =~ ^([1-9]|1[01])$ ]] || return 0
+  [[ " ${PHASES_PRINTED:-} " != *" ${phase} "* ]] || return 0
+  PHASES_PRINTED="${PHASES_PRINTED:-} ${phase}"
 
   printf 'PHASE %s/11: %s\n' "${phase}" "${label}"
 }

@@ -333,81 +333,50 @@ merge_kubeconfig() {
   rm -f "${source_for_merge}" "${target_for_merge}"
 }
 
+# Delete the named cluster or user entries that no remaining context refers to.
+# column is where list_context_refs puts that kind: 2 for clusters, 3 for users.
+delete_unreferenced() {
+  local kubeconfig_path="$1" kind="$2" column="$3"
+  local entry="" refs=""
+  shift 3
+
+  refs="$(list_context_refs "${kubeconfig_path}" | cut -f"${column}")"
+  for entry in "$@"; do
+    [[ -n "${entry}" ]] || continue
+    grep -Fqx -- "${entry}" <<<"${refs}" ||
+      KUBECONFIG="${kubeconfig_path}" kubectl config "delete-${kind}" "${entry}" >/dev/null 2>&1 || true
+  done
+}
+
 delete_context() {
   local kubeconfig_path="$1"
   local context_name="$2"
   local cluster_name="${3:-${context_name}}"
   local user_name="${4:-${context_name}}"
   local delete_file_if_empty="${5:-0}"
-  local context_refs=""
-  local resolved_context=""
-  local resolved_cluster=""
-  local resolved_user=""
-  local current_context=""
-  local remaining_context_refs=""
-  local cluster_candidates=()
-  local user_candidates=()
-  local candidate=""
+  local resolved_cluster="" resolved_user=""
 
-  if [[ ! -e "${kubeconfig_path}" ]]; then
-    return 0
-  fi
-
+  [[ -e "${kubeconfig_path}" ]] || return 0
   ensure_valid_kubeconfig "${kubeconfig_path}" 1
 
-  context_refs="$(list_context_refs "${kubeconfig_path}")"
-  resolved_context="$(awk -F '\t' -v ctx="${context_name}" '$1 == ctx {print; exit}' <<<"${context_refs}")"
-  if [[ -n "${resolved_context}" ]]; then
-    IFS=$'\t' read -r _ resolved_cluster resolved_user <<<"${resolved_context}"
-  fi
+  IFS=$'\037' read -r resolved_cluster resolved_user < <(
+    list_context_refs "${kubeconfig_path}" |
+      awk -F '\t' -v ctx="${context_name}" '$1 == ctx { print $2 "\037" $3; exit }'
+  ) || true
 
-  current_context="$(get_current_context "${kubeconfig_path}")"
-  if [[ "${current_context}" == "${context_name}" ]]; then
+  if [[ "$(get_current_context "${kubeconfig_path}")" == "${context_name}" ]]; then
     KUBECONFIG="${kubeconfig_path}" kubectl config unset current-context >/dev/null 2>&1 || true
   fi
-
   if command -v kubectx >/dev/null 2>&1 && [[ "${kubeconfig_path}" == "${HOME}/.kube/config" ]]; then
     KUBECONFIG="${kubeconfig_path}" kubectx -d "${context_name}" >/dev/null 2>&1 || true
   fi
-
   KUBECONFIG="${kubeconfig_path}" kubectl config delete-context "${context_name}" >/dev/null 2>&1 || true
 
-  if [[ -n "${resolved_cluster}" ]]; then
-    cluster_candidates+=("${resolved_cluster}")
-  fi
-  if [[ -n "${cluster_name}" && "${cluster_name}" != "${resolved_cluster}" ]]; then
-    cluster_candidates+=("${cluster_name}")
-  fi
+  delete_unreferenced "${kubeconfig_path}" cluster 2 "${resolved_cluster}" "${cluster_name}"
+  delete_unreferenced "${kubeconfig_path}" user 3 "${resolved_user}" "${user_name}"
 
-  if [[ -n "${resolved_user}" ]]; then
-    user_candidates+=("${resolved_user}")
-  fi
-  if [[ -n "${user_name}" && "${user_name}" != "${resolved_user}" ]]; then
-    user_candidates+=("${user_name}")
-  fi
-
-  remaining_context_refs="$(list_context_refs "${kubeconfig_path}")"
-
-  for candidate in "${cluster_candidates[@]}"; do
-    [[ -n "${candidate}" ]] || continue
-    if ! awk -F '\t' -v cluster="${candidate}" '$2 == cluster {found = 1} END {exit(found ? 0 : 1)}' <<<"${remaining_context_refs}"; then
-      KUBECONFIG="${kubeconfig_path}" kubectl config delete-cluster "${candidate}" >/dev/null 2>&1 || true
-    fi
-  done
-
-  for candidate in "${user_candidates[@]}"; do
-    [[ -n "${candidate}" ]] || continue
-    if ! awk -F '\t' -v user="${candidate}" '$3 == user {found = 1} END {exit(found ? 0 : 1)}' <<<"${remaining_context_refs}"; then
-      KUBECONFIG="${kubeconfig_path}" kubectl config delete-user "${candidate}" >/dev/null 2>&1 || true
-    fi
-  done
-
-  if [[ "${delete_file_if_empty}" == "1" ]]; then
-    local remaining_contexts
-    remaining_contexts="$(count_contexts "${kubeconfig_path}")"
-    if [[ "${remaining_contexts}" == "0" ]]; then
-      rm -f "${kubeconfig_path}"
-    fi
+  if [[ "${delete_file_if_empty}" == "1" && "$(count_contexts "${kubeconfig_path}")" == "0" ]]; then
+    rm -f "${kubeconfig_path}"
   fi
 }
 
@@ -481,19 +450,15 @@ lint_with_kubie() {
   kubie lint
 }
 
-main() {
-  local command=""
-  local kubeconfig_path=""
-  local source_kubeconfig=""
-  local target_kubeconfig=""
-  local context_name=""
-  local cluster_name=""
-  local user_name=""
-  local delete_file_if_empty="0"
-  local positional=()
-  local legacy_positional_form=0
+usage_error() {
+  usage >&2
+  exit 1
+}
 
-  shell_cli_init_standard_flags
+# Fills the variables main declares: each value option is named after its own.
+parse_arguments() {
+  local option=""
+
   while [[ $# -gt 0 ]]; do
     if shell_cli_handle_standard_flag usage "$1"; then
       shift
@@ -501,167 +466,118 @@ main() {
     fi
 
     case "$1" in
-      --action)
+      --action|--kubeconfig|--source-kubeconfig|--target-kubeconfig|--context|--cluster|--user)
         [[ $# -ge 2 ]] || {
-          shell_cli_missing_value "$(shell_cli_script_name)" "--action"
+          shell_cli_missing_value "$(shell_cli_script_name)" "$1"
           exit 1
         }
-        command="$2"
-        shift 2
-        ;;
-      --kubeconfig)
-        [[ $# -ge 2 ]] || {
-          shell_cli_missing_value "$(shell_cli_script_name)" "--kubeconfig"
-          exit 1
-        }
-        kubeconfig_path="$2"
-        shift 2
-        ;;
-      --source-kubeconfig)
-        [[ $# -ge 2 ]] || {
-          shell_cli_missing_value "$(shell_cli_script_name)" "--source-kubeconfig"
-          exit 1
-        }
-        source_kubeconfig="$2"
-        shift 2
-        ;;
-      --target-kubeconfig)
-        [[ $# -ge 2 ]] || {
-          shell_cli_missing_value "$(shell_cli_script_name)" "--target-kubeconfig"
-          exit 1
-        }
-        target_kubeconfig="$2"
-        shift 2
-        ;;
-      --context)
-        [[ $# -ge 2 ]] || {
-          shell_cli_missing_value "$(shell_cli_script_name)" "--context"
-          exit 1
-        }
-        context_name="$2"
-        shift 2
-        ;;
-      --cluster)
-        [[ $# -ge 2 ]] || {
-          shell_cli_missing_value "$(shell_cli_script_name)" "--cluster"
-          exit 1
-        }
-        cluster_name="$2"
-        shift 2
-        ;;
-      --user)
-        [[ $# -ge 2 ]] || {
-          shell_cli_missing_value "$(shell_cli_script_name)" "--user"
-          exit 1
-        }
-        user_name="$2"
-        shift 2
-        ;;
-      --delete-file-if-empty)
-        delete_file_if_empty="1"
+        option="${1#--}"
+        printf -v "${option//-/_}" '%s' "$2"
         shift
         ;;
-      --keep-file-if-empty)
-        delete_file_if_empty="0"
-        shift
-        ;;
+      --delete-file-if-empty) delete_file_if_empty="1" ;;
+      --keep-file-if-empty) delete_file_if_empty="0" ;;
       --)
         shift
-        while [[ $# -gt 0 ]]; do
-          positional+=("$1")
-          shift
-        done
+        positional+=("$@")
+        return 0
         ;;
       -*)
         shell_cli_unknown_flag "$(shell_cli_script_name)" "$1"
         exit 1
         ;;
-      *)
-        positional+=("$1")
-        shift
-        ;;
+      *) positional+=("$1") ;;
     esac
+    shift
   done
+}
 
-  if [[ -z "${command}" && "${#positional[@]}" -gt 0 ]]; then
-    command="${positional[0]}"
-    positional=("${positional[@]:1}")
-    legacy_positional_form=1
+require_positional_count() {
+  [[ "${#positional[@]}" -ge "$1" && "${#positional[@]}" -le "$2" ]] || usage_error
+}
+
+# One kubeconfig, from --kubeconfig or as the only positional argument.
+take_kubeconfig() {
+  if [[ -n "${kubeconfig}" ]]; then
+    require_positional_count 0 0
+  else
+    require_positional_count 1 1
+    kubeconfig="${positional[0]}"
   fi
+}
 
-  if [[ "${legacy_positional_form}" -eq 1 && "${SHELL_CLI_DRY_RUN}" -ne 1 ]]; then
-    # shellcheck disable=SC2034 # read by scripts/lib/shell-cli.sh after this assignment
-    SHELL_CLI_EXECUTE=1
+run_merge() {
+  if [[ -n "${source_kubeconfig}" ]]; then
+    [[ -n "${target_kubeconfig}" ]] || usage_error
+    require_positional_count 0 0
+  else
+    require_positional_count 2 3
+    source_kubeconfig="${positional[0]}"
+    target_kubeconfig="${positional[1]}"
+    context="${positional[2]:-}"
+  fi
+  merge_kubeconfig "${source_kubeconfig}" "${target_kubeconfig}" "${context}"
+}
+
+run_delete_context() {
+  if [[ -n "${kubeconfig}" ]]; then
+    [[ -n "${context}" ]] || usage_error
+    require_positional_count 0 0
+  else
+    require_positional_count 2 5
+    kubeconfig="${positional[0]}"
+    context="${positional[1]}"
+    cluster="${positional[2]:-}"
+    user="${positional[3]:-}"
+    delete_file_if_empty="${positional[4]:-0}"
+  fi
+  delete_context "${kubeconfig}" "${context}" "${cluster}" "${user}" "${delete_file_if_empty}"
+}
+
+run_action() {
+  case "$1" in
+    ensure-valid)
+      take_kubeconfig
+      ensure_valid_kubeconfig "${kubeconfig}" 1
+      ;;
+    prepare-for-reset)
+      take_kubeconfig
+      prepare_reset_kubeconfig "${kubeconfig}"
+      ;;
+    count-contexts)
+      take_kubeconfig
+      count_contexts "${kubeconfig}"
+      ;;
+    lint)
+      require_positional_count 0 0
+      lint_with_kubie
+      ;;
+    merge) run_merge ;;
+    delete-context) run_delete_context ;;
+    *) usage_error ;;
+  esac
+}
+
+main() {
+  local action="" kubeconfig="" source_kubeconfig="" target_kubeconfig=""
+  local context="" cluster="" user="" delete_file_if_empty="0"
+  local positional=()
+
+  shell_cli_init_standard_flags
+  parse_arguments "$@"
+
+  # The older form, `manage-kubeconfig.sh merge A B`, runs without --execute.
+  if [[ -z "${action}" && "${#positional[@]}" -gt 0 ]]; then
+    action="${positional[0]}"
+    positional=("${positional[@]:1}")
+    if [[ "${SHELL_CLI_DRY_RUN}" -ne 1 ]]; then
+      # shellcheck disable=SC2034 # read by scripts/lib/shell-cli.sh after this assignment
+      SHELL_CLI_EXECUTE=1
+    fi
   fi
 
   shell_cli_maybe_execute_or_preview usage print_dry_run_preview
-
-  case "${command}" in
-    ensure-valid)
-      if [[ -z "${kubeconfig_path}" ]]; then
-        [[ "${#positional[@]}" -eq 1 ]] || { usage >&2; exit 1; }
-        kubeconfig_path="${positional[0]}"
-      elif [[ "${#positional[@]}" -ne 0 ]]; then
-        usage >&2
-        exit 1
-      fi
-      ensure_valid_kubeconfig "${kubeconfig_path}" 1
-      ;;
-    prepare-for-reset)
-      if [[ -z "${kubeconfig_path}" ]]; then
-        [[ "${#positional[@]}" -eq 1 ]] || { usage >&2; exit 1; }
-        kubeconfig_path="${positional[0]}"
-      elif [[ "${#positional[@]}" -ne 0 ]]; then
-        usage >&2
-        exit 1
-      fi
-      prepare_reset_kubeconfig "${kubeconfig_path}"
-      ;;
-    count-contexts)
-      if [[ -z "${kubeconfig_path}" ]]; then
-        [[ "${#positional[@]}" -eq 1 ]] || { usage >&2; exit 1; }
-        kubeconfig_path="${positional[0]}"
-      elif [[ "${#positional[@]}" -ne 0 ]]; then
-        usage >&2
-        exit 1
-      fi
-      count_contexts "${kubeconfig_path}"
-      ;;
-    lint)
-      [[ "${#positional[@]}" -eq 0 ]] || { usage >&2; exit 1; }
-      lint_with_kubie
-      ;;
-    merge)
-      if [[ -z "${source_kubeconfig}" ]]; then
-        [[ "${#positional[@]}" -ge 2 && "${#positional[@]}" -le 3 ]] || { usage >&2; exit 1; }
-        source_kubeconfig="${positional[0]}"
-        target_kubeconfig="${positional[1]}"
-        context_name="${positional[2]:-}"
-      else
-        [[ -n "${target_kubeconfig}" && "${#positional[@]}" -eq 0 ]] || { usage >&2; exit 1; }
-      fi
-      merge_kubeconfig "${source_kubeconfig}" "${target_kubeconfig}" "${context_name}"
-      ;;
-    delete-context)
-      if [[ -z "${kubeconfig_path}" ]]; then
-        [[ "${#positional[@]}" -ge 2 && "${#positional[@]}" -le 5 ]] || { usage >&2; exit 1; }
-        kubeconfig_path="${positional[0]}"
-        context_name="${positional[1]}"
-        cluster_name="${positional[2]:-${context_name}}"
-        user_name="${positional[3]:-${context_name}}"
-        delete_file_if_empty="${positional[4]:-0}"
-      else
-        [[ -n "${context_name}" && "${#positional[@]}" -eq 0 ]] || { usage >&2; exit 1; }
-        cluster_name="${cluster_name:-${context_name}}"
-        user_name="${user_name:-${context_name}}"
-      fi
-      delete_context "${kubeconfig_path}" "${context_name}" "${cluster_name}" "${user_name}" "${delete_file_if_empty}"
-      ;;
-    *)
-      usage >&2
-      exit 1
-      ;;
-  esac
+  run_action "${action}"
 }
 
 main "$@"

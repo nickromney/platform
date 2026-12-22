@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1001,4 +1003,40 @@ func (f fakeVerifier) Verify(_ context.Context, token string) (idpauth.UserClaim
 		return idpauth.UserClaims{}, idpauth.ErrInvalidToken
 	}
 	return f.claims, f.err
+}
+
+// The arithmetic is proved for every network in tests/proofs/subnet-ipv4.smt2.
+// This ties the proof to the code: every prefix and mode, at both ends of the
+// address space.
+func TestUsableRangeStaysInsideTheSubnet(t *testing.T) {
+	analyzer := newSubnetAnalyzer(nil)
+	for _, mode := range []string{"Standard", "OCI", "Azure", "AWS"} {
+		for prefix := 0; prefix <= 32; prefix++ {
+			for _, base := range []string{"0.0.0.0", "10.1.2.3", "255.255.255.255"} {
+				cidr := fmt.Sprintf("%s/%d", base, prefix)
+				info, err := analyzer.subnetInfoIPv4(cidr, mode)
+				if prefix == 30 && (mode == "Azure" || mode == "AWS") {
+					if err == nil {
+						t.Errorf("%s %s: no address is left over, want an error, got %+v", mode, cidr, info)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatalf("%s %s: %v", mode, cidr, err)
+				}
+				_, network, _ := net.ParseCIDR(cidr)
+				first, last := net.ParseIP(info.FirstUsableIP), net.ParseIP(info.LastUsableIP)
+				size := uint64(ipv4ToUint32(last)) - uint64(ipv4ToUint32(first)) + 1
+				if !network.Contains(first) || !network.Contains(last) || size != info.UsableAddresses {
+					t.Errorf("%s %s: %s-%s holds %d, reported %d", mode, cidr, first, last, size, info.UsableAddresses)
+				}
+			}
+		}
+	}
+}
+
+func TestIPv4MappedNetworksAreRejected(t *testing.T) {
+	if got, err := newSubnetAnalyzer(nil).validateAddress("::ffff:10.0.0.0/104"); err == nil {
+		t.Fatalf("a 104-bit prefix is not an IPv4 network, got %v", got)
+	}
 }
