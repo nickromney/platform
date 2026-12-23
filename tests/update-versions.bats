@@ -599,3 +599,74 @@ EOF
   [[ "${output}" == *$'yq\tv4.0.0\tv4.2.0\tupdate available\t2020-01-08'* ]]
   [[ "${output}" != *$'yq\tv4.0.0\tv4.2.0\tBLOCKED by unknown cooldown'* ]]
 }
+
+write_uv_and_node_fixture() {
+  write_toolchain_fixture
+  export DEVCONTAINER_DOCKERFILE="${BATS_TEST_TMPDIR}/Dockerfile"
+  export DEVCONTAINER_CONFIG="${BATS_TEST_TMPDIR}/devcontainer.json"
+  export PRELOAD_IMAGE_LISTS="${BATS_TEST_TMPDIR}/kind.txt ${BATS_TEST_TMPDIR}/lima.txt"
+  printf 'FROM base:1\nCOPY --from=ghcr.io/astral-sh/uv:0.13.16 /uv /usr/local/bin/uv\n' >"${DEVCONTAINER_DOCKERFILE}"
+  printf 'ghcr.io/astral-sh/uv:0.13.16\nexample/uv:0.13.16\n' | tee "${BATS_TEST_TMPDIR}/kind.txt" >"${BATS_TEST_TMPDIR}/lima.txt"
+  cat >"${DEVCONTAINER_CONFIG}" <<'EOF'
+{
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1.9.1": { "version": "24.1.0" },
+    "ghcr.io/devcontainers/features/node:1.7.1": { "version": "24.1.0", "nvmVersion": "0.40.4" }
+  }
+}
+EOF
+  printf 'DEVCONTAINER_NODE_VERSION="${DEVCONTAINER_NODE_VERSION:-24.1.0}"\n' >"${TOOLCHAIN_VERSIONS_FILE}"
+  printf 'uv\tgithub:astral-sh/uv\tIMAGE:ghcr.io/astral-sh/uv\nnode\tgithub-same-major:nodejs/node\tDEVCONTAINER_NODE_VERSION\n' \
+    >"${TOOLCHAIN_SOURCES_FILE}"
+
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  cat >"${BATS_TEST_TMPDIR}/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+case "${*: -1}" in
+  */repos/astral-sh/uv/releases\?*)
+    printf '[{"tag_name":"0.13.17","published_at":"2020-01-01T00:00:00Z"}]\n' ;;
+  */repos/nodejs/node/releases\?*)
+    printf '[{"tag_name":"v26.0.0","published_at":"2020-01-03T00:00:00Z"},{"tag_name":"v24.9.0","published_at":"%s"},{"tag_name":"v24.2.0","published_at":"2020-01-01T00:00:00Z"}]\n' "${NODE_NEWEST_DATE:-2999-01-01T00:00:00Z}" ;;
+  *) exit 22 ;;
+esac
+EOF
+  chmod +x "${BATS_TEST_TMPDIR}/bin/curl"
+  export PATH="${BATS_TEST_TMPDIR}/bin:${PATH}"
+  unset UPDATE_VERSIONS_TOOL_REPORT_TSV
+}
+
+@test "uv is read from the Dockerfile and Node stays on its pinned major" {
+  write_uv_and_node_fixture
+
+  run "${SCRIPT}" --execute --only tools
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *$'uv\t0.13.16\t0.13.17\tupdate available'* ]]
+  [[ "${output}" == *$'node\t24.1.0\t24.2.0\tupdate available'* ]]
+}
+
+@test "a cooling Node release is reported from the pinned major, not a newer one" {
+  write_uv_and_node_fixture
+  printf 'DEVCONTAINER_NODE_VERSION="${DEVCONTAINER_NODE_VERSION:-24.2.0}"\n' >"${TOOLCHAIN_VERSIONS_FILE}"
+  NODE_NEWEST_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  export NODE_NEWEST_DATE
+
+  run "${SCRIPT}" --execute --only tools
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *$'node\t24.2.0\t24.9.0\tBLOCKED by cooldown\t'* ]]
+}
+
+@test "applying uv and Node updates every file that repeats the version" {
+  write_uv_and_node_fixture
+
+  run "${SCRIPT}" --execute --apply --only tools
+
+  [ "${status}" -eq 0 ]
+  grep -Fxq 'COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /usr/local/bin/uv' "${DEVCONTAINER_DOCKERFILE}"
+  for list in kind lima; do
+    [ "$(cat "${BATS_TEST_TMPDIR}/${list}.txt")" = $'ghcr.io/astral-sh/uv:0.13.17\nexample/uv:0.13.16' ]
+  done
+  grep -Fxq 'DEVCONTAINER_NODE_VERSION="${DEVCONTAINER_NODE_VERSION:-24.2.0}"' "${TOOLCHAIN_VERSIONS_FILE}"
+  [ "$(jq -r '[.features[].version] | join(" ")' "${DEVCONTAINER_CONFIG}")" = "24.1.0 24.2.0" ]
+}

@@ -98,6 +98,7 @@ make hooks
 make lint
 make test-ci
 make fmt
+make check-advisories
 make check-version
 make update-versions
 make release-dry-run VERSION=0.3.0
@@ -125,6 +126,11 @@ Notes:
 - `make check-version` verifies the root workflow pins, the vendored
   `apim-simulator` tag/SHA metadata, and the repo-local dependency age gates
   for npm, Bun, and uv-managed Python roots.
+- `make check-advisories` looks up every pinned devcontainer tool in the
+  [OSV](https://osv.dev) database and fails on a known advisory. It needs the
+  network, so `make test-ci` does not run it. Accept one that does not apply
+  here, with a reason, in `.devcontainer/advisory-accepted.tsv`. OSV misses
+  advisories that a project publishes only on its own GitHub page.
 - `make update-versions` gives one read-only report for tool, devcontainer,
   chart, package, provider, and image-lock updates; run
   `scripts/update-versions.sh --execute --apply` to run configured appliers and

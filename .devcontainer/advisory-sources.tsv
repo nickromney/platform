@@ -1,0 +1,40 @@
+# The OSV package scripts/check-advisories.sh looks up for each pinned tool.
+# Go module paths carry the major version: helm v5 would be helm.sh/helm/v5, and
+# the old path would silently stop matching. For a pin OSV cannot know, use
+# ecosystem "none" and give the reason in the package column.
+# tool	ecosystem	package	pin
+arkade	Go	github.com/alexellis/arkade	ARKADE_VERSION
+biome	npm	@biomejs/biome	BIOME_VERSION
+bun	npm	bun	BUN_VERSION
+cilium	Go	github.com/cilium/cilium-cli	ARKADE:cilium
+deno	crates.io	deno	DENO_VERSION
+docker-buildx	Go	github.com/docker/buildx	DEVCONTAINER_DOCKER_BUILDX_VERSION
+docker-cli	Go	github.com/docker/cli	DEVCONTAINER_DOCKER_CLI_VERSION
+go	Go	stdlib	GO_VERSION
+go	Go	toolchain	GO_VERSION
+helm	Go	helm.sh/helm/v4	ARKADE:helm
+hubble	Go	github.com/cilium/hubble	ARKADE:hubble
+jq	GIT	https://github.com/jqlang/jq	ARKADE:jq
+k3sup	Go	github.com/alexellis/k3sup	ARKADE:k3sup
+kind	Go	sigs.k8s.io/kind	ARKADE:kind
+kubectl	Go	k8s.io/kubernetes	ARKADE:kubectl
+kubectx	Go	github.com/ahmetb/kubectx	ARKADE:kubectx
+kubie	crates.io	kubie	ARKADE:kubie
+kyverno	Go	github.com/kyverno/kyverno	KYVERNO_VERSION
+lefthook	Go	github.com/evilmartians/lefthook/v2	LEFTHOOK_VERSION
+lima	Go	github.com/lima-vm/lima/v2	LIMA_VERSION
+markdownlint-cli2	npm	markdownlint-cli2	MARKDOWNLINT_CLI2_VERSION
+mkcert	Go	filippo.io/mkcert	MKCERT_VERSION
+node	Bitnami	node	DEVCONTAINER_NODE_VERSION
+nvm	GIT	https://github.com/nvm-sh/nvm	DEVCONTAINER_NODE_NVM_VERSION
+opentofu	Go	github.com/opentofu/opentofu	OPENTOFU_VERSION
+ripgrep	crates.io	ripgrep	RIPGREP_VERSION
+ruff	PyPI	ruff	RUFF_VERSION
+shellcheck	GIT	https://github.com/koalaman/shellcheck	SHELLCHECK_VERSION
+starship	crates.io	starship	STARSHIP_VERSION
+step	Go	github.com/smallstep/cli	STEP_VERSION
+terragrunt	Go	github.com/gruntwork-io/terragrunt	ARKADE:terragrunt
+uv	PyPI	uv	IMAGE:ghcr.io/astral-sh/uv
+vim-sensible	none	vim plugin pinned by commit	VIM_SENSIBLE_REF
+yamllint	PyPI	yamllint	YAMLLINT_VERSION
+yq	Go	github.com/mikefarah/yq/v4	ARKADE:yq

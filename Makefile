@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-MAKE_KNOWN_GOALS := help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-gofmt lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
+MAKE_KNOWN_GOALS := help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-gofmt lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-advisories check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
 MAKE_SUGGEST_SCRIPT := scripts/suggest-make-goal.sh
 MAKEFILE_PATHS_CMD := rg --files -g 'Makefile' | LC_ALL=C sort
 APP_ENTRYPOINT_DIRS_CMD := { printf '%s\n' apps; find apps -mindepth 2 -maxdepth 2 -name Makefile -print | xargs -n 1 dirname; } | LC_ALL=C sort
@@ -26,6 +26,7 @@ LINTERS_NOT_IN_COMPOSITE := cilium-live kyverno-live
 FMT_MARKDOWN_SCRIPT ?= scripts/fmt-markdown.sh
 FMT_HCL_SCRIPT ?= scripts/fmt-hcl.sh
 CHECK_VERSION_SCRIPT ?= scripts/check-repo-version.sh
+CHECK_ADVISORIES_SCRIPT ?= scripts/check-advisories.sh
 UPDATE_VERSIONS_SCRIPT ?= scripts/update-versions.sh
 MUTATION_TEST_SCRIPT ?= scripts/mutation-test.sh
 RELEASE_SCRIPT ?= scripts/release.sh
@@ -99,7 +100,7 @@ CI_BATS_TESTS := $(shell "$(LIST_CI_BATS_TESTS)" --execute)
 
 include mk/common.mk
 
-.PHONY: default help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-gofmt lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
+.PHONY: default help prereqs init-env test test-ci test-ci-linux test-host-portable status tui build-tui workflow-ui clean-local-state docker-safe-clean hooks lint fmt lint-yaml lint-markdown lint-python lint-bash32 lint-shell lint-shellcheck lint-complexity lint-gofmt lint-cilium lint-cilium-live lint-kyverno lint-kyverno-live fmt-markdown fmt-hcl check-advisories check-version update-versions release release-dry-run release-preview release-tag release-tag-dry-run mutation mutation-execute makefiles apps kubernetes docker sonar-scan verify verify-dry-run verify-test
 
 default:
 	@$(MAKE) --no-print-directory help
@@ -117,6 +118,7 @@ help:
 	@printf '%b\n' \
 		'make apps\tShow the app/frontend Makefiles' \
 		'make build-tui\tBuild the optional Bubble Tea platform TUI into tools/platform-tui/bin/' \
+		'make check-advisories\tLook up pinned tool versions in the OSV vulnerability database' \
 		'make check-version\tVerify repo-level dependency/version guardrails' \
 		'make update-versions\tReport eligible version bumps across tools, charts, packages, providers, and image locks' \
 		'make clean-local-state [DRY_RUN=1] [INCLUDE_HOST_CACHES=1] [INCLUDE_KUBECONFIGS=1] [INCLUDE_DOCKER=1]\tPreview or clear repo-generated local state plus optional host caches' \
@@ -314,6 +316,9 @@ fmt-markdown:
 
 fmt-hcl:
 	@"$(FMT_HCL_SCRIPT)" --execute
+
+check-advisories:
+	@"$(CHECK_ADVISORIES_SCRIPT)" --execute
 
 check-version:
 	@"$(CHECK_VERSION_SCRIPT)" --execute
