@@ -177,7 +177,7 @@ EOF
   run env PATH="${TEST_BIN}:/usr/bin:/bin" INSTALL_TOOL_HINTS_MANAGERS="arkade curl" /bin/bash "${REPO_ROOT}/scripts/install-tool-hints.sh" --execute --plain kyverno step bun
 
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"kyverno: arkade get kyverno@1.18.2"* ]]
+  [[ "${output}" == *"kyverno: arkade get kyverno@1.19.2"* ]]
   [[ "${output}" == *"step: arkade get step@0.31.0"* ]]
   [[ "${output}" == *"bun: arkade get bun@1.4.4"* ]]
 }

@@ -178,7 +178,7 @@ check_mise_pin_drift() {
     fi
 
     # Compare bare versions: mise.toml omits the leading v that several
-    # toolchain-versions.sh pins carry (KYVERNO_VERSION=v1.18.2 vs kyverno = "1.18.2").
+    # toolchain-versions.sh pins carry (KYVERNO_VERSION=v1.19.2 vs kyverno = "1.19.2").
     expected="${expected#v}"
     actual="${raw_version#v}"
     checked=$((checked + 1))

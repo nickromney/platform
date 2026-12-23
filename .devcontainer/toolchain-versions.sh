@@ -11,7 +11,7 @@ DEVCONTAINER_NODE_NVM_VERSION="${DEVCONTAINER_NODE_NVM_VERSION:-0.40.4}"
 
 ARKADE_VERSION="${ARKADE_VERSION:-0.12.1}"
 BUN_VERSION="${BUN_VERSION:-bun-v1.4.4}"
-KYVERNO_VERSION="${KYVERNO_VERSION:-v1.18.2}"
+KYVERNO_VERSION="${KYVERNO_VERSION:-v1.19.2}"
 LEFTHOOK_VERSION="${LEFTHOOK_VERSION:-v2.2.2}"
 # The linter itself was the only lint tool here with no pinned version, in any
 # environment: brew on macOS, apt in the devcontainer, and whatever
