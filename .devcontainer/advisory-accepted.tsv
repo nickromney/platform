@@ -1,0 +1,6 @@
+# Advisories reviewed as not applying to how this repo uses the tool. Give the
+# reason. scripts/check-advisories.sh warns when an entry stops matching.
+# advisory	tool	reason
+CVE-2025-1767	kubectl	kubelet gitRepo volumes; only the kubectl client is pinned here
+CVE-2024-7598	kubectl	kube-apiserver race; only the kubectl client is pinned here
+CVE-2025-15613	kyverno	service calls made by the controllers; only the CLI is pinned here

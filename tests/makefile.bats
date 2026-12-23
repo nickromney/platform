@@ -26,6 +26,7 @@ run_make_in_tty() {
   [[ "${output}" == *"make lint-shell"* ]]
   [[ "${output}" == *"make fmt"* ]]
   [[ "${output}" == *"make hooks"* ]]
+  [[ "${output}" == *"make check-advisories"* ]]
   [[ "${output}" == *"make check-version"* ]]
   [[ "${output}" == *"make release"* ]]
   [[ "${output}" == *"make release-dry-run"* ]]

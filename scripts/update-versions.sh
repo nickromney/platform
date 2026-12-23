@@ -7,6 +7,8 @@ REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/scripts/lib/toolchain-pins.sh"
 
 MODE="report"
 APPLY=0
@@ -21,6 +23,7 @@ UPDATE_VERSIONS_MCR_API_BASE="${UPDATE_VERSIONS_MCR_API_BASE:-https://mcr.micros
 UPDATE_VERSIONS_MIN_RELEASE_AGE_SECONDS="${UPDATE_VERSIONS_MIN_RELEASE_AGE_SECONDS:-604800}"
 UPDATE_VERSIONS_ALLOW_UNKNOWN_COOLDOWN="${UPDATE_VERSIONS_ALLOW_UNKNOWN_COOLDOWN:-0}"
 MISE_CONFIG_FILE="${MISE_CONFIG_FILE:-${REPO_ROOT}/mise.toml}"
+PRELOAD_IMAGE_LISTS="${PRELOAD_IMAGE_LISTS:-${REPO_ROOT}/kubernetes/kind/preload-images.txt ${REPO_ROOT}/kubernetes/lima/preload-images.txt ${REPO_ROOT}/kubernetes/docker-desktop/preload-images.txt}"
 UPDATE_VERSIONS_MISE_CMD="${UPDATE_VERSIONS_MISE_CMD:-mise}"
 UPDATE_VERSIONS_VERIFY_MISE_INSTALL="${UPDATE_VERSIONS_VERIFY_MISE_INSTALL:-1}"
 
@@ -263,15 +266,18 @@ github_latest_release() {
 # "Latest eligible" has to mean exactly that: picking the newest release and
 # then testing its age blocks the whole tool whenever the very newest build is
 # days old, even when an older release is past the window and safe to take.
+# An optional third argument keeps only versions that start with it.
 github_latest_eligible_release() {
   local repo="$1"
   local cutoff_epoch="$2"
+  local version_prefix="${3:-}"
 
   http_get "${UPDATE_VERSIONS_GITHUB_API_BASE%/}/repos/${repo}/releases?per_page=50" |
-    jq -r --argjson cutoff "${cutoff_epoch}" '
+    jq -r --argjson cutoff "${cutoff_epoch}" --arg prefix "${version_prefix}" '
       [ .[]
         | select((.prerelease // false) == false)
         | select((.draft // false) == false)
+        | select((.tag_name // "") | ltrimstr("v") | startswith($prefix))
         | select((.published_at // "") != "")
         | select((.published_at | fromdateiso8601) <= $cutoff)
       ]
@@ -318,29 +324,6 @@ status_for_latest() {
   fi
 }
 
-tool_current_pin() {
-  local pin="$1"
-  local tool_name
-
-  case "${pin}" in
-    ARKADE:*)
-      tool_name="${pin#ARKADE:}"
-      awk -v tool="${tool_name}" '
-        $0 ~ "^[[:space:]]+\"" tool "=" {
-          value=$0
-          gsub(/^[[:space:]]*"|"$/, "", value)
-          sub(/^[^=]+=/, "", value)
-          print value
-          exit
-        }
-      ' "${TOOLCHAIN_VERSIONS_FILE}"
-      ;;
-    *)
-      sed -nE "s/^${pin}=\"\\\$\\{${pin}:-([^\"]+)\\}\".*/\\1/p" "${TOOLCHAIN_VERSIONS_FILE}" | head -n 1
-      ;;
-  esac
-}
-
 # Upstream release tags do not always match the pin style consumed by the
 # devcontainer scripts (e.g. OpenTofu tags are v-prefixed while the
 # OPENTOFU_VERSION pin must stay bare for the official installer). Preserve the
@@ -364,19 +347,26 @@ tool_resolved_row() {
   local pin="$3"
   local current latest published_at status eligible_date repo release_row
 
-  current="$(tool_current_pin "${pin}")"
+  current="$(toolchain_pin_value "${pin}")"
   if [[ -z "${current}" ]]; then
     printf '%s\t%s\t%s\t%s\t%s\n' "${tool}" "unknown" "" "pin_not_found" ""
     return 0
   fi
 
   case "${source}" in
-    github:*)
-      repo="${source#github:}"
-      local newest_tag newest_at cutoff_epoch eligible_row
+    github:* | github-same-major:*)
+      repo="${source#*:}"
+      local newest_tag newest_at cutoff_epoch eligible_row version_prefix=""
       cutoff_epoch="$(( $(date -u '+%s') - UPDATE_VERSIONS_MIN_RELEASE_AGE_SECONDS ))"
 
-      eligible_row="$(github_latest_eligible_release "${repo}" "${cutoff_epoch}" 2>/dev/null || true)"
+      # Node publishes several supported majors side by side, so its newest
+      # release is usually from a line this repo is not on.
+      if [[ "${source}" == github-same-major:* ]]; then
+        version_prefix="${current#v}"
+        version_prefix="${version_prefix%%.*}."
+      fi
+
+      eligible_row="$(github_latest_eligible_release "${repo}" "${cutoff_epoch}" "${version_prefix}" 2>/dev/null || true)"
       IFS=$'\t' read -r latest published_at <<< "${eligible_row}"
       if [[ -n "${latest}" ]]; then
         latest="$(normalize_tag_to_pin_style "${current}" "${latest}")"
@@ -392,7 +382,11 @@ tool_resolved_row() {
       # Nothing eligible beyond the current pin. Fall back to the newest
       # release so a still-cooling version is reported with its eligible date
       # rather than silently looking "current".
-      release_row="$(github_latest_release "${repo}" 2>/dev/null || true)"
+      if [[ -n "${version_prefix}" ]]; then
+        release_row="$(github_latest_eligible_release "${repo}" "$(date -u '+%s')" "${version_prefix}" 2>/dev/null || true)"
+      else
+        release_row="$(github_latest_release "${repo}" 2>/dev/null || true)"
+      fi
       IFS=$'\t' read -r newest_tag newest_at <<< "${release_row}"
       if [[ -n "${newest_tag}" ]]; then
         newest_tag="$(normalize_tag_to_pin_style "${current}" "${newest_tag}")"
@@ -441,12 +435,40 @@ update_toolchain_pin() {
         's/^(\s*"\Q$ENV{TOOL_NAME}\E=)[^"]+(")/$1$ENV{LATEST_VERSION}$2/m' \
         "${TOOLCHAIN_VERSIONS_FILE}"
       ;;
+    IMAGE:*)
+      update_image_pin "${pin#IMAGE:}" "$(toolchain_pin_value "${pin}")" "${latest}"
+      ;;
     *)
       PIN_NAME="${pin}" LATEST_VERSION="${latest}" LC_ALL=C perl -0pi -e \
         's/^(\Q$ENV{PIN_NAME}\E="\$\{\Q$ENV{PIN_NAME}\E:-)[^"]+(\}")/$1$ENV{LATEST_VERSION}$2/m' \
         "${TOOLCHAIN_VERSIONS_FILE}"
+      if [[ "${pin}" == DEVCONTAINER_NODE_VERSION ]]; then
+        update_node_feature_version "${latest}"
+      fi
       ;;
   esac
+}
+
+# The preload lists name the same image, and the images domain refreshes the
+# digest locks from them.
+update_image_pin() {
+  local image="$1"
+  local current="$2"
+  local latest="$3"
+  local -a preload_lists=()
+
+  read -r -a preload_lists <<< "${PRELOAD_IMAGE_LISTS}"
+  IMAGE_NAME="${image}" CURRENT_TAG="${current}" LATEST_VERSION="${latest}" LC_ALL=C perl -pi -e \
+    's/\Q$ENV{IMAGE_NAME}:$ENV{CURRENT_TAG}\E(?=\s|$)/$ENV{IMAGE_NAME}:$ENV{LATEST_VERSION}/g' \
+    "${DEVCONTAINER_DOCKERFILE}" ${preload_lists[@]+"${preload_lists[@]}"}
+}
+
+# devcontainer.json is static JSON, so it repeats the Node version that
+# toolchain-versions.sh pins.
+update_node_feature_version() {
+  LATEST_VERSION="$1" LC_ALL=C perl -0pi -e \
+    's{("ghcr\.io/devcontainers/features/node:[^"]*"\s*:\s*\{[^{}]*?"version"\s*:\s*")[^"]*}{$1$ENV{LATEST_VERSION}}' \
+    "${DEVCONTAINER_CONFIG}"
 }
 
 # Prints the version mise.toml's [tools] table pins for a tool, or fails when
@@ -538,7 +560,7 @@ apply_tools() {
 
   while IFS=$'\t' read -r tool source pin; do
     [[ -n "${tool}" && "${tool}" != \#* ]] || continue
-    current="$(tool_current_pin "${pin}")"
+    current="$(toolchain_pin_value "${pin}")"
     [[ -n "${current}" ]] || continue
     IFS=$'\t' read -r _ _ latest status eligible_date <<< "$(tool_resolved_row "${tool}" "${source}" "${pin}")"
     case "${status}" in

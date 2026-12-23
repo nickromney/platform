@@ -17,12 +17,14 @@ lefthook	github:evilmartians/lefthook	LEFTHOOK_VERSION
 lima	github:lima-vm/lima	LIMA_VERSION
 markdownlint-cli2	audit-only	MARKDOWNLINT_CLI2_VERSION
 mkcert	github:FiloSottile/mkcert	MKCERT_VERSION
+node	github-same-major:nodejs/node	DEVCONTAINER_NODE_VERSION
 opentofu	github:opentofu/opentofu	OPENTOFU_VERSION
 ripgrep	github:BurntSushi/ripgrep	RIPGREP_VERSION
 ruff	github:astral-sh/ruff	RUFF_VERSION
 starship	github:starship/starship	STARSHIP_VERSION
 step	github:smallstep/cli	STEP_VERSION
 terragrunt	github:gruntwork-io/terragrunt	ARKADE:terragrunt
+uv	github:astral-sh/uv	IMAGE:ghcr.io/astral-sh/uv
 vim-sensible	audit-only	VIM_SENSIBLE_REF
 yamllint	github:adrienverge/yamllint	YAMLLINT_VERSION
 yq	github:mikefarah/yq	ARKADE:yq
