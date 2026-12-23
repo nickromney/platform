@@ -57,7 +57,7 @@ setup() {
 }
 
 @test "the devcontainer Go pin matches the go directive every module declares" {
-  # GO_VERSION is a patch-level pin (1.26.5) because the Go download URL needs
+  # GO_VERSION is a patch-level pin (1.26.12) because the Go download URL needs
   # one; the modules declare major.minor (1.26). The image build sees only
   # .devcontainer/, so install-toolchain.sh cannot read go.mod and has to
   # restate it -- which is exactly how the two drift apart unsupervised.

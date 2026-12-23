@@ -42,7 +42,7 @@ YAMLLINT_VERSION="${YAMLLINT_VERSION:-1.38.0}"
 # update-versions does not move it. It is restated here only because the image
 # build sees .devcontainer/ and nothing else, so install-toolchain.sh cannot
 # read go.mod. tests/devcontainer-toolchain-surface.bats holds the two equal.
-GO_VERSION="${GO_VERSION:-1.26.5}"
+GO_VERSION="${GO_VERSION:-1.26.12}"
 STARSHIP_VERSION="${STARSHIP_VERSION:-v1.27.0}"
 STEP_VERSION="${STEP_VERSION:-v0.31.0}"
 VIM_SENSIBLE_REF="${VIM_SENSIBLE_REF:-0ce2d843d6f588bb0c8c7eec6449171615dc56d9}"
