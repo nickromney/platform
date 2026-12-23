@@ -17,7 +17,7 @@
     "ghcr.io/devcontainers/features/node:1.7.1": {
       "version": "24.24.0",
       "pnpmVersion": "none",
-      "nvmVersion": "0.40.4"
+      "nvmVersion": "0.42.0"
     }
   },
   "remoteUser": "vscode",
