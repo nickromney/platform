@@ -2,7 +2,7 @@
 
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 
-COPY --from=ghcr.io/astral-sh/uv:0.10.4 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.16 /uv /usr/local/bin/uv
 
 # Username is an image identity, not a secret.
 # hadolint ignore=DL3064

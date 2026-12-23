@@ -84,24 +84,24 @@ EOF
 
 @test "devcontainer normalize-node-toolchain removes Corepack pnpm shims" {
   local fake_nvm_dir="${BATS_TEST_TMPDIR}/nvm"
-  mkdir -p "${fake_nvm_dir}/current/bin" "${fake_nvm_dir}/versions/node/v24.15.0/bin"
+  mkdir -p "${fake_nvm_dir}/current/bin" "${fake_nvm_dir}/versions/node/v24.24.0/bin"
   printf 'nvm() { return 0; }\n' >"${fake_nvm_dir}/nvm.sh"
   printf '#!/usr/bin/env bash\n' >"${fake_nvm_dir}/current/bin/pnpm"
   printf '#!/usr/bin/env bash\n' >"${fake_nvm_dir}/current/bin/pnpx"
-  printf '#!/usr/bin/env bash\n' >"${fake_nvm_dir}/versions/node/v24.15.0/bin/pnpm"
-  printf '#!/usr/bin/env bash\n' >"${fake_nvm_dir}/versions/node/v24.15.0/bin/pnpx"
+  printf '#!/usr/bin/env bash\n' >"${fake_nvm_dir}/versions/node/v24.24.0/bin/pnpm"
+  printf '#!/usr/bin/env bash\n' >"${fake_nvm_dir}/versions/node/v24.24.0/bin/pnpx"
   chmod +x \
     "${fake_nvm_dir}/nvm.sh" \
     "${fake_nvm_dir}/current/bin/pnpm" \
     "${fake_nvm_dir}/current/bin/pnpx" \
-    "${fake_nvm_dir}/versions/node/v24.15.0/bin/pnpm" \
-    "${fake_nvm_dir}/versions/node/v24.15.0/bin/pnpx"
+    "${fake_nvm_dir}/versions/node/v24.24.0/bin/pnpm" \
+    "${fake_nvm_dir}/versions/node/v24.24.0/bin/pnpx"
 
   run env NVM_DIR="${fake_nvm_dir}" bash "${REPO_ROOT}/.devcontainer/normalize-node-toolchain.sh" --execute
 
   [ "${status}" -eq 0 ]
   [ ! -e "${fake_nvm_dir}/current/bin/pnpm" ]
   [ ! -e "${fake_nvm_dir}/current/bin/pnpx" ]
-  [ ! -e "${fake_nvm_dir}/versions/node/v24.15.0/bin/pnpm" ]
-  [ ! -e "${fake_nvm_dir}/versions/node/v24.15.0/bin/pnpx" ]
+  [ ! -e "${fake_nvm_dir}/versions/node/v24.24.0/bin/pnpm" ]
+  [ ! -e "${fake_nvm_dir}/versions/node/v24.24.0/bin/pnpx" ]
 }
