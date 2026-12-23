@@ -15,7 +15,7 @@
       "dockerDashComposeVersion": "v2"
     },
     "ghcr.io/devcontainers/features/node:1.7.1": {
-      "version": "24.15.0",
+      "version": "24.24.0",
       "pnpmVersion": "none",
       "nvmVersion": "0.40.4"
     }

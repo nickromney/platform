@@ -123,7 +123,7 @@ EOF
   [[ "${output}" == *"tofu: mise use opentofu@1.13.9"* ]]
   [[ "${output}" == *"limactl: mise use lima@2.3.0"* ]]
   [[ "${output}" == *"hubble: mise use github:cilium/hubble@1.20.4"* ]]
-  [[ "${output}" == *"npx: mise use node@24.15.0"* ]]
+  [[ "${output}" == *"npx: mise use node@24.24.0"* ]]
   [[ "${output}" == *"k3sup-pro: mise use k3sup@0.13.14"* ]]
 }
 
