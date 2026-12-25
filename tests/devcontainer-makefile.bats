@@ -79,7 +79,7 @@ printf 'docker %s\n' "$*" >>"${TEST_HOME}/docker.log"
 if [[ "${1:-}" == "run" ]]; then
   [[ "$*" == *"VERSION=24.24.0"* ]]
   [[ "$*" == *"PNPMVERSION=none"* ]]
-  [[ "$*" == *"NVMVERSION=0.40.4"* ]]
+  [[ "$*" == *"NVMVERSION=0.42.0"* ]]
   [[ "$*" == *"/tmp/platform-devcontainer-node-feature:ro"* ]]
   [[ "$*" == *"/tmp/platform-devcontainer-normalize-node-toolchain.sh:ro"* ]]
   exit 0
@@ -110,7 +110,7 @@ set -euo pipefail
 printf 'devcontainer %s\n' "\$*" >>"${TEST_HOME}/devcontainer.log"
 if [[ "\${1:-}" == "read-configuration" ]]; then
   printf '%s\n' '{"type":"text","level":1,"timestamp":1,"text":"resolving features"}'
-  printf '%s\n' '{"configuration":{"name":"platform"},"featuresConfiguration":{"featureSets":[{"features":[{"id":"node","cachePath":"'"${feature_cache}"'","value":{"version":"24.24.0","pnpmVersion":"none","nvmVersion":"0.40.4"}}]}]}}'
+  printf '%s\n' '{"configuration":{"name":"platform"},"featuresConfiguration":{"featureSets":[{"features":[{"id":"node","cachePath":"'"${feature_cache}"'","value":{"version":"24.24.0","pnpmVersion":"none","nvmVersion":"0.42.0"}}]}]}}'
   exit 0
 fi
 exit 0
@@ -373,7 +373,7 @@ EOF
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"resolved node feature cache is available"* ]]
-  [[ "${output}" == *"resolved node feature installs Node 24.24.0, nvm 0.40.4, and no pnpm"* ]]
+  [[ "${output}" == *"resolved node feature installs Node 24.24.0, nvm 0.42.0, and no pnpm"* ]]
 
   run cat "${TEST_HOME}/docker.log"
 
