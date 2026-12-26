@@ -31,7 +31,7 @@ cache_volume_name="${CACHE_VOLUME_NAME:-platform-local-image-cache-data}"
 # the secret signs upload state, so it has to be stable across restarts or an
 # in-flight layer upload breaks when the container recycles. Derived from the
 # container name so it is deterministic rather than a checked-in credential;
-# this registry is loopback-only and holds no secrets.
+# this registry holds no secrets.
 cache_http_secret="${CACHE_HTTP_SECRET:-$(printf '%s' "platform-image-cache-${cache_container_name}" | LC_ALL=C shasum -a 256 | cut -d' ' -f1)}"
 
 # shellcheck disable=SC2329 # invoked by name through the shell_cli_* helpers
@@ -63,13 +63,26 @@ if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
   fail "port ${port} is already in use and is not responding as a registry cache at http://${cache_push_host}/v2/"
 fi
 
+# The registry has no authentication, so publish it on loopback where the
+# cluster can still reach it there: Docker Desktop forwards host.docker.internal
+# to the host's loopback. Docker Engine does not, and kind nodes use the kind
+# network's gateway address instead, so it keeps the wildcard bind.
+cache_bind_address="${CACHE_BIND_ADDRESS:-}"
+if [[ -z "${cache_bind_address}" ]]; then
+  if [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == "Docker Desktop" ]]; then
+    cache_bind_address="127.0.0.1"
+  else
+    cache_bind_address="0.0.0.0"
+  fi
+fi
+
 docker rm -f "${cache_container_name}" >/dev/null 2>&1 || true
 docker volume create "${cache_volume_name}" >/dev/null 2>&1 || true
 
 docker run -d \
   --name "${cache_container_name}" \
   --restart unless-stopped \
-  -p "0.0.0.0:${port}:5000" \
+  -p "${cache_bind_address}:${port}:5000" \
   -v "${cache_volume_name}:/var/lib/registry" \
   -e "REGISTRY_HTTP_SECRET=${cache_http_secret}" \
   "${cache_container_image}" >/dev/null
