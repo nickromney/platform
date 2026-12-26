@@ -127,23 +127,7 @@ EOF
 
   export STACK_DIR="${BATS_TEST_TMPDIR}/stack"
   mkdir -p "${STACK_DIR}/scripts"
-  cat >"${STACK_DIR}/scripts/gitea-local-access.sh" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-gitea_local_access_setup() {
-  return 0
-}
-
-gitea_local_access_reset() {
-  return 0
-}
-
-gitea_local_access_cleanup() {
-  return 0
-}
-EOF
-  chmod +x "${STACK_DIR}/scripts/gitea-local-access.sh"
+  cp "${REPO_ROOT}/terraform/kubernetes/scripts/gitea-local-access.sh" "${STACK_DIR}/scripts/"
   export GITEA_HTTP_BASE="http://127.0.0.1:30090"
   export GITEA_ADMIN_USERNAME="gitea-admin"
   export GITEA_ADMIN_PWD="test-admin-password"

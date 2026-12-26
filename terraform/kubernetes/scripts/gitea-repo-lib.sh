@@ -2,7 +2,8 @@
 # shellcheck shell=bash
 #
 # Puts an owner, a repo and one current deploy key in place in Gitea, ready for a
-# push. Source it, then call create_repo_if_missing and ensure_deploy_key.
+# push. Call wait_for_gitea from gitea-local-access.sh first, then
+# create_repo_if_missing and ensure_deploy_key.
 #
 # The caller provides fail(), the scratch directory name in tmp, and:
 #   GITEA_HTTP_BASE  GITEA_ADMIN_USERNAME  GITEA_ADMIN_PWD
@@ -23,20 +24,6 @@ cleanup_tmp() {
   fi
   tmp=""
   return 0
-}
-
-wait_for_gitea() {
-  local code
-  for i in {1..120}; do
-    code="$(curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 \
-      "${GITEA_HTTP_BASE}/api/v1/version" 2>/dev/null || echo 000)"
-    if [[ "${code}" =~ ^[234][0-9][0-9]$ ]]; then
-      return 0
-    fi
-    echo "Waiting for Gitea API... ($i/120)" >&2
-    sleep 2
-  done
-  fail "Gitea API not reachable at ${GITEA_HTTP_BASE}"
 }
 
 repo_exists_for_owner() {

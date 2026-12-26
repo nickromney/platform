@@ -328,7 +328,7 @@ gitea_local_access_cleanup() {
   GITEA_LOCAL_ACCESS_SSH_READY=0
 }
 
-# Both callers used to count loop iterations while calling the budget "seconds".
+# These waits used to count loop iterations while calling the budget "seconds".
 # Each iteration makes two curl calls that run to their five-second timeout when
 # Gitea is unreachable, so a 600 budget waited closer to two hours: one apply
 # sat on an unreachable API for 1h48m before reporting it. Measure real time.
@@ -351,15 +351,29 @@ gitea_wait_is_reachable() {
 }
 
 gitea_wait_until_reachable() {
-  local budget="${1:-${GITEA_WAIT_MAX_SECONDS:-600}}"
+  local budget="$1"
   local deadline=$((SECONDS + budget))
+  local announced=0
 
   while (( SECONDS < deadline )); do
     if gitea_wait_is_reachable; then
       return 0
     fi
+    if (( ! announced )); then
+      echo "Waiting up to ${budget}s for the Gitea API at ${GITEA_HTTP_BASE}..." >&2
+      announced=1
+    fi
     sleep 1
   done
 
   return 1
+}
+
+# The one wait every Gitea script calls. The caller provides fail(), and sets
+# GITEA_WAIT_MAX_SECONDS if it runs early enough to need longer than the default.
+wait_for_gitea() {
+  local budget="${GITEA_WAIT_MAX_SECONDS:-240}"
+
+  gitea_wait_until_reachable "${budget}" ||
+    fail "Gitea API not reachable at ${GITEA_HTTP_BASE} after ${budget}s"
 }

@@ -387,8 +387,7 @@ GET /api/v1/repos/platform/demo/keys 200 []'
 
   for sync in policies repo; do
     run_sync "${sync}"
-    [ "${status}" -eq 1 ]
-    grep -Fq "sync-gitea-${sync}: Gitea API not reachable at http://gitea.invalid" <<<"${output}"
+    assert_failed_with "Gitea API not reachable at http://gitea.invalid after 240s"
     assert_requests </dev/null
   done
 }
