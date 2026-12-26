@@ -21,6 +21,10 @@
 # noted it had caught real bugs a green gate missed. Measured on an M4: 40s
 # cold for all 17 modules, cached after that. It needs cgo and a C compiler,
 # which macOS has with the Xcode CLT and the devcontainer has as build-essential.
+#
+# -count=1 because Go does not notice when a file outside the module changes. The
+# guided surfaces and their core test against kubernetes/workflow/options.json,
+# and a cached pass hid an edit to it.
 
 setup() {
   source "$(git -C "$(dirname "${BATS_TEST_FILENAME}")" rev-parse --show-toplevel)/tests/test_helper.bash"
@@ -47,7 +51,7 @@ setup() {
     local dir="${REPO_ROOT}/$(dirname "${gomod}")"
     modules=$((modules + 1))
 
-    run env -C "${dir}" CGO_ENABLED=1 go test -race ./...
+    run env -C "${dir}" CGO_ENABLED=1 go test -race -count=1 ./...
     if [ "${status}" -ne 0 ]; then
       failures="${failures}$(dirname "${gomod}")"$'\n'
       printf -- '--- %s ---\n%s\n' "$(dirname "${gomod}")" "${output}" >&2
