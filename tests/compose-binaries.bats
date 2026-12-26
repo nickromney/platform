@@ -45,3 +45,30 @@ PY
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"validated compose binary GOARCH matches image platform"* ]]
 }
+
+@test "docker compose publishes the Dex and APIM debug ports on loopback only" {
+  run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import yaml
+
+repo_root = Path(os.environ["REPO_ROOT"])
+compose = yaml.safe_load((repo_root / "docker/compose/compose.yml").read_text(encoding="utf-8"))
+for service in ("dex", "apim-simulator"):
+    for port in compose["services"][service]["ports"]:
+        assert port.startswith("127.0.0.1:"), f"{service} publishes {port} on every interface"
+
+# The preflight has to probe the address compose will really bind.
+preflight = (repo_root / "docker/compose/scripts/check-host-ports.sh").read_text(encoding="utf-8")
+for check in ("dex-debug", "apim-health"):
+    assert f'"{check}|127.0.0.1|' in preflight, f"{check} preflight does not probe 127.0.0.1"
+
+print("validated loopback-only debug ports")
+PY
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"validated loopback-only debug ports"* ]]
+}

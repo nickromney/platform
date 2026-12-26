@@ -34,7 +34,7 @@ services:
   dex:
     image: dhi.io/dex:2.46.1-debian13
     ports:
-      - "8300:5556"
+      - "127.0.0.1:8300:5556"
     command:
       - dex
       - serve
@@ -50,7 +50,7 @@ services:
     platform: linux/amd64
     image: platform-subnetcalc-apim-simulator:compose
     ports:
-      - "8302:8000"
+      - "127.0.0.1:8302:8000"
     environment:
       - APIM_CONFIG_PATH=/config/config.json
     volumes:

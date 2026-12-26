@@ -139,8 +139,8 @@ case "${MODE}" in
     checks=(
       "edge-http|0.0.0.0|${COMPOSE_EDGE_HTTP_PORT}|80"
       "edge-https|0.0.0.0|${COMPOSE_EDGE_HTTPS_PORT}|443"
-      "dex-debug|0.0.0.0|${COMPOSE_DEX_DEBUG_PORT}|5556"
-      "apim-health|0.0.0.0|${COMPOSE_APIM_HEALTH_PORT}|8000"
+      "dex-debug|127.0.0.1|${COMPOSE_DEX_DEBUG_PORT}|5556"
+      "apim-health|127.0.0.1|${COMPOSE_APIM_HEALTH_PORT}|8000"
     )
     ;;
   https-443)
