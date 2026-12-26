@@ -10,7 +10,7 @@ hardened_image_registry         = "dhi.io"
 prefer_external_platform_images = true
 prefer_hardened_component_images = true
 argocd_image_repository         = "quay.io/argoproj/argocd"
-argocd_image_tag                = "v3.6.1"
+argocd_image_tag                = "v3.6.7"
 keycloak_image                  = "host.docker.internal:5002/platform/keycloak:26.8.3"
 
 external_platform_image_refs = {

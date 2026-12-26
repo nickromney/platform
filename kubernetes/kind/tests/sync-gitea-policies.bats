@@ -588,10 +588,10 @@ EOF
 }
 
 @test "chart archive validation rejects metadata-only Kubernetes templates" {
-  archive="${BATS_TEST_TMPDIR}/argo-rollouts-2.41.0.tgz"
+  archive="${BATS_TEST_TMPDIR}/argo-rollouts-2.44.1.tgz"
   workdir="${BATS_TEST_TMPDIR}/metadata-only-chart"
   mkdir -p "${workdir}/argo-rollouts/templates"
-  printf 'apiVersion: v2\nname: argo-rollouts\nversion: 2.41.0\n' >"${workdir}/argo-rollouts/Chart.yaml"
+  printf 'apiVersion: v2\nname: argo-rollouts\nversion: 2.44.1\n' >"${workdir}/argo-rollouts/Chart.yaml"
   printf '{}\n' >"${workdir}/argo-rollouts/values.yaml"
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: argo-rollouts\n' >"${workdir}/argo-rollouts/templates/deployment.yaml"
   printf 'apiVersion: v1\nkind: Service\nmetadata:\n  name: argo-rollouts\n' >"${workdir}/argo-rollouts/templates/service.yaml"
@@ -1325,7 +1325,7 @@ EOF
   run bash -lc "export STACK_DIR='${REPO_ROOT}/terraform/kubernetes'; source '${SCRIPT}'; vendor_chart() { printf '%s\\t%s\\t%s\\n' \"\$1\" \"\$2\" \"\$3\"; }; rewrite_argocd_app_to_vendored_chart() { :; }; rewrite_external_argocd_apps_to_vendored_charts '${apps_dir}' '${vendor_dir}'"
 
   [ "${status}" -eq 0 ]
-  [ "${output}" = $'https://argoproj.github.io/argo-helm\targo-rollouts\t2.41.0' ]
+  [ "${output}" = $'https://argoproj.github.io/argo-helm\targo-rollouts\t2.44.1' ]
 }
 
 @test "external image render-input module maps contract defaults and manifest replacements" {

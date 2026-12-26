@@ -40,4 +40,4 @@ server:
 global:
   image:
     repository: dhi.io/argocd
-    tag: 3.6.6-debian13
+    tag: 3.6.7-debian13

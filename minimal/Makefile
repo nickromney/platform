@@ -12,8 +12,8 @@ SHELL := /bin/bash
 
 CLUSTER      := platform-min
 NODE_IMAGE   ?= kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed
-CILIUM       := 1.20.5
-ARGOCD_CHART := 10.20.9
+CILIUM       := 1.20.6
+ARGOCD_CHART := 10.20.14
 GATEWAY_API  := v1.6.1
 # Keep equal to the agentgateway row in apps/charts.yaml.
 AGENTGATEWAY := v2.2.1

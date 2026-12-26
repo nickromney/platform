@@ -455,13 +455,13 @@ variable "public_demo_allow_actions_runner_host_mounts" {
 variable "cilium_version" {
   description = "Cilium chart version."
   type        = string
-  default     = "1.20.4"
+  default     = "1.20.6"
 }
 
 variable "argocd_chart_version" {
   description = "Argo CD chart version."
   type        = string
-  default     = "10.18.0"
+  default     = "10.20.14"
 }
 
 variable "prefer_hardened_component_images" {
@@ -479,7 +479,7 @@ variable "argocd_hardened_image_repository" {
 variable "argocd_hardened_image_tag" {
   description = "Docker Hardened Images tag for Argo CD, used when prefer_hardened_component_images is true. Must track argocd_image_tag version for version."
   type        = string
-  default     = "3.6.1-debian13"
+  default     = "3.6.7-debian13"
 }
 
 variable "argocd_image_repository" {
@@ -491,7 +491,7 @@ variable "argocd_image_repository" {
 variable "argocd_image_tag" {
   description = "Argo CD container image tag used by the argo-cd Helm chart when prefer_hardened_component_images is false."
   type        = string
-  default     = "v3.6.1"
+  default     = "v3.6.7"
 }
 
 variable "provision_argocd" {
@@ -521,13 +521,13 @@ variable "gitea_chart_version" {
 variable "prometheus_chart_version" {
   description = "Prometheus chart version (prometheus-community/prometheus)."
   type        = string
-  default     = "29.47.2"
+  default     = "31.3.1"
 }
 
 variable "prometheus_image_tag" {
   description = "Prometheus container image tag."
   type        = string
-  default     = "v3.16.0"
+  default     = "v3.17.0"
 }
 
 variable "grafana_chart_version" {
@@ -619,7 +619,7 @@ variable "grafana_liveness_initial_delay_seconds" {
 variable "victoria_logs_chart_version" {
   description = "VictoriaLogs chart version (victoria-metrics/victoria-logs-single)."
   type        = string
-  default     = "0.13.13"
+  default     = "0.13.15"
 }
 
 
@@ -633,13 +633,13 @@ variable "headlamp_chart_version" {
 variable "metrics_server_chart_version" {
   description = "Metrics Server chart version (kubernetes-sigs/metrics-server)."
   type        = string
-  default     = "3.13.1"
+  default     = "3.14.0"
 }
 
 variable "metrics_server_image_tag" {
   description = "Metrics Server container image tag."
   type        = string
-  default     = "v0.8.1"
+  default     = "v0.9.0"
 }
 
 variable "metrics_server_memory_request" {
@@ -651,13 +651,13 @@ variable "metrics_server_memory_request" {
 variable "external_secrets_chart_version" {
   description = "External Secrets Operator chart version (external-secrets/external-secrets). Assumed current stable; verify upstream before release."
   type        = string
-  default     = "2.7.0"
+  default     = "2.15.0"
 }
 
 variable "external_secrets_image_tag" {
   description = "External Secrets Operator container image tag. Assumed current stable; verify upstream before release."
   type        = string
-  default     = "v2.7.0"
+  default     = "v2.15.0"
 }
 
 variable "kyverno_chart_version" {
@@ -675,7 +675,7 @@ variable "policy_reporter_chart_version" {
 variable "cert_manager_chart_version" {
   description = "cert-manager chart version (Jetstack)."
   type        = string
-  default     = "v1.21.3"
+  default     = "v1.22.0"
 }
 
 variable "hardened_image_registry" {
@@ -736,7 +736,7 @@ variable "oauth2_proxy_session_store_image" {
 variable "opentelemetry_collector_chart_version" {
   description = "OpenTelemetry Collector chart version (open-telemetry/opentelemetry-collector)."
   type        = string
-  default     = "0.178.3"
+  default     = "0.185.0"
 }
 
 # -----------------------------------------------------------------------------

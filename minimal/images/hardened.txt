@@ -3,7 +3,7 @@
 # so no credential is given to the cluster. `make check` fails if this list
 # and the images the charts render ever disagree.
 dhi.io/argo-rollouts:1.11.0-debian13
-dhi.io/argocd:3.6.6-debian13
+dhi.io/argocd:3.6.7-debian13
 dhi.io/cert-manager-cainjector:1.21.3-debian13
 dhi.io/cert-manager-controller:1.21.3-debian13
 dhi.io/cert-manager-startupapicheck:1.21.3-debian13

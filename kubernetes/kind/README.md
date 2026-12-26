@@ -276,8 +276,8 @@ make -C kubernetes/kind gitea-sync AUTO_APPROVE=1
 Then hard-refresh or wait for the `dev` Argo CD app. Argo CD applies the Rollout
 spec; Argo Rollouts owns the stepwise promotion and Gateway API weights.
 
-Reviewer notes: chart `argo-rollouts` is pinned at `2.41.0`, controller image
-`quay.io/argoproj/argo-rollouts:v1.9.0` is preloaded when the toggle is true,
+Reviewer notes: chart `argo-rollouts` is pinned at `2.44.1`, controller image
+`quay.io/argoproj/argo-rollouts:v1.11.0` is preloaded when the toggle is true,
 and the Gateway API traffic-router plugin is pinned to `v0.5.0`. The local
 platform image builder mirrors the plugin binary into
 `platform/argo-rollouts-gatewayapi-plugin:v0.5.0`, and the chart initContainer

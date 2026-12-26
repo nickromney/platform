@@ -15,13 +15,13 @@ spec:
   source:
     repoURL: https://kubernetes-sigs.github.io/metrics-server/
     chart: metrics-server
-    targetRevision: 3.13.1
+    targetRevision: 3.14.0
     helm:
       releaseName: metrics-server
       values: |
         image:
           repository: registry.k8s.io/metrics-server/metrics-server
-          tag: v0.8.1
+          tag: v0.9.0
         args:
           - --kubelet-insecure-tls
         resources:

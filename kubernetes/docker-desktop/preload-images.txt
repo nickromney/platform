@@ -5,15 +5,15 @@
 # or the local Lima workload build path.
 # Those are built separately for stage 700+ and pushed into the local cache.
 
-# --- Cilium (chart 1.20.4) ---
-quay.io/cilium/cilium:v1.20.4
-quay.io/cilium/operator-generic:v1.20.4
-quay.io/cilium/hubble-relay:v1.20.4
-quay.io/cilium/hubble-ui-backend:v0.13.6
-quay.io/cilium/hubble-ui:v0.13.6
+# --- Cilium (chart 1.20.6) ---
+quay.io/cilium/cilium:v1.20.6
+quay.io/cilium/operator-generic:v1.20.6
+quay.io/cilium/hubble-relay:v1.20.6
+quay.io/cilium/hubble-ui-backend:v0.13.7
+quay.io/cilium/hubble-ui:v0.13.7
 
-# --- ArgoCD (chart 10.18.0) ---
-quay.io/argoproj/argocd:v3.6.1
+# --- ArgoCD (chart 10.20.14) ---
+quay.io/argoproj/argocd:v3.6.7
 ecr-public.aws.com/docker/library/redis:8.6.4-alpine
 ecr-public.aws.com/docker/library/redis:8.12.2-alpine
 
@@ -28,15 +28,15 @@ dhi.io/kyverno-cleanup-controller:1.18.2-debian13
 dhi.io/kyverno-reports-controller:1.18.2-debian13
 ghcr.io/kyverno/readiness-checker:v0.1.0
 
-# --- cert-manager (chart v1.21.3) ---
-quay.io/jetstack/cert-manager-controller:v1.21.3
-quay.io/jetstack/cert-manager-webhook:v1.21.3
-quay.io/jetstack/cert-manager-cainjector:v1.21.3
-quay.io/jetstack/cert-manager-startupapicheck:v1.21.3
+# --- cert-manager (chart v1.22.0) ---
+quay.io/jetstack/cert-manager-controller:v1.22.0
+quay.io/jetstack/cert-manager-webhook:v1.22.0
+quay.io/jetstack/cert-manager-cainjector:v1.22.0
+quay.io/jetstack/cert-manager-startupapicheck:v1.22.0
 
 
-# --- Prometheus (chart 29.47.2) ---
-quay.io/prometheus/prometheus:v3.16.0
+# --- Prometheus (chart 31.3.1) ---
+quay.io/prometheus/prometheus:v3.17.0
 dhi.io/prometheus:3.12.0-debian13
 dhi.io/prometheus-config-reloader:0.89.0-debian13
 dhi.io/alertmanager:0.31.1-debian13
@@ -44,8 +44,8 @@ dhi.io/kube-state-metrics:2.18.0-debian13
 dhi.io/node-exporter:1.10.2-debian13
 
 
-# --- VictoriaLogs (chart 0.13.13) ---
-docker.io/victoriametrics/victoria-logs:v1.54.0
+# --- VictoriaLogs (chart 0.13.15) ---
+docker.io/victoriametrics/victoria-logs:v1.56.0
 
 
 # --- Grafana (chart 10.5.15) ---
@@ -63,8 +63,8 @@ docker.io/postgres:17.12
 # --- oauth2-proxy (chart 10.7.4) ---
 dhi.io/oauth2-proxy:7.15.6-debian13
 
-# --- OpenTelemetry Collector (chart 0.178.3) ---
-otel/opentelemetry-collector-contrib:0.163.2
+# --- OpenTelemetry Collector (chart 0.185.0) ---
+otel/opentelemetry-collector-contrib:0.167.0
 
 # --- Playwright E2E ---
 mcr.microsoft.com/playwright:v1.66.1-noble
