@@ -149,6 +149,22 @@ REQUESTS
   done
 }
 
+@test "the deploy key is sent as valid JSON without its comment or newline" {
+  # Terraform's public_key_openssh ends in a newline.
+  export DEPLOY_PUBLIC_KEY=$'ssh-ed25519 AAAACurrent comment\n'
+  PLAN='GET /api/v1/repos/platform/demo 200
+POST /api/v1/repos/platform/demo/keys 201'
+
+  for sync in policies repo; do
+    run_sync "${sync}"
+    assert_synced
+    assert_requests <<'REQUESTS'
+GET /api/v1/repos/platform/demo
+POST /api/v1/repos/platform/demo/keys {"title":"demo-key","key":"ssh-ed25519 AAAACurrent","read_only":false}
+REQUESTS
+  done
+}
+
 @test "a missing org is created before the repo" {
   PLAN='GET /api/v1/repos/platform/demo 404
 GET /api/v1/repos/admin/demo 404

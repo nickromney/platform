@@ -258,9 +258,10 @@ delete_repo_deploy_key() {
 }
 
 post_repo_deploy_key() {
-  local payload
+  local key_identity payload
+  key_identity="$(deploy_public_key_identity)" || fail "DEPLOY_PUBLIC_KEY is not a valid SSH public key"
   payload=$(cat <<EOF
-{"title":"${DEPLOY_KEY_TITLE}","key":"${DEPLOY_PUBLIC_KEY}","read_only":false}
+{"title":"${DEPLOY_KEY_TITLE}","key":"${key_identity}","read_only":false}
 EOF
 )
 
