@@ -295,12 +295,55 @@ arkade_release_asset() {
   esac
 }
 
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  else
+    LC_ALL=C shasum -a 256 "$1" | cut -d' ' -f1
+  fi
+}
+
+require_sha256() {
+  local file="$1" name="$2" expected="$3" actual
+
+  actual="$(sha256_of "${file}")"
+  if [[ "${actual}" != "${expected}" ]]; then
+    printf 'checksum mismatch for %s: expected %s, got %s\n' "${name}" "${expected}" "${actual}" >&2
+    exit 1
+  fi
+}
+
+# Downloads url to dest and compares it with the checksum its project publishes.
+# Checksum files either list "<digest>  <name>", sometimes with a directory in
+# front of the name, or hold a single bare digest.
+download_verified() {
+  local url="$1" checksums_url="$2" dest="$3"
+  local name checksums expected
+
+  name="${url##*/}"
+  curl -fsSL "${url}" -o "${dest}"
+  checksums="$(curl -fsSL "${checksums_url}")"
+  expected="$(awk -v name="${name}" '
+    NF == 1 && NR == 1 { bare = $1 }
+    NF == 2 { sub(/^\*/, "", $2); sub(/^.*\//, "", $2); if ($2 == name) { print $1; found = 1; exit } }
+    END { if (!found && NR == 1 && bare != "") print bare }
+  ' <<<"${checksums}")"
+  if [[ -z "${expected}" ]]; then
+    printf 'no published checksum for %s in %s\n' "${name}" "${checksums_url}" >&2
+    exit 1
+  fi
+  require_sha256 "${dest}" "${name}" "${expected}"
+}
+
 install_arkade() {
-  local asset
+  local asset release tmp_dir
 
   asset="$(arkade_release_asset)"
-  curl -fsSL "https://github.com/alexellis/arkade/releases/download/${ARKADE_VERSION}/${asset}" -o /usr/local/bin/arkade
-  chmod +x /usr/local/bin/arkade
+  release="https://github.com/alexellis/arkade/releases/download/${ARKADE_VERSION}"
+  tmp_dir="$(mktemp -d)"
+  download_verified "${release}/${asset}" "${release}/${asset}.sha256" "${tmp_dir}/arkade"
+  install "${tmp_dir}/arkade" /usr/local/bin/arkade
+  rm -rf "${tmp_dir}"
 }
 
 install_bun() {
@@ -308,7 +351,10 @@ install_bun() {
 
   arch_name="$(linux_arch_for_bun)"
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/oven-sh/bun/releases/download/${BUN_VERSION}/bun-linux-${arch_name}.zip" -o "${tmp_dir}/bun.zip"
+  download_verified \
+    "https://github.com/oven-sh/bun/releases/download/${BUN_VERSION}/bun-linux-${arch_name}.zip" \
+    "https://github.com/oven-sh/bun/releases/download/${BUN_VERSION}/SHASUMS256.txt" \
+    "${tmp_dir}/bun.zip"
   unzip -q "${tmp_dir}/bun.zip" -d "${tmp_dir}"
   install "${tmp_dir}/bun-linux-${arch_name}/bun" /usr/local/bin/bun
   ln -sf /usr/local/bin/bun /usr/local/bin/bunx
@@ -320,11 +366,18 @@ install_bun() {
 }
 
 install_lima() {
-  local arch_name
+  local arch_name archive release tmp_dir
 
   arch_name="$(linux_arch_for_lima)"
-  curl -fsSL "https://github.com/lima-vm/lima/releases/download/${LIMA_VERSION}/lima-${LIMA_VERSION#v}-Linux-${arch_name}.tar.gz" | tar -C /usr/local -xz
-  curl -fsSL "https://github.com/lima-vm/lima/releases/download/${LIMA_VERSION}/lima-additional-guestagents-${LIMA_VERSION#v}-Linux-${arch_name}.tar.gz" | tar -C /usr/local -xz
+  release="https://github.com/lima-vm/lima/releases/download/${LIMA_VERSION}"
+  tmp_dir="$(mktemp -d)"
+  for archive in \
+    "lima-${LIMA_VERSION#v}-Linux-${arch_name}.tar.gz" \
+    "lima-additional-guestagents-${LIMA_VERSION#v}-Linux-${arch_name}.tar.gz"; do
+    download_verified "${release}/${archive}" "${release}/SHA256SUMS" "${tmp_dir}/${archive}"
+    tar -C /usr/local -xzf "${tmp_dir}/${archive}"
+  done
+  rm -rf "${tmp_dir}"
 }
 
 install_starship() {
@@ -332,7 +385,10 @@ install_starship() {
 
   asset="$(starship_release_asset)"
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/starship/starship/releases/download/${STARSHIP_VERSION}/${asset}" -o "${tmp_dir}/starship.tgz"
+  download_verified \
+    "https://github.com/starship/starship/releases/download/${STARSHIP_VERSION}/${asset}" \
+    "https://github.com/starship/starship/releases/download/${STARSHIP_VERSION}/${asset}.sha256" \
+    "${tmp_dir}/starship.tgz"
   tar -xzf "${tmp_dir}/starship.tgz" -C "${tmp_dir}"
   install "${tmp_dir}/starship" /usr/local/bin/starship
   rm -rf "${tmp_dir}"
@@ -345,7 +401,10 @@ install_step() {
   arch_name="$(linux_arch_for_mkcert)"
   archive="step_linux_${version}_${arch_name}.tar.gz"
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/smallstep/cli/releases/download/v${version}/${archive}" -o "${tmp_dir}/${archive}"
+  download_verified \
+    "https://github.com/smallstep/cli/releases/download/v${version}/${archive}" \
+    "https://github.com/smallstep/cli/releases/download/v${version}/checksums.txt" \
+    "${tmp_dir}/${archive}"
   tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}"
   install "${tmp_dir}/step_${version}/bin/step" /usr/local/bin/step
   rm -rf "${tmp_dir}"
@@ -358,7 +417,11 @@ install_kyverno() {
   arch_name="$(arch_for_kyverno)"
   archive="kyverno-cli_${KYVERNO_VERSION}_${os_name}_${arch_name}.tar.gz"
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/${archive}" | tar -xz -C "${tmp_dir}" kyverno
+  download_verified \
+    "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/${archive}" \
+    "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/checksums.txt" \
+    "${tmp_dir}/${archive}"
+  tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}" kyverno
   install "${tmp_dir}/kyverno" /usr/local/bin/kyverno
   rm -rf "${tmp_dir}"
 }
@@ -369,18 +432,29 @@ install_lefthook() {
   arch_name="$(linux_arch_for_lefthook)"
   asset="lefthook_${LEFTHOOK_VERSION#v}_Linux_${arch_name}.gz"
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/evilmartians/lefthook/releases/download/${LEFTHOOK_VERSION}/${asset}" -o "${tmp_dir}/lefthook.gz"
+  download_verified \
+    "https://github.com/evilmartians/lefthook/releases/download/${LEFTHOOK_VERSION}/${asset}" \
+    "https://github.com/evilmartians/lefthook/releases/download/${LEFTHOOK_VERSION}/lefthook_checksums.txt" \
+    "${tmp_dir}/lefthook.gz"
   gunzip -c "${tmp_dir}/lefthook.gz" >"${tmp_dir}/lefthook"
   install "${tmp_dir}/lefthook" /usr/local/bin/lefthook
   rm -rf "${tmp_dir}"
 }
 
+# mkcert publishes no checksums, so these are recorded here for v1.4.4. Update
+# them with MKCERT_VERSION.
 install_mkcert() {
-  local arch_name tmp_dir
+  local arch_name expected tmp_dir
 
   arch_name="$(linux_arch_for_mkcert)"
+  case "${arch_name}" in
+    amd64) expected="6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52" ;;
+    arm64) expected="b98f2cc69fd9147fe4d405d859c57504571adec0d3611c3eefd04107c7ac00d0" ;;
+  esac
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-linux-${arch_name}" -o "${tmp_dir}/mkcert"
+  curl -fsSL -o "${tmp_dir}/mkcert" \
+    "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-linux-${arch_name}"
+  require_sha256 "${tmp_dir}/mkcert" "mkcert ${MKCERT_VERSION}" "${expected}"
   install "${tmp_dir}/mkcert" /usr/local/bin/mkcert
   rm -rf "${tmp_dir}"
 }
@@ -389,12 +463,14 @@ install_mkcert() {
 # slicer-mac, Arch on omarchy, and CI -- runs the same ripgrep. Ten gated Bats
 # files call rg, and distro packages drift by years between them.
 install_ripgrep() {
-  local target tmp_dir
+  local archive release target tmp_dir
 
   target="$(linux_target_for_ripgrep)"
+  archive="ripgrep-${RIPGREP_VERSION}-${target}.tar.gz"
+  release="https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}"
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/ripgrep-${RIPGREP_VERSION}-${target}.tar.gz" \
-    | tar -xz -C "${tmp_dir}" --strip-components=1 "ripgrep-${RIPGREP_VERSION}-${target}/rg"
+  download_verified "${release}/${archive}" "${release}/${archive}.sha256" "${tmp_dir}/${archive}"
+  tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}" --strip-components=1 "ripgrep-${RIPGREP_VERSION}-${target}/rg"
   install "${tmp_dir}/rg" /usr/local/bin/rg
   rm -rf "${tmp_dir}"
 }
@@ -411,8 +487,10 @@ install_go() {
 
   arch_name="$(linux_arch_for_mkcert)"
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://go.dev/dl/go${go_version}.linux-${arch_name}.tar.gz" \
-    -o "${tmp_dir}/go.tar.gz"
+  download_verified \
+    "https://go.dev/dl/go${go_version}.linux-${arch_name}.tar.gz" \
+    "https://dl.google.com/go/go${go_version}.linux-${arch_name}.tar.gz.sha256" \
+    "${tmp_dir}/go.tar.gz"
   rm -rf /usr/local/go
   tar -C /usr/local -xzf "${tmp_dir}/go.tar.gz"
   ln -sf /usr/local/go/bin/go /usr/local/bin/go
@@ -423,12 +501,21 @@ install_go() {
 # Was apt's 0.9.0, which emits SC2317 ("Command appears to be unreachable")
 # where 0.11.0 does not. #202 pinned CI away from exactly this and left the
 # devcontainer on it, so `make lint` disagreed between the two.
+#
+# Its releases carry no checksums either, so these are recorded here for
+# v0.11.0. Update them with SHELLCHECK_VERSION.
 install_shellcheck() {
-  local arch_name tmp_dir
+  local arch_name expected tmp_dir
 
   case "$(uname -m)" in
-    x86_64 | amd64) arch_name="x86_64" ;;
-    aarch64 | arm64) arch_name="aarch64" ;;
+    x86_64 | amd64)
+      arch_name="x86_64"
+      expected="8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+      ;;
+    aarch64 | arm64)
+      arch_name="aarch64"
+      expected="12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588"
+      ;;
     *)
       echo "unsupported architecture: $(uname -m)" >&2
       exit 1
@@ -436,8 +523,10 @@ install_shellcheck() {
   esac
 
   tmp_dir="$(mktemp -d)"
-  curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.${arch_name}.tar.xz" \
-    | tar -xJ -C "${tmp_dir}" --strip-components=1 "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
+  curl -fsSL -o "${tmp_dir}/shellcheck.tar.xz" \
+    "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.${arch_name}.tar.xz"
+  require_sha256 "${tmp_dir}/shellcheck.tar.xz" "shellcheck ${SHELLCHECK_VERSION}" "${expected}"
+  tar -xJf "${tmp_dir}/shellcheck.tar.xz" -C "${tmp_dir}" --strip-components=1 "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
   install "${tmp_dir}/shellcheck" /usr/local/bin/shellcheck
   rm -rf "${tmp_dir}"
 }
