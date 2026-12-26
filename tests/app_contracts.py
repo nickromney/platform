@@ -284,8 +284,8 @@ def non_go_app_exception_contract_violations(repo_root: Path) -> tuple[str, ...]
     idp_sdk = apps_root / "idp-sdk"
     if (idp_sdk / "package.json").exists():
         package = json.loads((idp_sdk / "package.json").read_text(encoding="utf-8"))
-        if package.get("packageManager") != "npm@11.12.1":
-            violations.append("idp-sdk should pin npm@11.12.1")
+        if package.get("packageManager") != "npm@11.21.3":
+            violations.append("idp-sdk should pin npm@11.21.3")
         npmrc = (idp_sdk / ".npmrc").read_text(encoding="utf-8") if (idp_sdk / ".npmrc").exists() else ""
         if "min-release-age=7" not in npmrc:
             violations.append("idp-sdk should keep npm min-release-age=7")

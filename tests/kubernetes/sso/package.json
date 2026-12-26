@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "description": "Playwright smoke tests for platform SSO-protected endpoints (OIDC provider + oauth2-proxy + Headlamp OIDC).",
-  "packageManager": "bun@1.3.10",
+  "packageManager": "bun@1.5.0",
   "license": "SEE LICENSE IN ../../../LICENSE.md",
   "scripts": {
     "test": "playwright test --project=smoke",
@@ -13,8 +13,8 @@
     "test:ui": "playwright test --ui"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.11.3",
-    "@playwright/test": "1.66.0",
-    "playwright-core": "1.66.0"
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.66.1",
+    "playwright-core": "1.66.1"
   }
 }
