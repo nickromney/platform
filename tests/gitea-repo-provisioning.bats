@@ -407,3 +407,27 @@ POST /api/v1/repos/platform/demo/keys 201'
     [ -z "$(ls -A "${WORK_TMP}")" ]
   done
 }
+
+@test "Terraform runs a Gitea script again when a library it sources changes" {
+  # A null_resource replaces itself only when a trigger changes, so a resource
+  # that hashes a script has to hash what that script sources too.
+  local lib script checked=0
+  for lib in gitea-local-access.sh gitea-repo-lib.sh; do
+    while IFS= read -r script; do
+      run awk -v script="scripts/${script}\")" -v lib="scripts/${lib}\")" '
+        function check() {
+          if (index(block, script)) { found++; if (!index(block, lib)) print name " does not hash the library" }
+          block = ""
+        }
+        /^resource / { check(); name = $3 }
+        /filesha256\(/ { block = block $0 }
+        END { check(); print "resources " found + 0 }
+      ' "${STACK_DIR}/gitops.tf" "${STACK_DIR}/gitea.tf"
+      [ "${#lines[@]}" -eq 1 ] || { echo "${script} sources ${lib}: ${output}" >&2; return 1; }
+      checked=$((checked + ${output#resources }))
+    done < <(cd "${STACK_DIR}/scripts" && grep -lE "^ *source .*/${lib}\"" -- *.sh)
+  done
+  # promote, org, policies, two app repos and two image waits use the access
+  # library; policies and the two app repos use the repo library.
+  [ "${checked}" -eq 10 ]
+}

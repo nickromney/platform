@@ -27,6 +27,8 @@ resource "null_resource" "sync_gitea_policies_repo" {
     repo_render_hash = local.policies_repo_render_hash
     public_key       = tls_private_key.policies_repo[0].public_key_openssh
     script_sha       = filesha256("${local.stack_dir}/scripts/sync-gitea-policies.sh")
+    access_lib_sha   = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
+    repo_lib_sha     = filesha256("${local.stack_dir}/scripts/gitea-repo-lib.sh")
     gitea_http       = tostring(var.gitea_http_node_port)
     gitea_ssh        = tostring(var.gitea_ssh_node_port)
     gitea_access     = local.gitea_local_access_mode_effective
@@ -109,6 +111,8 @@ resource "null_resource" "sync_gitea_app_repo_sentiment" {
     public_key      = tls_private_key.app_repo_sentiment[0].public_key_openssh
     script_sha      = filesha256("${local.stack_dir}/scripts/sync-gitea-app-repo.sh")
     sync_script_sha = filesha256("${local.stack_dir}/scripts/sync-gitea-repo.sh")
+    access_lib_sha  = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
+    repo_lib_sha    = filesha256("${local.stack_dir}/scripts/gitea-repo-lib.sh")
     gitea_http      = tostring(var.gitea_http_node_port)
     gitea_ssh       = tostring(var.gitea_ssh_node_port)
     gitea_access    = local.gitea_local_access_mode_effective
@@ -179,6 +183,8 @@ resource "null_resource" "sync_gitea_app_repo_subnetcalc" {
     public_key      = tls_private_key.app_repo_subnetcalc[0].public_key_openssh
     script_sha      = filesha256("${local.stack_dir}/scripts/sync-gitea-app-repo.sh")
     sync_script_sha = filesha256("${local.stack_dir}/scripts/sync-gitea-repo.sh")
+    access_lib_sha  = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
+    repo_lib_sha    = filesha256("${local.stack_dir}/scripts/gitea-repo-lib.sh")
     gitea_http      = tostring(var.gitea_http_node_port)
     gitea_ssh       = tostring(var.gitea_ssh_node_port)
     gitea_access    = local.gitea_local_access_mode_effective
@@ -240,6 +246,7 @@ resource "null_resource" "wait_subnetcalc_images" {
     app_repo_sync       = null_resource.sync_gitea_app_repo_subnetcalc[0].id
     contract_hash       = sha1(jsonencode(local.app_image_readiness_contracts.subnetcalc))
     script_sha          = filesha256("${local.stack_dir}/scripts/wait-app-image-readiness.sh")
+    access_lib_sha      = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
     registry_host       = var.gitea_registry_host
     registry_scheme     = var.gitea_registry_scheme
     repo_owner          = local.gitea_repo_owner
@@ -290,6 +297,7 @@ resource "null_resource" "wait_sentiment_images" {
     app_repo_sync       = null_resource.sync_gitea_app_repo_sentiment[0].id
     contract_hash       = sha1(jsonencode(local.app_image_readiness_contracts.sentiment))
     script_sha          = filesha256("${local.stack_dir}/scripts/wait-app-image-readiness.sh")
+    access_lib_sha      = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
     registry_host       = var.gitea_registry_host
     registry_scheme     = var.gitea_registry_scheme
     repo_owner          = local.gitea_repo_owner
