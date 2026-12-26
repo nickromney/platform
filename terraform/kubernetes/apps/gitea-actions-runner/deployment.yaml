@@ -19,9 +19,9 @@ spec:
       serviceAccountName: act-runner
       initContainers:
         # Download Docker CLI and buildx plugin for the runner to use
-        # Pinned to 29.4.3-cli for reproducibility (buildx at /usr/local/libexec/docker/cli-plugins/)
+        # Pinned to 29.10.2-cli for reproducibility (buildx at /usr/local/libexec/docker/cli-plugins/)
         - name: install-docker-cli
-          image: docker:29.4.3-cli
+          image: docker:29.10.2-cli
           command:
             - sh
             - -c

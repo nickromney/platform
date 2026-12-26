@@ -68,11 +68,11 @@ Examples:
 
 ```bash
 # Does oauth2-proxy redirect to Keycloak when unauthenticated?
-kubectl -n default run curltest --rm -i --restart=Never --image=curlimages/curl:8.7.1 -- \
+kubectl -n default run curltest --rm -i --restart=Never --image=curlimages/curl:8.24.0 -- \
   sh -lc "curl -sS -D - -o /dev/null -H 'Host: subnetcalc.uat.127.0.0.1.sslip.io' http://oauth2-proxy-subnetcalc-uat.sso.svc.cluster.local:80/ | sed -n '1,30p'"
 
 # Does oauth2-proxy sign_out clear the local app cookie?
-kubectl -n default run curltest --rm -i --restart=Never --image=curlimages/curl:8.7.1 -- \
+kubectl -n default run curltest --rm -i --restart=Never --image=curlimages/curl:8.24.0 -- \
   sh -lc "curl -sS -D - -o /dev/null -H 'Host: subnetcalc.uat.127.0.0.1.sslip.io' 'http://oauth2-proxy-subnetcalc-uat.sso.svc.cluster.local:80/oauth2/sign_out?rd=/signed-out.html' | sed -n '1,40p'"
 ```
 
@@ -195,7 +195,7 @@ Debug loop:
 kubectl -n sso logs deploy/oauth2-proxy-sentiment-dev --tail=300 | rg -n "timeout awaiting response headers|502|/api/v1/comments"
 
 # Bypass oauth2-proxy to see pure upstream latency (no auth involved):
-kubectl -n default run curlsent --rm -i --restart=Never --image=curlimages/curl:8.7.1 -- \
+kubectl -n default run curlsent --rm -i --restart=Never --image=curlimages/curl:8.24.0 -- \
   sh -lc 'curl -sS -o /dev/null -w "%{http_code} %{time_total}\n" -H "Content-Type: application/json" \
     -d "{\"text\":\"hello\"}" http://sentiment-router.sentiment-dev.svc.cluster.local:80/api/v1/comments'
 ```

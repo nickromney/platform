@@ -1279,12 +1279,12 @@ spec:
 __GRAFANA_PLUGINS_VALUES__
 EOF
 
-  run bash -lc "export PREFER_EXTERNAL_PLATFORM_IMAGES=true EXTERNAL_PLATFORM_IMAGE_GRAFANA='host.docker.internal:5002/platform/grafana-victorialogs:12.3.1-v0.31.0'; source '${SCRIPT}'; apply_external_platform_images '${repo_dir}'; render_grafana_application_manifest '${app_file}'"
+  run bash -lc "export PREFER_EXTERNAL_PLATFORM_IMAGES=true EXTERNAL_PLATFORM_IMAGE_GRAFANA='host.docker.internal:5002/platform/grafana-victorialogs:12.4.18-v0.36.1'; source '${SCRIPT}'; apply_external_platform_images '${repo_dir}'; render_grafana_application_manifest '${app_file}'"
 
   [ "${status}" -eq 0 ]
   grep -Fq "registry: host.docker.internal:5002" "${app_file}"
   grep -Fq "repository: platform/grafana-victorialogs" "${app_file}"
-  grep -Fq "tag: 12.3.1-v0.31.0" "${app_file}"
+  grep -Fq "tag: 12.4.18-v0.36.1" "${app_file}"
   grep -Fq "plugins: []" "${app_file}"
 }
 

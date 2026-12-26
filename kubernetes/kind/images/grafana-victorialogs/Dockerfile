@@ -1,6 +1,6 @@
 ARG PLUGIN_FETCH_IMAGE=docker.io/library/alpine:3.22
-ARG GRAFANA_BASE_IMAGE=docker.io/grafana/grafana:12.3.1
-ARG GRAFANA_IMAGE_TAG=12.3.1
+ARG GRAFANA_BASE_IMAGE=docker.io/grafana/grafana:12.4.18
+ARG GRAFANA_IMAGE_TAG=12.4.18
 FROM ${PLUGIN_FETCH_IMAGE} AS plugin
 
 COPY victorialogs.zip /tmp/victorialogs.zip

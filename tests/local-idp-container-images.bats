@@ -14,9 +14,9 @@ setup() {
   [ -f "${dockerignore}" ]
   [ -f "${dockerfile_ignore}" ]
 
-  run rg -n 'FROM dhi\.io/static:20260413-alpine3\.23|EXPOSE 8080|USER 65532:65532|HOME=/tmp|PORT=8080|IDP_CATALOG_PATH=/app/catalog/platform-apps.json|catalog/platform-apps.json|/usr/local/bin/idp-core' "${dockerfile}"
+  run rg -n 'FROM dhi\.io/static:20261020-alpine3\.23|EXPOSE 8080|USER 65532:65532|HOME=/tmp|PORT=8080|IDP_CATALOG_PATH=/app/catalog/platform-apps.json|catalog/platform-apps.json|/usr/local/bin/idp-core' "${dockerfile}"
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"FROM dhi.io/static:20260413-alpine3.23"* ]]
+  [[ "${output}" == *"FROM dhi.io/static:20261020-alpine3.23"* ]]
   [[ "${output}" == *"EXPOSE 8080"* ]]
   [[ "${output}" == *"USER 65532:65532"* ]]
   [[ "${output}" == *"HOME=/tmp"* ]]

@@ -92,7 +92,7 @@ ${var.expose_admin_nodeports ? "            nodePort: ${var.gitea_ssh_node_port}
         ingress:
           enabled: false
         image:
-          tag: "1.27.0"
+          tag: "28.5.0"
         strategy:
           type: Recreate
         resources:

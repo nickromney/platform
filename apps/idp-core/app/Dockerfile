@@ -1,4 +1,4 @@
-FROM dhi.io/static:20260413-alpine3.23
+FROM dhi.io/static:20261020-alpine3.23
 
 WORKDIR /app
 

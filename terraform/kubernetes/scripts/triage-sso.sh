@@ -92,7 +92,7 @@ curl_in_cluster() {
   local ns="${2:-default}"
   shift
   shift || true
-  kubectl -n "${ns}" run "${name}" --rm -i --restart=Never --image=curlimages/curl:8.7.1 -- \
+  kubectl -n "${ns}" run "${name}" --rm -i --restart=Never --image=curlimages/curl:8.24.0 -- \
     sh -lc "$*"
 }
 

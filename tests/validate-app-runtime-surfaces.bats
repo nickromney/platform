@@ -29,7 +29,7 @@ write_go_app_fixture() {
   mkdir -p "${root}/apps/${name}/app"
   printf 'module platform.local/%s\n\ngo 1.26\n' "${name}" >"${root}/apps/${name}/app/go.mod"
   cat >"${root}/apps/${name}/app/Dockerfile" <<EOF
-FROM dhi.io/static:20260413-alpine3.23
+FROM dhi.io/static:20261020-alpine3.23
 COPY --chown=65532:65532 .run/zz-test /zz-test
 ${user_line}
 ENTRYPOINT ["/zz-test"]
@@ -1317,7 +1317,7 @@ contract_lines = [
 assert callable(external_runtime_image_ref_contract_violations)
 assert "external_runtime_image_ref_contract_violations" in content
 assert not any("expected_counts =" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
-assert not any("dhi.io/static:20260413-alpine3.23" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
+assert not any("dhi.io/static:20261020-alpine3.23" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
 assert not any("gitea/act_runner:0.4.1" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
 assert not any("POLICY_PROBE_IMAGE" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
 
@@ -1434,7 +1434,7 @@ assert "preload_image_artifact_contract_violations" in content
 assert not any("required_lines =" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 assert not any("retired_lines =" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 assert not any("lock_expectations =" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
-assert not any("dhi.io/static:20260413-alpine3.23" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
+assert not any("dhi.io/static:20261020-alpine3.23" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 assert not any("oven/bun:1.3.13" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 
 print("validated shared preload image artifact helper usage")

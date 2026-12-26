@@ -174,7 +174,7 @@ EOF
 set -euo pipefail
 case "${@: -1}" in
   http://127.0.0.1:5002/v2/) printf '{}' ;;
-  http://127.0.0.1:5002/v2/*/tags/list) printf '{"tags":["v1.21.1","20260413-alpine3.23"]}' ;;
+  http://127.0.0.1:5002/v2/*/tags/list) printf '{"tags":["v1.21.1","20261020-alpine3.23"]}' ;;
   *) exit 1 ;;
 esac
 EOF

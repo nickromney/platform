@@ -187,14 +187,14 @@ EOF
 }
 
 @test "check-version reports the Grafana VictoriaLogs plugin version from Terraform defaults" {
-  run bash -lc "export CHECK_VERSION_LIB_ONLY=1; source '${SCRIPT}'; printf '%s\n' \"\$(tf_default_from_variables grafana_victoria_logs_plugin_version)\" \"\$(tf_default_from_variables grafana_victoria_logs_plugin_sha256)\"; CLUSTER_OK=1; print_observed_latest_row 'grafana victorialogs plugin' \"\$(normalize_semver_like_tag \"\$(tf_default_from_variables grafana_victoria_logs_plugin_version)\")\" 'v0.31.0' 'codebase' 'release tag'"
+  run bash -lc "export CHECK_VERSION_LIB_ONLY=1; source '${SCRIPT}'; printf '%s\n' \"\$(tf_default_from_variables grafana_victoria_logs_plugin_version)\" \"\$(tf_default_from_variables grafana_victoria_logs_plugin_sha256)\"; CLUSTER_OK=1; print_observed_latest_row 'grafana victorialogs plugin' \"\$(normalize_semver_like_tag \"\$(tf_default_from_variables grafana_victoria_logs_plugin_version)\")\" 'v0.36.1' 'codebase' 'release tag'"
 
   [ "${status}" -eq 0 ]
   [ "${#lines[@]}" -eq 3 ]
-  [ "${lines[0]}" = "0.31.0" ]
+  [ "${lines[0]}" = "0.36.1" ]
   [[ "${lines[1]}" =~ ^[0-9a-f]{64}$ ]]
-  [[ "${lines[2]}" == *$'grafana victorialogs plugin\tv0.31.0\tv0.31.0\t'* ]]
-  [[ "${lines[2]}" == *"latest release tag (v0.31.0)"* ]]
+  [[ "${lines[2]}" == *$'grafana victorialogs plugin\tv0.36.1\tv0.36.1\t'* ]]
+  [[ "${lines[2]}" == *"latest release tag (v0.36.1)"* ]]
 }
 
 @test "check-version reports Gitea chart image override as the code tag" {
@@ -384,7 +384,7 @@ EOF
   run bash -lc "export CHECK_VERSION_LIB_ONLY=1; source '${SCRIPT}'; \
     image_catalog_version_check_projection | awk -F '\t' '\$2 == \"sentiment-api\" { print \$1, \$2, \$6 } \$2 == \"grafana-victorialogs\" { print \$1, \$2, \$6 }'; \
     if image_ref_is_internal 'host.lima.internal:5002/platform/sentiment-api:0.1.0'; then echo catalog-local; else echo external; fi; \
-    image_catalog_version_check_status_for_ref 'host.docker.internal:5002/platform/grafana-victorialogs:12.3.1-v0.31.0'"
+    image_catalog_version_check_status_for_ref 'host.docker.internal:5002/platform/grafana-victorialogs:12.4.18-v0.36.1'"
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"workload sentiment-api local"* ]]

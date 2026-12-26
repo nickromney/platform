@@ -4,6 +4,9 @@ postgresql: {enabled: false}
 postgresql-ha: {enabled: false}
 valkey: {enabled: false}
 valkey-cluster: {enabled: false}
+# The chart still defaults to 1.27.0, which has known critical advisories.
+image:
+  tag: "28.5.0"
 strategy:
   type: Recreate
 service:

@@ -1133,7 +1133,7 @@ def keycloak_optimized_image_contract_violations(repo_root: Path) -> tuple[str, 
     violations: list[str] = []
 
     for fragment in (
-        "FROM quay.io/keycloak/keycloak:26.6.4 AS builder",
+        "FROM quay.io/keycloak/keycloak:26.8.3 AS builder",
         "ENV KC_DB=postgres",
         "ENV KC_CACHE=local",
         "RUN /opt/keycloak/bin/kc.sh build",
@@ -1177,7 +1177,7 @@ def keycloak_optimized_image_contract_violations(repo_root: Path) -> tuple[str, 
     else:
         build = keycloak.get("build", {})
         expected_values = {
-            "default_tag": "26.6.4",
+            "default_tag": "26.8.3",
             "build.context": "apps/keycloak",
             "build.dockerfile": "Dockerfile",
         }
@@ -1201,7 +1201,7 @@ def keycloak_optimized_image_contract_violations(repo_root: Path) -> tuple[str, 
     for target, registry_host in target_registry_hosts.items():
         tfvars_path = repo_root / "kubernetes" / target / "targets" / f"{target}.tfvars"
         tfvars = tfvars_path.read_text(encoding="utf-8")
-        expected_image = f"{registry_host}/platform/keycloak:26.6.4"
+        expected_image = f"{registry_host}/platform/keycloak:26.8.3"
         if not re.search(
             rf'(?m)^\s*keycloak_image\s*=\s*"{re.escape(expected_image)}"\s*$',
             tfvars,
@@ -3763,7 +3763,7 @@ def grafana_plugin_catalog_build_input_contract_violations(repo_root: Path) -> t
     expected_build_fields: dict[str, Any] = {
         "grafana_base_image": {
             "source": "docker.io/grafana/grafana",
-            "tag": "12.3.1",
+            "tag": "12.4.18",
             "cache_repo": "platform-cache/grafana-grafana",
         },
         "plugin_fetch_image": {
@@ -3857,7 +3857,7 @@ def grafana_plugin_catalog_build_input_contract_violations(repo_root: Path) -> t
         violations.append(f"grafana-victorialogs fingerprint should not include app sources: {app_sources}")
 
     removed_defaults = (
-        'GRAFANA_IMAGE_TAG="${GRAFANA_IMAGE_TAG:-12.3.1}"',
+        'GRAFANA_IMAGE_TAG="${GRAFANA_IMAGE_TAG:-12.4.18}"',
         'PLUGIN_FETCH_IMAGE_SOURCE="${PLUGIN_FETCH_IMAGE_SOURCE:-docker.io/library/alpine:3.22}"',
         'GRAFANA_BASE_IMAGE_SOURCE="${GRAFANA_BASE_IMAGE_SOURCE:-docker.io/grafana/grafana:${GRAFANA_IMAGE_TAG}}"',
     )
@@ -5686,22 +5686,22 @@ def kubernetes_app_c4_go_runtime_docs_contract_violations(repo_root: Path) -> tu
 def external_runtime_image_ref_expectations() -> dict[str, dict[str, int]]:
     return {
         "apps/sentiment/app/Dockerfile": {
-            "FROM dhi.io/static:20260413-alpine3.23": 1,
+            "FROM dhi.io/static:20261020-alpine3.23": 1,
         },
         "apps/sentiment/compose.yml": {
-            "image: quay.io/keycloak/keycloak:26.6.4": 1,
-            "image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.3@sha256:10a1165743a192e1940b4708fb9647027185ce11a681a1c5519b442ff7f1f561": 1,
+            "image: quay.io/keycloak/keycloak:26.8.3": 1,
+            "image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": 1,
         },
         "apps/subnetcalc/app/Dockerfile": {
-            "FROM dhi.io/static:20260413-alpine3.23": 1,
+            "FROM dhi.io/static:20261020-alpine3.23": 1,
         },
         "terraform/kubernetes/apps/gitea-actions-runner/deployment.yaml": {
-            "image: docker:29.4.3-cli": 1,
+            "image: docker:29.10.2-cli": 1,
             "image: gitea/act_runner:0.4.1": 2,
             "image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5": 1,
         },
         "terraform/kubernetes/scripts/check-security.sh": {
-            'POLICY_PROBE_IMAGE="curlimages/curl:8.19.0"': 1,
+            'POLICY_PROBE_IMAGE="curlimages/curl:8.24.0"': 1,
         },
     }
 
@@ -5735,14 +5735,14 @@ def preload_image_snapshot_files() -> tuple[str, ...]:
 
 def preload_image_required_refs() -> tuple[str, ...]:
     return (
-        "docker:29.4.3-cli",
+        "docker:29.10.2-cli",
         "gitea/act_runner:0.4.1",
         "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
-        "mcr.microsoft.com/playwright:v1.58.2-noble",
+        "mcr.microsoft.com/playwright:v1.66.1-noble",
         "dhi.io/golang:1.26-alpine3.23-dev",
-        "dhi.io/static:20260413-alpine3.23",
-        "docker.io/curlimages/curl:8.19.0",
-        "curlimages/curl:8.19.0",
+        "dhi.io/static:20261020-alpine3.23",
+        "docker.io/curlimages/curl:8.24.0",
+        "curlimages/curl:8.24.0",
     )
 
 
@@ -5761,12 +5761,12 @@ def preload_image_retired_refs() -> tuple[str, ...]:
 
 def preload_image_lock_refs() -> tuple[str, ...]:
     return (
-        "docker:29.4.3-cli",
+        "docker:29.10.2-cli",
         "gitea/act_runner:0.4.1",
         "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
-        "mcr.microsoft.com/playwright:v1.58.2-noble",
-        "docker.io/curlimages/curl:8.19.0",
-        "curlimages/curl:8.19.0",
+        "mcr.microsoft.com/playwright:v1.66.1-noble",
+        "docker.io/curlimages/curl:8.24.0",
+        "curlimages/curl:8.24.0",
     )
 
 
