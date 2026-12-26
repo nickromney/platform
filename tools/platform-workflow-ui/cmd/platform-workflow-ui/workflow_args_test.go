@@ -2,11 +2,17 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	workflowcore "github.com/nickromney/platform/tools/platform-workflow-core"
 )
 
 // The workflow core takes a positional subcommand and a separate --action flag.
@@ -105,42 +111,50 @@ func TestActionTravelsAsAFlagNotAsTheSubcommand(t *testing.T) {
 	}
 }
 
-// options.json states the app-toggle stages twice: as ui_rules.app_toggle_stages
-// and as stages[].app_toggles. The core reads ui_rules first, so a surface that
-// parses the payload but drops ui_rules only agrees with the TUI while the two
-// copies happen to match. This pins the ui_rules path on its own, using a stage
-// that is named ONLY there.
-func TestUIRulesReachTheCore(t *testing.T) {
-	options := optionsPayload{
-		Apps:    []string{"sentiment"},
-		Stages:  []stageOption{{ID: "930", AppToggles: false}},
-		UIRules: uiRules{AppToggleStages: []string{"930"}},
+// The page, the API and the command line all describe the same contract.
+func TestTheBrowserUIServesTheWholeContract(t *testing.T) {
+	root := repoRootForTest(t)
+	options, err := workflowcore.LoadOptions(root)
+	if err != nil {
+		t.Fatalf("load workflow contract: %v", err)
 	}
-	selection := workflowSelection{
-		Variant: "kubernetes/kind",
-		Stage:   "930",
-		Action:  "plan",
-		Apps:    map[string]string{"sentiment": "off"},
+	app := &server{repoRoot: root, options: options}
+
+	response := httptest.NewRecorder()
+	app.apiOptions(response, nil)
+	var served, onDisk any
+	if err := json.Unmarshal(response.Body.Bytes(), &served); err != nil {
+		t.Fatalf("parse /api/options: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "kubernetes", "workflow", "options.json"))
+	if err != nil {
+		t.Fatalf("read workflow contract: %v", err)
+	}
+	if err := json.Unmarshal(data, &onDisk); err != nil {
+		t.Fatalf("parse workflow contract: %v", err)
+	}
+	if !reflect.DeepEqual(served, onDisk) {
+		t.Error("/api/options differs from options.json")
 	}
 
-	args := workflowArgs(options, selection, runSubcommand, "--execute")
-
-	var sawAppOverride bool
-	for i, a := range args {
-		if a == "--app" && i+1 < len(args) && args[i+1] == "sentiment=off" {
-			sawAppOverride = true
+	page := app.page()
+	for _, stage := range options.Stages {
+		if !strings.Contains(page, `<option value="`+stage.ID+`"`) {
+			t.Errorf("the page does not offer stage %s", stage.ID)
 		}
-	}
-	if !sawAppOverride {
-		t.Fatalf("app override dropped: ui_rules.app_toggle_stages did not reach the core; args = %v", args)
+		selection := workflowSelection{Stage: stage.ID, Action: "plan", Apps: map[string]string{"sentiment": "off"}}
+		args := workflowArgs(options, selection, runSubcommand, "--execute")
+		if got := slices.Contains(args, "sentiment=off"); got != stage.AppToggles {
+			t.Errorf("stage %s: app toggle sent = %v, but the contract says %v", stage.ID, got, stage.AppToggles)
+		}
 	}
 }
 
 func TestPreviewAndRunAgreeOnEverythingButTheSubcommand(t *testing.T) {
 	selection := workflowSelection{Variant: "kubernetes/kind", Stage: "700", Action: "plan"}
 
-	preview := workflowArgs(optionsPayload{}, selection, previewSubcommand, "--execute")
-	run := workflowArgs(optionsPayload{}, selection, runSubcommand, "--execute")
+	preview := workflowArgs(workflowcore.Options{}, selection, previewSubcommand, "--execute")
+	run := workflowArgs(workflowcore.Options{}, selection, runSubcommand, "--execute")
 
 	if len(preview) != len(run) {
 		t.Fatalf("preview and run args differ in length: %v vs %v", preview, run)

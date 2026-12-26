@@ -12,7 +12,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
+	workflowcore "github.com/nickromney/platform/tools/platform-workflow-core"
 )
+
+func newModel(t *testing.T, cfg Config) Model {
+	t.Helper()
+	m, err := New(cfg)
+	if err != nil {
+		t.Fatalf("new model: %v", err)
+	}
+	return m
+}
 
 func key(s string) tea.KeyMsg {
 	if s == "enter" {
@@ -83,7 +93,7 @@ func runMsgFromCmd(cmd tea.Cmd, t *testing.T) tea.Msg {
 }
 
 func TestQQuitsImmediately(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	_, cmd := m.Update(key("q"))
 	if cmd == nil {
 		t.Fatalf("expected quit command")
@@ -121,14 +131,57 @@ cat <<'JSON'
 JSON
 `)
 
-	m := New(Config{RepoRoot: repoRoot, WorkflowScript: workflowScript})
+	m := newModel(t, Config{RepoRoot: repoRoot, WorkflowScript: workflowScript})
 	if got := m.options.Variants[0].Label; got != "rendered kind" {
 		t.Fatalf("expected rendered workflow options, got %q", got)
 	}
 }
 
+func TestWorkflowOptionsUseTheFileWhenTheScriptFails(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
+	if err != nil {
+		t.Fatalf("resolve repo root: %v", err)
+	}
+	want, err := workflowcore.LoadOptions(root)
+	if err != nil {
+		t.Fatalf("load workflow contract: %v", err)
+	}
+
+	// Neither directory is the repository, so the file is found from the
+	// configured root or by walking up from the working directory.
+	for name, cfg := range map[string]Config{
+		"configured root":   {RepoRoot: root, WorkflowScript: "/usr/bin/false"},
+		"working directory": {RepoRoot: t.TempDir(), WorkflowScript: "/usr/bin/false"},
+	} {
+		if m := newModel(t, cfg); !reflect.DeepEqual(m.options, want) {
+			t.Errorf("%s: options differ from the contract", name)
+		}
+	}
+}
+
+func TestNewReportsWhyTheOptionsCannotBeLoaded(t *testing.T) {
+	repoRoot := t.TempDir()
+	t.Chdir(repoRoot)
+	cfg := Config{RepoRoot: repoRoot, WorkflowScript: filepath.Join(repoRoot, "workflow.sh")}
+
+	if _, err := New(cfg); err == nil || !strings.Contains(err.Error(), "workflow.sh") {
+		t.Fatalf("want an error naming the workflow script, got %v", err)
+	}
+
+	writeExecutable(t, cfg.WorkflowScript, "#!/bin/sh\necho 'jq not found' >&2\nexit 1\n")
+	if _, err := New(cfg); err == nil || !strings.Contains(err.Error(), "jq not found") {
+		t.Fatalf("want what the workflow script printed, got %v", err)
+	}
+
+	optionsFile := filepath.Join(repoRoot, "kubernetes", "workflow", "options.json")
+	writeExecutable(t, optionsFile, `{"variants": []}`)
+	if _, err := New(cfg); err == nil || !strings.Contains(err.Error(), optionsFile) {
+		t.Fatalf("want an error naming %s, got %v", optionsFile, err)
+	}
+}
+
 func TestEscBacksOutOneScreen(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	if m.screen != screenStage {
 		t.Fatalf("expected stage screen, got %v", m.screen)
@@ -155,7 +208,7 @@ printf 'workflow-should-not-run %s\n' "$*" >&2
 exit 1
 `)
 
-	m := New(Config{WorkflowScript: workflowScript, StatusScript: statusScript})
+	m := newModel(t, Config{WorkflowScript: workflowScript, StatusScript: statusScript})
 	m = choose(m, t, "Status")
 	if m.screen != screenPreview {
 		t.Fatalf("expected status preview screen, got %v", m.screen)
@@ -181,7 +234,7 @@ exit 1
 }
 
 func TestStatusPreviewEscReturnsToTarget(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "Status")
 	if m.screen != screenPreview {
 		t.Fatalf("expected status preview screen, got %v", m.screen)
@@ -198,7 +251,7 @@ func TestStatusPreviewEscReturnsToTarget(t *testing.T) {
 }
 
 func TestResetBuildsCommandWithoutStageOrAppToggles(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "Reset variant")
 
@@ -216,7 +269,7 @@ func TestResetBuildsCommandWithoutStageOrAppToggles(t *testing.T) {
 }
 
 func TestStateResetBuildsCommandWithoutStageOrAppToggles(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "Terraform state reset")
 
@@ -240,13 +293,13 @@ func TestStateResetBuildsCommandWithoutStageOrAppToggles(t *testing.T) {
 }
 
 func TestLocalIDPStageIsNotExposed(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	if hasLabel(m.items(), "950 local-idp") {
 		t.Fatalf("kind must not expose removed local IDP stage")
 	}
 
-	m = New(Config{})
+	m = newModel(t, Config{})
 	m = choose(m, t, "lima")
 	if hasLabel(m.items(), "950 local-idp") {
 		t.Fatalf("lima must not expose removed local IDP stage")
@@ -254,7 +307,7 @@ func TestLocalIDPStageIsNotExposed(t *testing.T) {
 }
 
 func TestStageScreenSupportsDirectShortcuts(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 
 	next, _ := m.Update(key("7"))
@@ -263,7 +316,7 @@ func TestStageScreenSupportsDirectShortcuts(t *testing.T) {
 		t.Fatalf("expected 7 shortcut to select stage 700, got screen=%v stage=%q", m.screen, m.stage)
 	}
 
-	m = New(Config{})
+	m = newModel(t, Config{})
 	m = choose(m, t, "kind")
 	next, _ = m.Update(key("0"))
 	m = next.(Model)
@@ -271,7 +324,7 @@ func TestStageScreenSupportsDirectShortcuts(t *testing.T) {
 		t.Fatalf("expected 0 shortcut to be ignored, got screen=%v stage=%q", m.screen, m.stage)
 	}
 
-	m = New(Config{})
+	m = newModel(t, Config{})
 	m = choose(m, t, "lima")
 	next, _ = m.Update(key("0"))
 	m = next.(Model)
@@ -281,7 +334,7 @@ func TestStageScreenSupportsDirectShortcuts(t *testing.T) {
 }
 
 func TestStageScreenSupportsResetShortcuts(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 
 	next, cmd := m.Update(key("r"))
@@ -290,7 +343,7 @@ func TestStageScreenSupportsResetShortcuts(t *testing.T) {
 		t.Fatalf("expected r shortcut to preview reset, screen=%v action=%q cmd=%v", m.screen, m.action, cmd)
 	}
 
-	m = New(Config{})
+	m = newModel(t, Config{})
 	m = choose(m, t, "kind")
 	next, cmd = m.Update(key("t"))
 	m = next.(Model)
@@ -300,7 +353,7 @@ func TestStageScreenSupportsResetShortcuts(t *testing.T) {
 }
 
 func TestApplyGetsAutoApproveAndPlanDoesNot(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "apply")
@@ -310,7 +363,7 @@ func TestApplyGetsAutoApproveAndPlanDoesNot(t *testing.T) {
 		t.Fatalf("apply preview should include auto approve: %#v", got)
 	}
 
-	m = New(Config{})
+	m = newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "plan")
@@ -330,7 +383,7 @@ func TestAppTogglesOnlyAppearForAppStages(t *testing.T) {
 		"500 gitea",
 		"600 policies",
 	} {
-		m := New(Config{})
+		m := newModel(t, Config{})
 		m = choose(m, t, "kind")
 		m = choose(m, t, stage)
 		next, cmd := selectLabel(m, t, "apply")
@@ -346,7 +399,7 @@ func TestAppTogglesOnlyAppearForAppStages(t *testing.T) {
 		}
 	}
 
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "apply")
@@ -359,7 +412,7 @@ func TestAppTogglesOnlyAppearForAppStages(t *testing.T) {
 }
 
 func TestViewHasSingleHeaderAndFooterHints(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	view := m.View()
 	if count := stringCount(view, "Platform TUI"); count != 1 {
 		t.Fatalf("expected one header, got %d in %q", count, view)
@@ -372,68 +425,8 @@ func TestViewHasSingleHeaderAndFooterHints(t *testing.T) {
 	}
 }
 
-// fallbackWorkflowOptions() hardcodes the variant, stage, action and app
-// catalogue that the workflow contract also declares. When the core is
-// unreachable the TUI serves that copy, so drift shows up as a silently stale
-// menu rather than an error. Unlike the bundle test above, this one compares
-// two independent sources and can actually fail.
-func TestFallbackWorkflowOptionsMatchesContract(t *testing.T) {
-	root, err := filepath.Abs(filepath.Join("..", "..", "..", ".."))
-	if err != nil {
-		t.Fatalf("resolve repo root: %v", err)
-	}
-	data, err := os.ReadFile(filepath.Join(root, "kubernetes", "workflow", "options.json"))
-	if err != nil {
-		t.Fatalf("read workflow contract: %v", err)
-	}
-
-	var contract struct {
-		Variants []struct {
-			ID string `json:"id"`
-		} `json:"variants"`
-		Stages []struct {
-			ID string `json:"id"`
-		} `json:"stages"`
-		Actions []string `json:"actions"`
-		Apps    []string `json:"apps"`
-	}
-	if err := json.Unmarshal(data, &contract); err != nil {
-		t.Fatalf("parse workflow contract: %v", err)
-	}
-
-	fb := fallbackWorkflowOptions()
-
-	var fbStages []string
-	for _, s := range fb.Stages {
-		fbStages = append(fbStages, s.ID)
-	}
-	var contractStages []string
-	for _, s := range contract.Stages {
-		contractStages = append(contractStages, s.ID)
-	}
-	if !reflect.DeepEqual(fbStages, contractStages) {
-		t.Errorf("fallback stage ladder has drifted from the contract:\n  fallback: %v\n  contract: %v", fbStages, contractStages)
-	}
-
-	var fbVariants []string
-	for _, v := range fb.Variants {
-		fbVariants = append(fbVariants, v.ID)
-	}
-	var contractVariants []string
-	for _, v := range contract.Variants {
-		contractVariants = append(contractVariants, v.ID)
-	}
-	if !reflect.DeepEqual(fbVariants, contractVariants) {
-		t.Errorf("fallback variants have drifted from the contract:\n  fallback: %v\n  contract: %v", fbVariants, contractVariants)
-	}
-
-	if len(contract.Apps) > 0 && !reflect.DeepEqual(fb.Apps, contract.Apps) {
-		t.Errorf("fallback apps have drifted from the contract:\n  fallback: %v\n  contract: %v", fb.Apps, contract.Apps)
-	}
-}
-
 func TestPresetBundleAddsWorkflowArgs(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "900 sso")
 	m = choose(m, t, "Preset bundle")
@@ -511,12 +504,11 @@ func guidedSurfaceProfiles(t *testing.T) map[string]map[string]string {
 // Verified by drifting options.json and watching it still pass. What it does
 // assert is that selecting a bundle in the TUI actually applies that bundle's
 // presets to the outgoing args, which is real behaviour and was worth keeping
-// from the test this replaced. The drift check that CAN fail is
-// TestFallbackWorkflowOptionsMatchesContract below.
+// from the test this replaced.
 func TestPresetBundleSelectionAppliesContractPresets(t *testing.T) {
 	for label, presets := range guidedSurfaceProfiles(t) {
 		t.Run(label, func(t *testing.T) {
-			m := New(Config{})
+			m := newModel(t, Config{})
 			m = choose(m, t, "kind")
 			m = choose(m, t, "900 sso")
 			m = choose(m, t, "Preset bundle")
@@ -545,7 +537,7 @@ func appDefaultLabel(app string, enabled bool) string {
 }
 
 func TestDetailedPresetAndCustomOverridesFoldBackFromBrowserUI(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m.variant = "lima"
 	m.stage = "900"
 	m.action = "plan"
@@ -568,7 +560,7 @@ func TestDetailedPresetAndCustomOverridesFoldBackFromBrowserUI(t *testing.T) {
 }
 
 func TestViewShowsInlineStageAndAppToggleHints(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	if !containsString(m.View(), "1 selects 100 cluster") {
 		t.Fatalf("expected selected stage shortcut hint, got %q", m.View())
@@ -579,7 +571,7 @@ func TestViewShowsInlineStageAndAppToggleHints(t *testing.T) {
 		t.Fatalf("expected stage 700 app toggle hint, got %q", m.View())
 	}
 
-	m = New(Config{})
+	m = newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "600 policies")
 	m.cursor = indexOfLabel(m.items(), "apply")
@@ -590,7 +582,7 @@ func TestViewShowsInlineStageAndAppToggleHints(t *testing.T) {
 		t.Fatalf("stage/action hints must not mention removed 950 stage, got %q", m.View())
 	}
 
-	m = New(Config{})
+	m = newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m.cursor = indexOfLabel(m.items(), "apply")
@@ -600,7 +592,7 @@ func TestViewShowsInlineStageAndAppToggleHints(t *testing.T) {
 }
 
 func TestIntermediateScreensHaveExplicitBackAndQuit(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "plan")
@@ -636,7 +628,7 @@ func TestPreviewCommandIsStyled(t *testing.T) {
 		lipgloss.SetColorProfile(termenv.Ascii)
 	})
 
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m.screen = screenPreview
 	m.previewCommand = "make -C kubernetes/kind 100 plan"
 
@@ -664,7 +656,7 @@ exit 2
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "plan")
@@ -712,7 +704,7 @@ esac
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "plan")
@@ -752,7 +744,7 @@ esac
 }
 
 func TestRunOutputViewportScrollsAndFollows(t *testing.T) {
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m.screen = screenPreview
 	m.Update(tea.WindowSizeMsg{Width: 90, Height: 24})
 	m.autoFollow = true
@@ -818,7 +810,7 @@ esac
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	next, cmd := selectLabel(m, t, "Reset variant")
 	m = next
@@ -861,7 +853,7 @@ esac
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "500 gitea")
 	next, cmd := selectLabel(m, t, "apply")
@@ -918,7 +910,7 @@ esac
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "600 policies")
 	next, cmd := selectLabel(m, t, "apply")
@@ -957,7 +949,7 @@ esac
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "plan")
@@ -1007,7 +999,7 @@ esac
 
 func TestElapsedTickRefreshesRunningView(t *testing.T) {
 	started := time.Date(2026, 5, 2, 12, 0, 0, 0, time.UTC)
-	m := New(Config{})
+	m := newModel(t, Config{})
 	m.screen = screenPreview
 	m.previewCommand = "make -C kubernetes/kind 900 apply"
 	m.running = true
@@ -1043,7 +1035,7 @@ esac
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "700 app repos")
 	m = choose(m, t, "plan")
@@ -1099,7 +1091,7 @@ esac
 		t.Fatalf("write workflow stub: %v", err)
 	}
 
-	m := New(Config{WorkflowScript: script})
+	m := newModel(t, Config{WorkflowScript: script})
 	m = choose(m, t, "kind")
 	m = choose(m, t, "600 policies")
 	next, cmd := selectLabel(m, t, "plan")

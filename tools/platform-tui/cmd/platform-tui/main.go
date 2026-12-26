@@ -46,11 +46,15 @@ func main() {
 		return
 	}
 
-	model := tui.New(tui.Config{
+	model, err := tui.New(tui.Config{
 		RepoRoot:       repoRoot,
 		WorkflowScript: workflowScript,
 		StatusScript:   statusScript,
 	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "platform-tui: %v\n", err)
+		os.Exit(1)
+	}
 	if _, err := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion()).Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "platform-tui: %v\n", err)
 		os.Exit(1)

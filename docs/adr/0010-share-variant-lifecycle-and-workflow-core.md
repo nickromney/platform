@@ -44,8 +44,8 @@ local variants share, parameterised by variables the adapters set
 once, as `stack_tfvar_common` / `stack_tfvar_args` / `stack_tfvar_args_full`.
 
 **Go layer.** `tools/platform-workflow-core` is an exported module both guided
-surfaces import. It owns `Args`, `AppDefault`, `ActionUsesAutoApprove`,
-`HiddenFromActionDropdown`, and the streaming `Run`. The subcommand is a
+surfaces import. It owns `LoadOptions`, `Args`, `AppDefault`,
+`ActionUsesAutoApprove`, `HiddenFromActionDropdown`, and the streaming `Run`. The subcommand is a
 parameter distinct from `Selection.Action`, and each surface names it with a
 package-level constant rather than passing a variable through.
 
@@ -57,9 +57,8 @@ Two rules bound the extraction:
 
 - A body with more than three real differences between variants stays in the
   adapter. Shared does not mean identical-by-force.
-- Both surfaces must feed the core the same `options.json` facts. A surface that
-  parses the payload but drops a field agrees with the other one only by
-  coincidence.
+- Only the core knows the shape of `options.json`. Both surfaces take its
+  `Options` value and hand it back unchanged, so neither can drop a field.
 
 ## Consequences
 
@@ -69,16 +68,18 @@ Two rules bound the extraction:
   produces.
 - New shared surface needs new guards, because the compiler does not check Make
   variables or JSON field presence. `tests/variant-contracts.bats` pins the
-  tfvar order and the shared lifecycle; `TestUIRulesReachTheCore` pins the
-  `ui_rules` path that `stages[].app_toggles` would otherwise mask.
+  tfvar order and the shared lifecycle; `TestLoadOptionsReadsEveryFieldOfTheContract`
+  fails when a field the core declares is missing from `options.json`.
 - Extraction moved code out of files that grep-based tests asserted on. Those
   tests must be repointed at the new home in the same change, and should assert
   the *intent* rather than a literal that parameterisation will delete — the
   failure mode `kubernetes/kind/tests/gitops-refresh.bats` already records.
-- `options.json` still states the app-toggle stages twice (`ui_rules.
-  app_toggle_stages` and `stages[].app_toggles`). Both copies are now consumed
-  identically by both surfaces, but the duplication itself is unresolved and is
-  the next thing to collapse.
+- `options.json` states the app-toggle stages once, in `stages[].app_toggles`.
+  Until 2026-12-26 `ui_rules.app_toggle_stages` repeated them. The actions are
+  still stated twice, in `ui_rules.app_toggle_actions` and
+  `action_metadata[].supports_app_toggles`.
+- The TUI has no built-in copy of the options. If neither the workflow script nor
+  `options.json` can supply them, it reports why and exits.
 - Adapter hook variables default to empty. Both current adapters set every hook
   and `.DEFAULT_GOAL := help`, so a missed hook degrades to printing help; a
   third variant should still set them explicitly.
@@ -99,6 +100,7 @@ Two rules bound the extraction:
 - The tfvar resolution order and the shared lifecycle are stated once: `tests/variant-contracts.bats` — "kind and lima resolve tfvars through one shared order"; "kind and lima share the state-reset lifecycle"; "kind and lima share check-kubeconfig lint and gitea-sync"
 - Both guided surfaces build argv through `tools/platform-workflow-core`: `tests/adr-claims.bats` — "ADR 0010: both guided surfaces build workflow argv through the shared core"
 - The subcommand is never the action: `tests/adr-claims.bats` — "ADR 0010: no guided surface passes the action where the subcommand goes"; and `tools/platform-workflow-ui/cmd/platform-workflow-ui/workflow_args_test.go` — "TestActionTravelsAsAFlagNotAsTheSubcommand"; "TestRunSubcommandIsAcceptedByTheCoreForEveryAction"
-- Both surfaces feed the core the same `options.json` facts: `tools/platform-workflow-ui/cmd/platform-workflow-ui/workflow_args_test.go` — "TestUIRulesReachTheCore"; and `tools/platform-workflow-core/args_test.go` — "TestArgsPreviewMatchesTUIContract"
+- Only the core knows the shape of `options.json`: `tests/adr-claims.bats` — "ADR 0010: only the workflow core declares the shape of options.json"; and `tools/platform-workflow-core/options_test.go` — "TestLoadOptionsReadsEveryFieldOfTheContract"
+- The app-toggle stages are stated once: `tools/platform-workflow-core/options_test.go` — "TestAppTogglesStartAtStage700"
 - Not mechanically checked: the rule that a body with more than three real differences stays in the adapter. Counting "real differences" is a judgement.
 - Differs from the text above: only the browser UI names the subcommand with package-level constants. The TUI passes string literals at its two call sites; the check accepts either and rejects a variable.

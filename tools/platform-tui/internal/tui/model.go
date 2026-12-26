@@ -41,80 +41,6 @@ type menuItem struct {
 	Value string
 }
 
-type workflowOptions struct {
-	Variants              []variantOption        `json:"variants"`
-	Stages                []stageOption          `json:"stages"`
-	ActionMetadata        []actionOption         `json:"action_metadata"`
-	Apps                  []string               `json:"apps"`
-	AppMetadata           []appOption            `json:"app_metadata"`
-	Presets               []presetOption         `json:"presets"`
-	GuidedSurfaceProfiles []guidedSurfaceProfile `json:"guided_surface_profiles"`
-	UIRules               uiRules                `json:"ui_rules"`
-}
-
-type variantOption struct {
-	ID                string `json:"id"`
-	Path              string `json:"path"`
-	Label             string `json:"label"`
-	GuidedLabel       string `json:"guided_label"`
-	GuidedDescription string `json:"guided_description"`
-}
-
-type stageOption struct {
-	ID             string `json:"id"`
-	Label          string `json:"label"`
-	Shortcut       string `json:"shortcut"`
-	AppToggles     bool   `json:"app_toggles"`
-	GuidedHint     string `json:"guided_hint"`
-	StageDeltaHint string `json:"stage_delta_hint"`
-}
-
-type actionOption struct {
-	ID                 string `json:"id"`
-	Label              string `json:"label"`
-	GuidedLabel        string `json:"guided_label"`
-	GuidedDescription  string `json:"guided_description"`
-	UsesAutoApprove    bool   `json:"uses_auto_approve"`
-	SupportsAppToggles bool   `json:"supports_app_toggles"`
-}
-
-type appOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-type guidedSurfaceProfile struct {
-	ID          string            `json:"id"`
-	Label       string            `json:"label"`
-	Variant     string            `json:"variant"`
-	Stage       string            `json:"stage"`
-	Presets     map[string]string `json:"presets"`
-	Description string            `json:"description"`
-}
-
-type presetOption struct {
-	ID      string                 `json:"id"`
-	Group   string                 `json:"group"`
-	Overlay map[string]interface{} `json:"overlay"`
-}
-
-type uiRules struct {
-	GuidedProfileOrder     []string              `json:"guided_profile_order"`
-	GuidedActionOrder      []string              `json:"guided_action_order"`
-	AppToggleStages        []string              `json:"app_toggle_stages"`
-	AppToggleActions       []string              `json:"app_toggle_actions"`
-	AppToggleHiddenHint    string                `json:"app_toggle_hidden_hint"`
-	AppToggleAvailableHint string                `json:"app_toggle_available_hint"`
-	NextApplyStages        map[string][]string   `json:"next_apply_stages_by_stage"`
-	PlatformSurfaces       []platformSurfaceFact `json:"platform_surfaces"`
-}
-
-type platformSurfaceFact struct {
-	Name  string `json:"name"`
-	Kind  string `json:"kind"`
-	Stage string `json:"stage"`
-}
-
 var commandPreviewStyle = lipgloss.NewStyle().
 	Bold(true).
 	Foreground(lipgloss.Color("81"))
@@ -142,7 +68,7 @@ type elapsedTickMsg time.Time
 
 type Model struct {
 	cfg     Config
-	options workflowOptions
+	options workflowcore.Options
 
 	screen screen
 	cursor int
@@ -180,123 +106,82 @@ type Model struct {
 	height         int
 }
 
-func New(cfg Config) Model {
+// New returns an error when neither the workflow script nor options.json can say
+// which variants, stages and actions exist: there is nothing to choose from.
+func New(cfg Config) (Model, error) {
 	if strings.TrimSpace(cfg.WorkflowScript) == "" {
 		cfg.WorkflowScript = "scripts/platform-workflow.sh"
 	}
 	if strings.TrimSpace(cfg.StatusScript) == "" {
 		cfg.StatusScript = "scripts/platform-status.sh"
 	}
+	options, err := loadWorkflowOptions(cfg)
+	if err != nil {
+		return Model{}, err
+	}
 	outputViewport := viewport.New(76, 8)
 	outputViewport.Style = outputViewportStyle
 	return Model{
 		cfg:            cfg,
-		options:        loadWorkflowOptions(cfg),
+		options:        options,
 		screen:         screenTarget,
 		appOverrides:   map[string]string{},
 		outputViewport: outputViewport,
 		autoFollow:     true,
 		width:          80,
 		height:         24,
-	}
+	}, nil
 }
 
-func loadWorkflowOptions(cfg Config) workflowOptions {
-	if options, ok := loadWorkflowOptionsFromScript(cfg); ok {
-		return options
+// loadWorkflowOptions prefers the options that the workflow script renders, which
+// carry the variant contracts, and falls back to the checked-in file.
+func loadWorkflowOptions(cfg Config) (workflowcore.Options, error) {
+	options, err := loadWorkflowOptionsFromScript(cfg)
+	if err == nil {
+		return options, nil
 	}
-	for _, path := range workflowOptionsPaths(cfg) {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			continue
+	errs := []error{fmt.Errorf("%s: %w", cfg.WorkflowScript, err)}
+	for _, root := range workflowOptionsRoots(cfg) {
+		options, err := workflowcore.LoadOptions(root)
+		if err == nil {
+			return options, nil
 		}
-		if options, ok := parseWorkflowOptions(data); ok {
-			return options
+		if !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
 		}
 	}
-	return fallbackWorkflowOptions()
+	return workflowcore.Options{}, fmt.Errorf("cannot load the workflow options: %w", errors.Join(errs...))
 }
 
-func workflowOptionsPaths(cfg Config) []string {
-	rel := filepath.Join("kubernetes", "workflow", "options.json")
-	paths := []string{}
+// workflowOptionsRoots lists the directories to try as the repository root: the
+// configured one, then the working directory and each of its parents.
+func workflowOptionsRoots(cfg Config) []string {
+	var roots []string
 	if strings.TrimSpace(cfg.RepoRoot) != "" {
-		paths = append(paths, filepath.Join(cfg.RepoRoot, rel))
+		roots = append(roots, cfg.RepoRoot)
 	}
-	paths = append(paths, rel)
-	if cwd, err := os.Getwd(); err == nil {
-		for dir := cwd; ; dir = filepath.Dir(dir) {
-			paths = append(paths, filepath.Join(dir, rel))
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
+	dir, err := os.Getwd()
+	if err != nil {
+		return append(roots, ".")
+	}
+	for ; ; dir = filepath.Dir(dir) {
+		roots = append(roots, dir)
+		if dir == filepath.Dir(dir) {
+			return roots
 		}
 	}
-	return paths
 }
 
-func parseWorkflowOptions(data []byte) (workflowOptions, bool) {
-	var options workflowOptions
-	if err := json.Unmarshal(data, &options); err != nil {
-		return workflowOptions{}, false
-	}
-	if len(options.Variants) == 0 || len(options.Stages) == 0 || len(options.ActionMetadata) == 0 {
-		return workflowOptions{}, false
-	}
-	if len(options.Apps) == 0 {
-		options.Apps = []string{"sentiment", "subnetcalc"}
-	}
-	return options, true
-}
-
-func loadWorkflowOptionsFromScript(cfg Config) (workflowOptions, bool) {
+func loadWorkflowOptionsFromScript(cfg Config) (workflowcore.Options, error) {
 	cmd := exec.Command(cfg.WorkflowScript, "options", "--execute", "--output", "json")
 	if strings.TrimSpace(cfg.RepoRoot) != "" {
 		cmd.Dir = cfg.RepoRoot
 	}
 	out, err := cmd.Output()
 	if err != nil {
-		return workflowOptions{}, false
+		return workflowcore.Options{}, commandErr(err, nil)
 	}
-	return parseWorkflowOptions(out)
-}
-
-func fallbackWorkflowOptions() workflowOptions {
-	return workflowOptions{
-		Variants: []variantOption{
-			{ID: "kind", Path: "kubernetes/kind", Label: "kind"},
-			{ID: "lima", Path: "kubernetes/lima", Label: "lima"},
-		},
-		Stages: []stageOption{
-			{ID: "100", Label: "cluster", Shortcut: "1", GuidedHint: "1 selects 100 cluster: create or inspect the base local cluster."},
-			{ID: "200", Label: "cilium", Shortcut: "2", GuidedHint: "2 selects 200 cilium: install networking before higher platform services."},
-			{ID: "300", Label: "hubble", Shortcut: "3", GuidedHint: "3 selects 300 hubble: add Cilium observability."},
-			{ID: "400", Label: "argocd", Shortcut: "4", GuidedHint: "4 selects 400 argocd: install GitOps control plane."},
-			{ID: "500", Label: "gitea", Shortcut: "5", GuidedHint: "5 selects 500 gitea: add the internal Git server."},
-			{ID: "600", Label: "policies", Shortcut: "6", GuidedHint: "6 selects 600 policies: apply cluster policies before app repos."},
-			{ID: "700", Label: "app-repos", Shortcut: "7", AppToggles: true, GuidedHint: "7 selects 700 app repos: app toggles start here because app repos exist."},
-			{ID: "800", Label: "observability", Shortcut: "8", AppToggles: true, GuidedHint: "8 selects 800 observability: app toggles remain available for workload coverage."},
-			{ID: "900", Label: "sso", Shortcut: "9", AppToggles: true, GuidedHint: "9 selects 900 sso: app toggles remain available for end-to-end local apps."},
-		},
-		ActionMetadata: []actionOption{
-			{ID: "readiness", Label: "readiness"},
-			{ID: "plan", Label: "plan", SupportsAppToggles: true},
-			{ID: "apply", Label: "apply", UsesAutoApprove: true, SupportsAppToggles: true},
-			{ID: "status", Label: "status"},
-			{ID: "show-urls", Label: "show-urls"},
-			{ID: "check-health", Label: "check-health", SupportsAppToggles: true},
-			{ID: "check-security", Label: "check-security", SupportsAppToggles: true},
-			{ID: "check-rbac", Label: "check-rbac", SupportsAppToggles: true},
-		},
-		Apps: []string{"sentiment", "subnetcalc"},
-		UIRules: uiRules{
-			AppToggleStages:        []string{"700", "800", "900", "920"},
-			AppToggleActions:       []string{"plan", "apply", "check-health", "check-security", "check-rbac"},
-			AppToggleHiddenHint:    "Stages 100-600 hide app toggles because apps are not contained until stage 700.",
-			AppToggleAvailableHint: "App overrides are offered only from stage 700 onward, after app repositories exist.",
-		},
-	}
+	return workflowcore.ParseOptions(out)
 }
 
 func (m Model) Init() tea.Cmd {
@@ -660,7 +545,7 @@ func (m Model) items() []menuItem {
 		return withNavigation(items)
 	case screenPreset:
 		items := make([]menuItem, 0, len(m.options.GuidedSurfaceProfiles))
-		profilesByID := make(map[string]guidedSurfaceProfile, len(m.options.GuidedSurfaceProfiles))
+		profilesByID := make(map[string]workflowcore.GuidedSurfaceProfile, len(m.options.GuidedSurfaceProfiles))
 		for _, profile := range m.options.GuidedSurfaceProfiles {
 			profilesByID[profile.ID] = profile
 		}
@@ -1125,24 +1010,6 @@ func (m Model) stageHint(item menuItem) string {
 		}
 	}
 	switch item.Value {
-	case "100":
-		return "1 selects 100 cluster: create or inspect the base local cluster."
-	case "200":
-		return "2 selects 200 cilium: install networking before higher platform services."
-	case "300":
-		return "3 selects 300 hubble: add Cilium observability."
-	case "400":
-		return "4 selects 400 argocd: install GitOps control plane."
-	case "500":
-		return "5 selects 500 gitea: add the internal Git server."
-	case "600":
-		return "6 selects 600 policies: apply cluster policies before app repos."
-	case "700":
-		return "7 selects 700 app repos: app toggles start here because app repos exist."
-	case "800":
-		return "8 selects 800 observability: app toggles remain available for workload coverage."
-	case "900":
-		return "9 selects 900 sso: app toggles remain available for end-to-end local apps."
 	case "reset":
 		return "r resets the selected variant through the workflow script."
 	case "state-reset":
@@ -1160,18 +1027,18 @@ func (m Model) actionHint(item menuItem) string {
 		return "Choose optional preset overlays before selecting plan, apply, or a read-only helper."
 	}
 	if !m.hasAppToggles() {
-		return fmt.Sprintf("%s on stage %s skips app toggles; %s", item.Label, m.stageDisplay(m.stage), appToggleStageSummary(m.options.UIRules.AppToggleStages))
+		return fmt.Sprintf("%s on stage %s skips app toggles; %s", item.Label, m.stageDisplay(m.stage), appToggleStageSummary(workflowcore.AppToggleStages(m.options)))
 	}
 	return fmt.Sprintf("%s on stage %s can include app toggle overrides before preview.", item.Label, m.stageDisplay(m.stage))
 }
 
-func (m Model) stageOption(stageID string) (stageOption, bool) {
+func (m Model) stageOption(stageID string) (workflowcore.StageOption, bool) {
 	for _, stage := range m.options.Stages {
 		if stage.ID == stageID {
 			return stage, true
 		}
 	}
-	return stageOption{}, false
+	return workflowcore.StageOption{}, false
 }
 
 func appToggleStageSummary(stages []string) string {

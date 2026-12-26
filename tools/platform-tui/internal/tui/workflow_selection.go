@@ -5,7 +5,7 @@ import (
 )
 
 type WorkflowSelection struct {
-	Options                  workflowOptions
+	Options                  workflowcore.Options
 	Variant                  string
 	Stage                    string
 	Action                   string
@@ -18,30 +18,6 @@ type WorkflowSelection struct {
 	PresetAppSet             string
 	CustomWorkerCount        string
 	CustomNodeImage          string
-}
-
-func (s WorkflowSelection) coreOptions() workflowcore.Options {
-	options := workflowcore.Options{
-		Apps: append([]string(nil), s.Options.Apps...),
-		UIRules: workflowcore.UIRules{
-			AppToggleStages:  append([]string(nil), s.Options.UIRules.AppToggleStages...),
-			AppToggleActions: append([]string(nil), s.Options.UIRules.AppToggleActions...),
-		},
-	}
-	for _, stage := range s.Options.Stages {
-		options.Stages = append(options.Stages, workflowcore.StageOption{ID: stage.ID, AppToggles: stage.AppToggles})
-	}
-	for _, action := range s.Options.ActionMetadata {
-		options.ActionMetadata = append(options.ActionMetadata, workflowcore.ActionOption{
-			ID:                 action.ID,
-			UsesAutoApprove:    action.UsesAutoApprove,
-			SupportsAppToggles: action.SupportsAppToggles,
-		})
-	}
-	for _, preset := range s.Options.Presets {
-		options.Presets = append(options.Presets, workflowcore.PresetOption{Group: preset.Group, ID: preset.ID, Overlay: preset.Overlay})
-	}
-	return options
 }
 
 func (s WorkflowSelection) coreSelection() workflowcore.Selection {
@@ -72,7 +48,7 @@ func (s WorkflowSelection) coreSelection() workflowcore.Selection {
 }
 
 func (s WorkflowSelection) WorkflowArgs(subcommand string) []string {
-	args := workflowcore.Args(s.coreOptions(), s.coreSelection(), subcommand, "--execute")
+	args := workflowcore.Args(s.Options, s.coreSelection(), subcommand, "--execute")
 	if subcommand == "preview" {
 		args = append(args[:2], append([]string{"--output", "json"}, args[2:]...)...)
 	}
@@ -80,11 +56,11 @@ func (s WorkflowSelection) WorkflowArgs(subcommand string) []string {
 }
 
 func (s WorkflowSelection) AppDefault(app string) bool {
-	return workflowcore.AppDefault(s.coreOptions(), s.coreSelection(), app)
+	return workflowcore.AppDefault(s.Options, s.coreSelection(), app)
 }
 
 func (s WorkflowSelection) HasAppToggles() bool {
-	return workflowcore.HasAppToggles(s.coreOptions(), s.Stage)
+	return workflowcore.HasAppToggles(s.Options, s.Stage)
 }
 
 func (s WorkflowSelection) ActionSupportsAppToggles(action string) bool {
@@ -102,5 +78,5 @@ func (s WorkflowSelection) ActionSupportsAppToggles(action string) bool {
 }
 
 func (s WorkflowSelection) ActionUsesAutoApprove(action string) bool {
-	return workflowcore.ActionUsesAutoApprove(s.coreOptions(), action)
+	return workflowcore.ActionUsesAutoApprove(s.Options, action)
 }

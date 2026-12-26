@@ -21,67 +21,6 @@ import (
 	workflowcore "github.com/nickromney/platform/tools/platform-workflow-core"
 )
 
-type optionsPayload struct {
-	Variants       []variantOption `json:"variants"`
-	Stages         []stageOption   `json:"stages"`
-	ActionMetadata []actionOption  `json:"action_metadata"`
-	Apps           []string        `json:"apps"`
-	AppMetadata    []labelOption   `json:"app_metadata"`
-	PresetGroups   []presetGroup   `json:"preset_groups"`
-	Presets        []presetOption  `json:"presets"`
-	UIRules        uiRules         `json:"ui_rules"`
-	Raw            map[string]any  `json:"-"`
-}
-
-// uiRules carries the app-toggle rules into the shared workflow core. Both
-// surfaces must feed the core the same facts, or they compute different argv
-// for the same selection -- which is the drift this module exists to prevent.
-// The fields duplicate stages[].app_toggles today; see docs/ddd/ubiquitous-language.md.
-type uiRules struct {
-	AppToggleStages  []string `json:"app_toggle_stages"`
-	AppToggleActions []string `json:"app_toggle_actions"`
-}
-
-type variantOption struct {
-	ID                string `json:"id"`
-	Path              string `json:"path"`
-	Label             string `json:"label"`
-	GuidedLabel       string `json:"guided_label"`
-	GuidedDescription string `json:"guided_description"`
-}
-
-type stageOption struct {
-	ID                string `json:"id"`
-	Label             string `json:"label"`
-	GuidedDescription string `json:"guided_description"`
-	AppToggles        bool   `json:"app_toggles"`
-}
-
-type actionOption struct {
-	ID                 string `json:"id"`
-	Label              string `json:"label"`
-	UsesAutoApprove    bool   `json:"uses_auto_approve"`
-	SupportsAppToggles bool   `json:"supports_app_toggles"`
-}
-
-type labelOption struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-}
-
-type presetGroup struct {
-	ID      string   `json:"id"`
-	Label   string   `json:"label"`
-	Presets []string `json:"presets"`
-}
-
-type presetOption struct {
-	Group   string         `json:"group"`
-	ID      string         `json:"id"`
-	Label   string         `json:"label"`
-	Overlay map[string]any `json:"overlay"`
-}
-
 type workflowSelection struct {
 	Variant         string
 	Stage           string
@@ -97,7 +36,7 @@ type workflowSelection struct {
 
 type server struct {
 	repoRoot string
-	options  optionsPayload
+	options  workflowcore.Options
 	csrf     string
 	jobs     *jobStore
 	history  *historyStore
@@ -155,7 +94,7 @@ func main() {
 		root = filepath.Clean(filepath.Join(wd, "..", ".."))
 	}
 
-	options, err := loadOptions(root)
+	options, err := workflowcore.LoadOptions(root)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -450,7 +389,7 @@ func (s *server) jobFragment(job *workflowJob) string {
 	return fmt.Sprintf(`<section id="job-panel" class="card"%s><h2>Run %s</h2><pre class="output">%s</pre></section>`, poll, html.EscapeString(status), html.EscapeString(strings.Join(job.Output, "\n")))
 }
 
-func selectionFromForm(options optionsPayload, r *http.Request) workflowSelection {
+func selectionFromForm(options workflowcore.Options, r *http.Request) workflowSelection {
 	action := first(r.Form.Get("action"), "apply")
 	selection := workflowSelection{
 		Variant:         first(r.Form.Get("variant"), "kubernetes/kind"),
@@ -459,7 +398,7 @@ func selectionFromForm(options optionsPayload, r *http.Request) workflowSelectio
 		Apps:            map[string]string{},
 		Presets:         map[string]string{},
 		CustomOverrides: map[string]string{},
-		AutoApprove:     truthy(r.Form.Get("auto_approve")) || actionUsesAutoApprove(options, action),
+		AutoApprove:     truthy(r.Form.Get("auto_approve")) || workflowcore.ActionUsesAutoApprove(options, action),
 		Command:         r.Form.Get("command"),
 		DryRun:          truthy(r.Form.Get("dry_run")),
 		Source:          first(r.Form.Get("source"), "dropdowns"),
@@ -489,14 +428,14 @@ const (
 // workflowCommand builds the full argv for one workflow-core invocation. Both
 // the preview path and the run path go through here so that the subcommand is
 // chosen in exactly one place.
-func workflowCommand(repoRoot string, options optionsPayload, selection workflowSelection, subcommand, standardFlag string) []string {
+func workflowCommand(repoRoot string, options workflowcore.Options, selection workflowSelection, subcommand, standardFlag string) []string {
 	return append(
 		[]string{filepath.Join(repoRoot, "scripts", "platform-workflow.sh")},
 		workflowArgs(options, selection, subcommand, standardFlag)...,
 	)
 }
 
-func workflowArgs(options optionsPayload, selection workflowSelection, subcommand, standardFlag string) []string {
+func workflowArgs(options workflowcore.Options, selection workflowSelection, subcommand, standardFlag string) []string {
 	presets := map[string]string{}
 	for field, value := range selection.Presets {
 		presets[strings.TrimPrefix(field, "preset_")] = value
@@ -517,27 +456,7 @@ func workflowArgs(options optionsPayload, selection workflowSelection, subcomman
 			sets[option] = value
 		}
 	}
-	coreOptions := workflowcore.Options{
-		Apps: append([]string(nil), options.Apps...),
-		UIRules: workflowcore.UIRules{
-			AppToggleStages:  append([]string(nil), options.UIRules.AppToggleStages...),
-			AppToggleActions: append([]string(nil), options.UIRules.AppToggleActions...),
-		},
-	}
-	for _, stage := range options.Stages {
-		coreOptions.Stages = append(coreOptions.Stages, workflowcore.StageOption{ID: stage.ID, AppToggles: stage.AppToggles})
-	}
-	for _, action := range options.ActionMetadata {
-		coreOptions.ActionMetadata = append(coreOptions.ActionMetadata, workflowcore.ActionOption{
-			ID:                 action.ID,
-			UsesAutoApprove:    action.UsesAutoApprove,
-			SupportsAppToggles: action.SupportsAppToggles,
-		})
-	}
-	for _, preset := range options.Presets {
-		coreOptions.Presets = append(coreOptions.Presets, workflowcore.PresetOption{Group: preset.Group, ID: preset.ID, Overlay: preset.Overlay})
-	}
-	return workflowcore.Args(coreOptions, workflowcore.Selection{
+	return workflowcore.Args(options, workflowcore.Selection{
 		Variant:     variantToTarget(options, selection.Variant),
 		Stage:       selection.Stage,
 		Action:      selection.Action,
@@ -546,34 +465,6 @@ func workflowArgs(options optionsPayload, selection workflowSelection, subcomman
 		Sets:        sets,
 		AutoApprove: selection.AutoApprove,
 	}, subcommand, standardFlag)
-}
-
-func loadOptions(repoRoot string) (optionsPayload, error) {
-	data, err := os.ReadFile(filepath.Join(repoRoot, "kubernetes", "workflow", "options.json"))
-	if err != nil {
-		return optionsPayload{}, err
-	}
-	var raw map[string]any
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return optionsPayload{}, err
-	}
-	var options optionsPayload
-	if err := json.Unmarshal(data, &options); err != nil {
-		return optionsPayload{}, err
-	}
-	options.Raw = raw
-	if len(options.Variants) == 0 {
-		if rawVariants, ok := raw["variants"].([]any); ok {
-			for _, item := range rawVariants {
-				if value, ok := item.(map[string]any); ok {
-					id, _ := value["id"].(string)
-					path, _ := value["path"].(string)
-					options.Variants = append(options.Variants, variantOption{ID: id, Path: path})
-				}
-			}
-		}
-	}
-	return options, nil
 }
 
 type commandResult struct {
@@ -688,15 +579,15 @@ func (s *historyStore) snapshot() []historyItem {
 	return items
 }
 
-func loadOptionsMust(repoRoot string) optionsPayload {
-	options, err := loadOptions(repoRoot)
+func loadOptionsMust(repoRoot string) workflowcore.Options {
+	options, err := workflowcore.LoadOptions(repoRoot)
 	if err != nil {
 		panic(err)
 	}
 	return options
 }
 
-func variantToTarget(options optionsPayload, variant string) string {
+func variantToTarget(options workflowcore.Options, variant string) string {
 	for _, option := range options.Variants {
 		if option.Path == variant {
 			return first(option.ID, filepath.Base(variant))
@@ -705,15 +596,7 @@ func variantToTarget(options optionsPayload, variant string) string {
 	return filepath.Base(variant)
 }
 
-func actionUsesAutoApprove(options optionsPayload, action string) bool {
-	coreOptions := workflowcore.Options{}
-	for _, option := range options.ActionMetadata {
-		coreOptions.ActionMetadata = append(coreOptions.ActionMetadata, workflowcore.ActionOption{ID: option.ID, UsesAutoApprove: option.UsesAutoApprove})
-	}
-	return workflowcore.ActionUsesAutoApprove(coreOptions, action)
-}
-
-func actionLabel(options optionsPayload, action string) string {
+func actionLabel(options workflowcore.Options, action string) string {
 	for _, option := range options.ActionMetadata {
 		if option.ID == action {
 			return first(option.Label, action)
