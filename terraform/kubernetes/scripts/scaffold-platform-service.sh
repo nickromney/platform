@@ -177,11 +177,13 @@ push_url="${GITEA_URL%/}/${GITEA_OWNER}/${SERVICE_NAME}.git"
 export SCAFFOLD_GIT_USERNAME="${GITEA_ADMIN_USERNAME}"
 export SCAFFOLD_GIT_PASSWORD="${GITEA_ADMIN_PWD}"
 # The credential helper reads the environment, so neither the URL nor argv
-# carries the password.
+# carries the password. The commit is the scaffold's, not the user's, so it must
+# not wait on the user's signing agent.
 git_in_repo() {
   git -C "${render_dir}" \
     -c user.name="platform scaffold" \
     -c user.email="scaffold@platform.local" \
+    -c commit.gpgsign=false \
     -c credential.helper= \
     -c "credential.helper=!f() { echo username=\"\${SCAFFOLD_GIT_USERNAME}\"; echo password=\"\${SCAFFOLD_GIT_PASSWORD}\"; }; f" \
     "$@"

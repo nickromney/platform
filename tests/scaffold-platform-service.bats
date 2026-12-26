@@ -75,6 +75,27 @@ EOF
   [[ "${output}" != *'${{'* ]]
 }
 
+@test "scaffold-service does not ask the user's Git signing agent to sign the commit" {
+  write_fake_curl
+  export SIGN_LOG="${BATS_TEST_TMPDIR}/sign.log"
+  cat >"${TEST_BIN}/fake-signer" <<'EOF'
+#!/usr/bin/env bash
+printf 'called\n' >>"${SIGN_LOG}"
+exit 1
+EOF
+  chmod +x "${TEST_BIN}/fake-signer"
+  # Settings passed through the environment would outrank this config.
+  unset GIT_CONFIG_COUNT
+  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
+  git config --file "${GIT_CONFIG_GLOBAL}" commit.gpgsign true
+  git config --file "${GIT_CONFIG_GLOBAL}" gpg.program "${TEST_BIN}/fake-signer"
+
+  run "${SCRIPT}" --execute --name orders
+
+  [ "${status}" -eq 0 ]
+  [ ! -e "${SIGN_LOG}" ]
+}
+
 @test "scaffold-service keeps the Gitea password out of curl's arguments" {
   write_fake_curl
 
