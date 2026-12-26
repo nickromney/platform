@@ -8,9 +8,9 @@
     "dockerfile": "Dockerfile"
   },
   "features": {
-    "ghcr.io/devcontainers/features/docker-outside-of-docker:1.9.1": {
-      "version": "29.4.1",
-      "mobyBuildxVersion": "0.33.0",
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1.11.0": {
+      "version": "29.10.2",
+      "mobyBuildxVersion": "0.39.1",
       "moby": true,
       "dockerDashComposeVersion": "v2"
     },

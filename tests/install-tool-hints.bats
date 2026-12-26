@@ -90,7 +90,7 @@ EOF
   run env PATH="${TEST_BIN}:/usr/bin:/bin" INSTALL_TOOL_HINTS_MANAGERS="arkade curl" /bin/bash "${REPO_ROOT}/scripts/install-tool-hints.sh" --execute --plain kubie
 
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"kubie: arkade get kubie@0.28.0"* ]]
+  [[ "${output}" == *"kubie: arkade get kubie@0.28.1"* ]]
 }
 
 @test "install-tool-hints supports bun and npx" {
@@ -120,9 +120,9 @@ EOF
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"jq: mise use jq@1.8.2"* ]]
-  [[ "${output}" == *"tofu: mise use opentofu@1.13.9"* ]]
-  [[ "${output}" == *"limactl: mise use lima@2.3.0"* ]]
-  [[ "${output}" == *"hubble: mise use github:cilium/hubble@1.20.4"* ]]
+  [[ "${output}" == *"tofu: mise use opentofu@1.13.12"* ]]
+  [[ "${output}" == *"limactl: mise use lima@2.3.1"* ]]
+  [[ "${output}" == *"hubble: mise use github:cilium/hubble@1.20.5"* ]]
   [[ "${output}" == *"npx: mise use node@24.24.0"* ]]
   [[ "${output}" == *"k3sup-pro: mise use k3sup@0.13.14"* ]]
 }
@@ -161,7 +161,7 @@ EOF
 
   [ "${status}" -eq 0 ]
   # mise carries kubectl, so arkade must not win it.
-  [[ "${output}" == *"kubectl: mise use kubectl@1.37.2"* ]]
+  [[ "${output}" == *"kubectl: mise use kubectl@1.38.0"* ]]
   # docker is in neither mise nor arkade, so pacman handles it.
   [[ "${output}" == *"docker: sudo pacman -S --needed docker"* ]]
 }
@@ -178,8 +178,8 @@ EOF
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"kyverno: arkade get kyverno@1.19.2"* ]]
-  [[ "${output}" == *"step: arkade get step@0.31.0"* ]]
-  [[ "${output}" == *"bun: arkade get bun@1.4.4"* ]]
+  [[ "${output}" == *"step: arkade get step@0.31.1"* ]]
+  [[ "${output}" == *"bun: arkade get bun@1.5.0"* ]]
 }
 
 @test "install-tool-hints reports missing platform facts without unknown placeholders" {
