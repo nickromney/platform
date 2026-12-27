@@ -84,8 +84,7 @@ as the non-npm semantic checker.
   as deprecated Vite examples or one-shot API client tooling.
 - JavaScript package roots ship local `bunfig.toml` or `.npmrc` cooldown
   defaults, and any Python app roots set `[tool.uv].exclude-newer = "7 days"`,
-  so copied app directories and compose/Docker builds keep the same dependency
-  age gate.
+  so copied app directories keep the same dependency age gate.
 - Use one-shot package execution only for explicit tooling such as Bruno or
   Newman collections.
 - Do not use npm, npx, Yarn, pnpm, Bun, Vite, React, or npm-installed

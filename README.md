@@ -180,9 +180,10 @@ The full setup and host-versus-container behavior are documented in
 ## Dependency Cooldown Policy
 
 This repo intentionally keeps dependency age gates in-repo so the same safety
-floor applies to host installs, container builds, and copied subtrees.
+floor applies on every machine and to a subtree copied out of the repo.
 
 - Bun roots use local `bunfig.toml` with `minimumReleaseAge = 604800`
 - npm roots use local `.npmrc` with `min-release-age=7`
 - `uv`-managed Python roots use `[tool.uv].exclude-newer = "7 days"`
-- Dockerfiles copy those local configs so image builds keep the same policy
+- `tests/check-version.bats` fails when a package root has none of these; no
+  Dockerfile in this repo installs npm, Bun or uv packages
