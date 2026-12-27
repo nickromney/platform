@@ -52,10 +52,10 @@ platform.
 | Where Argo CD reads from | A read-only snapshot of your working tree | A policies repo in Gitea |
 | Gitea | An application to sign in to | The Git source for the cluster |
 | Identity provider | Dex, with two users and two groups | Keycloak, with platform and app groups |
-| Network | Cilium, Hubble, Gateway API, WireGuard on | Cilium, Hubble, Gateway API, WireGuard on at stage `900` |
+| Network | Cilium, Hubble, Gateway API, WireGuard on | Cilium, Hubble, Gateway API, WireGuard on from stage `600` on kind and off on Lima |
 | Policy | Kyverno and Cilium | Kyverno and Cilium |
-| Observability | Prometheus, Grafana, VictoriaLogs; metrics kept 4 hours, logs 1 day | Prometheus, Grafana, VictoriaLogs, Alertmanager |
-| Secrets demo | External Secrets reads a vault namespace | External Secrets at stage `900` |
+| Observability | Prometheus, Grafana, VictoriaLogs; metrics kept 4 hours, logs 1 day | Prometheus, Grafana, VictoriaLogs; Alertmanager on kind |
+| Secrets demo | External Secrets reads a vault namespace | External Secrets at stage `900` on kind |
 | Sample apps | Subnetcalc in dev and UAT | Subnetcalc and Sentiment in dev and UAT, APIM, MCP, IDP API |
 | Image builds | Subnetcalc, on the host | Workload images, on the host or in Gitea Actions |
 | Checks | `smoke` and `e2e` | Health, URL, SSO, RBAC, and security checks |

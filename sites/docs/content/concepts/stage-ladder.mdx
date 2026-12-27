@@ -27,9 +27,9 @@ stage-900 shape", not "run only the stage-900 delta".
 | `400` | Argo CD core | GitOps control plane starts. |
 | `500` | Gitea + full Argo controllers | Local Git server and richer GitOps behaviour. |
 | `600` | Kyverno, cert-manager, Cilium policy controls | Policy and certificate foundations. |
-| `700` | App repos and local workload image flow | Workload sources can be reconciled. |
+| `700` | App repos and local workload image flow | Workload sources can be reconciled. The APIM simulator arrives with Subnetcalc, which routes through it. |
 | `800` | Gateway TLS, Headlamp, observability | Operator-facing HTTPS and observability. The default path is Prometheus, Grafana, and VictoriaLogs. |
-| `900` | Keycloak and `oauth2-proxy` SSO | Authenticated admin experience with org and app/environment groups. On Kind this stage also turns on External Secrets, Argo Rollouts, the APIM simulator, and the agentgateway AI gateway. |
+| `900` | Keycloak and `oauth2-proxy` SSO | Authenticated admin experience with org and app/environment groups. On Kind this stage also turns on External Secrets, Argo Rollouts, and the agentgateway AI gateway. |
 
 ## Runtime Differences
 

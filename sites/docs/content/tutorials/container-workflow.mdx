@@ -43,7 +43,10 @@ make -C kubernetes/lima build-workload-images
 ```
 
 `ensure-image-cache` starts a registry with no login, published only on this
-machine's own addresses. `CACHE_BIND_ADDRESS` changes the address; run
+machine's own addresses. `CACHE_BIND_ADDRESS` changes the address. Any value but
+`0.0.0.0` also needs the push address to match:
+`KIND_LOCAL_IMAGE_CACHE_PUSH_HOST=<address>:5002` for kind, or
+`LOCAL_IMAGE_CACHE_PUSH_HOST=<address>:5002` for Lima. Run
 `kubernetes/scripts/ensure-local-image-cache.sh --help` for the rules.
 
 From stage `700+`, local workload images are part of the platform story because
@@ -76,8 +79,8 @@ docker run --rm -e RUNTIME_ROLE=frontend -e BACKEND_URL=http://host.docker.inter
 ## Audit Builds
 
 ```bash
-scripts/audit-docker-builds.sh
-scripts/audit-docker-builds.sh subnetcalc-go
+scripts/audit-docker-builds.sh --execute
+scripts/audit-docker-builds.sh --execute subnetcalc-go
 ```
 
 The audit script captures plain build logs, image sizes, layer histories, and

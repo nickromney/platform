@@ -96,7 +96,9 @@ Docker Desktop or Docker Engine.
 | `baked` | Stable hot images already live in a custom node image. | Also requires `KIND_BAKED_NODE_IMAGE`. |
 
 `registry` builds images on the host and turns the in-cluster Actions runner off
-for that run. The host registry listens on `127.0.0.1:5002`.
+for that run. The host registry has no login, so it is published only on this
+machine's own addresses: loopback under Docker Desktop, and loopback plus the
+Docker bridge and `kind` network gateways with any other daemon.
 
 On a smaller machine, keep stage `900` and add a
 [resource profile](../operations/guided-workflows#presets).

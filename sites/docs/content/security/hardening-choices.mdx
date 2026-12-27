@@ -156,12 +156,16 @@ choose the source:
 | --- | --- |
 | Go app runtime | `dhi.io/static:20261020-alpine3.23` |
 | Nginx router and TLS edge | `dhi.io/nginx:1.31.11-debian13` |
-| OIDC proxy in compose | `dhi.io/oauth2-proxy:7.15.6-debian13` |
+| OIDC proxy in the shared compose stack | `dhi.io/oauth2-proxy:7.15.6-debian13` |
 | Dex in the shared compose stack | `dhi.io/dex:2.46.1-debian13` |
 
 The Kubernetes stack also carries a `hardened_image_registry` variable and
 passes the effective hardened registry into GitOps rendering for workloads such
 as SSO-related proxies.
+
+The app-local compose files for Sentiment, Subnetcalc, the APIM simulator, and
+the ChatGPT simulator are an exception: their OIDC proxy is the upstream
+`quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` image, pinned by digest.
 
 Some images remain non-DHI because they are product-specific or upstream
 runtime images: Keycloak, Cilium, and selected tool images. Those should remain visible exceptions rather than
@@ -237,7 +241,7 @@ The repo has several validation paths:
 
 ```bash
 make -C apps trivy-scan
-scripts/audit-docker-builds.sh
+scripts/audit-docker-builds.sh --execute
 make -C kubernetes/kind 900 check-security
 ```
 

@@ -51,20 +51,20 @@ Hubble next:
 ```bash
 terraform/kubernetes/scripts/hubble-check-connection.sh --execute
 
-terraform/kubernetes/scripts/hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 10m \
   --namespace dev \
-  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --report edges --aggregate-by workload
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute --report edges --aggregate-by workload
 ```
 
 Read drops separately because they often teach more than successful flows:
 
 ```bash
-terraform/kubernetes/scripts/hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 10m \
-  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --report drops
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute --report drops
 ```
 
 ## Source
@@ -107,10 +107,10 @@ the frontend, and only with the methods and paths its policy lists.
 ### Acceptance Checks
 
 ```bash
-terraform/kubernetes/scripts/hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 5m --namespace dev \
-  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --report drops
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute --report drops
 
 scripts/validate-cilium-policies.sh --mode static --execute
 scripts/validate-cilium-policies.sh --mode live --execute

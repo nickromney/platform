@@ -71,8 +71,8 @@ smaller shared compose platform path.
 
 The current platform implementation has concrete source evidence:
 
-- `kubernetes/kind/stages/900-sso.tfvars` and
-  `kubernetes/lima/stages/900-sso.tfvars` select `sso_provider = "keycloak"`.
+- `terraform/kubernetes/variables.tf` defaults `sso_provider` to `keycloak` and
+  accepts nothing else; the kind and Lima `900-sso.tfvars` files turn SSO on.
 - `terraform/kubernetes/sso.tf` renders Keycloak, Postgres, users, groups,
   OIDC clients, app route proxies, and group-based Kubernetes RBAC bindings.
 - `terraform/kubernetes/locals.tf` centralizes provider-neutral issuer, token,
