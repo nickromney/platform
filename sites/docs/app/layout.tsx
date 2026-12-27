@@ -38,7 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           pageMap={pageMap}
           navbar={navbar}
           footer={footer}
-          docsRepositoryBase="https://github.com/nickromney/platform-docs/blob/main"
+          docsRepositoryBase="https://github.com/nickromney/platform/blob/main/sites/docs"
           editLink="Edit this page"
           feedback={{ content: 'Question or correction? Leave feedback.' }}
           sidebar={{ defaultMenuCollapseLevel: 1, autoCollapse: true }}
