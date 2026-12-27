@@ -399,10 +399,11 @@ EOF
 }
 
 # REPO_ROOT is cleared because the receipt script honours it and this suite
-# exports the real repository's.
+# exports the real repository's. PLATFORM_LOCAL_CI_FULL is cleared because the
+# hook runs this suite with it set to 1; a test that wants it passes it in "$@".
 pre_push_hook() {
   run env -u REPO_ROOT -u PLATFORM_LOCAL_CI_IN_PROGRESS -u PLATFORM_SKIP_HOOKS -u CI_RECEIPT_FILE \
-    -u PLATFORM_GATE_ENVIRONMENTS "PATH=${TEST_BIN}:${PATH}" "$@" \
+    -u PLATFORM_LOCAL_CI_FULL -u PLATFORM_GATE_ENVIRONMENTS "PATH=${TEST_BIN}:${PATH}" "$@" \
     "${TEST_REPO}/scripts/hooks/run-local-ci.sh" --execute
 }
 
