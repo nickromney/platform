@@ -22,12 +22,28 @@ setup() {
   [ "${status}" -eq 0 ]
 }
 
-@test "docs site treats app-of-apps as optional, not the default" {
-  run grep -R "app-of-apps" "${DOCS_CONTENT}"
+@test "docs site describes app-of-apps as each runtime sets it" {
+  run grep -E '^enable_app_of_apps[[:space:]]*=[[:space:]]*true' "${REPO_ROOT}/kubernetes/kind/stages/900-sso.tfvars"
+  [ "${status}" -eq 0 ]
+  run grep -E '^enable_app_of_apps[[:space:]]*=[[:space:]]*false' "${REPO_ROOT}/kubernetes/lima/stages/900-sso.tfvars"
   [ "${status}" -eq 0 ]
 
-  run grep -R "app-of-apps.*default" "${DOCS_CONTENT}"
+  # Pages that explain the switch must name both runtimes.
+  local page
+  for page in journeys/argocd-gitops.mdx reference/contracts.mdx; do
+    run grep -q "On Kind\|on Kind" "${DOCS_CONTENT}/${page}"
+    [ "${status}" -eq 0 ]
+    run grep -q "On Lima\|on Lima" "${DOCS_CONTENT}/${page}"
+    [ "${status}" -eq 0 ]
+  done
+
+  run grep -R "enable_app_of_apps = false" "${DOCS_CONTENT}"
   [ "${status}" -ne 0 ]
+}
+
+@test "docs site names only repo paths, targets, links, and pins that exist" {
+  run node "${REPO_ROOT}/sites/docs/scripts/check-repo-references.mjs"
+  [ "${status}" -eq 0 ]
 }
 
 @test "docs site has no references to removed generated media" {
