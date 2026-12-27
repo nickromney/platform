@@ -15,7 +15,9 @@ locals {
     enable_victoria_logs            = var.enable_victoria_logs
     enable_headlamp                 = var.enable_headlamp
     enable_gateway_tls              = var.enable_gateway_tls
-    enable_cert_manager             = var.enable_cert_manager
+    # Components another toggle can bring in are published as installed, not as
+    # asked for: sync-gitea.sh prunes what this file says is off.
+    enable_cert_manager             = local.enable_cert_manager_effective
     enable_sso                      = var.enable_sso
     sso_provider                    = var.sso_provider
     enable_prometheus               = var.enable_prometheus
@@ -23,14 +25,19 @@ locals {
     enable_external_secrets         = var.enable_external_secrets
     enable_progressive_delivery     = var.enable_progressive_delivery
     enable_grafana                  = var.enable_grafana
+    enable_alertmanager             = var.enable_alertmanager
+    enable_otel_gateway             = local.enable_otel_gateway_effective
+    enable_observability_agent      = var.enable_observability_agent
+    enable_image_signing            = var.enable_image_signing
     enable_actions_runner           = var.enable_actions_runner
-    enable_apim_simulator           = var.enable_apim_simulator
+    enable_apim_simulator           = local.enable_apim_simulator_effective
     enable_subnetcalc_apim_gateway  = var.enable_subnetcalc_apim_gateway
     enable_agentgateway_ai_gateway  = var.enable_agentgateway_ai_gateway
     enable_app_repo_subnetcalc      = var.enable_app_repo_subnetcalc
     enable_app_repo_sentiment       = var.enable_app_repo_sentiment
     enable_uat_apps                 = var.enable_uat_apps
     prefer_external_workload_images = var.prefer_external_workload_images
+    prefer_external_platform_images = var.prefer_external_platform_images
     enable_gitops_repo              = local.enable_gitops_repo
     cluster_name                    = var.cluster_name
     argocd_namespace                = var.argocd_namespace
@@ -38,6 +45,10 @@ locals {
     platform_base_domain            = var.platform_base_domain
     platform_admin_base_domain      = var.platform_admin_base_domain
     keycloak_realm                  = var.keycloak_realm
+
+    headlamp_oidc_skip_tls_verify        = var.headlamp_oidc_skip_tls_verify
+    headlamp_cluster_role_binding_create = var.headlamp_cluster_role_binding_create
+
     # Read by check-cluster-health.sh. A key missing here does not fail: the
     # reader falls back to the variables.tf default, so a stage that overrides
     # it (gitea_repo_owner = "platform") is checked against the wrong value.

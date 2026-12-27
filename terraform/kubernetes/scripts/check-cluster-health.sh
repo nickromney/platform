@@ -45,18 +45,14 @@ apps_when() {
   printf '%s\n' "$@"
 }
 
-any_true() {
-  [[ " $* " != *" true "* ]] || printf 'true'
-}
-
 expected_workload_apps() {
-  apps_when "$(any_true "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" dev
+  apps_when "$(toggle_any "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" dev
   # enable_uat_apps defaults to true, and expected_from_tfvars reports
   # "not reported" for a key the operator never set, so only an explicit
   # false drops the app. The uat workspace itself -- namespace, SSO proxies,
   # gateway routes -- is Terraform-owned and still expected either way.
   if [[ "${EXPECT_UAT_APPS}" != "false" ]]; then
-    apps_when "$(any_true "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" uat
+    apps_when "$(toggle_any "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" uat
   fi
 }
 
@@ -75,8 +71,7 @@ expected_argocd_apps() {
     apps_when "${EXPECT_GITEA}" gitea
     apps_when "${EXPECT_POLICIES}" kyverno kyverno-policies policy-reporter
     [[ "${EXPECT_POLICIES}" != "true" ]] || apps_when "${EXPECT_CILIUM_POLICIES}" cilium-policies
-    # cert-manager.tf installs cert-manager for either toggle; the rest need gateway TLS.
-    apps_when "$(any_true "${EXPECT_CERT_MANAGER:-}" "${EXPECT_GATEWAY_TLS}")" cert-manager
+    apps_when "$(cert_manager_effective "${EXPECT_CERT_MANAGER:-}" "${EXPECT_GATEWAY_TLS}")" cert-manager
     apps_when "${EXPECT_GATEWAY_TLS}" cert-manager-config platform-gateway platform-gateway-routes
     apps_when "${EXPECT_ACTIONS_RUNNER}" gitea-actions-runner
     apps_when "${EXPECT_PROMETHEUS}" prometheus
@@ -85,7 +80,8 @@ expected_argocd_apps() {
     apps_when "${EXPECT_PROGRESSIVE_DELIVERY}" argo-rollouts
     apps_when "${EXPECT_GRAFANA}" grafana
     apps_when "${EXPECT_VICTORIA_LOGS}" victoria-logs
-    apps_when "$(any_true "${EXPECT_PROMETHEUS}" "${EXPECT_GRAFANA}" "${EXPECT_VICTORIA_LOGS}")" otel-collector-prometheus
+    apps_when "$(otel_gateway_effective "${EXPECT_OTEL_GATEWAY:-}" "${EXPECT_PROMETHEUS}" "${EXPECT_GRAFANA}" "${EXPECT_VICTORIA_LOGS}")" otel-collector-prometheus
+    apps_when "${EXPECT_OBSERVABILITY_AGENT:-}" otel-collector-agent
     apps_when "${EXPECT_HEADLAMP}" headlamp
     apps_when "${EXPECT_APIM_EFFECTIVE}" apim
     apps_when "${EXPECT_AGENTGATEWAY_AI_GATEWAY}" agentgateway-crds agentgateway agentgateway-ai-gateway
@@ -957,6 +953,8 @@ EXPECT_METRICS_SERVER=$(expected_from_tfvars enable_metrics_server)
 EXPECT_EXTERNAL_SECRETS=$(expected_from_tfvars enable_external_secrets)
 EXPECT_PROGRESSIVE_DELIVERY=$(expected_from_tfvars enable_progressive_delivery)
 EXPECT_GRAFANA=$(expected_from_tfvars enable_grafana)
+EXPECT_OTEL_GATEWAY=$(expected_from_tfvars enable_otel_gateway)
+EXPECT_OBSERVABILITY_AGENT=$(expected_from_tfvars enable_observability_agent)
 EXPECT_ACTIONS_RUNNER=$(expected_from_tfvars enable_actions_runner)
 EXPECT_APIM_SIMULATOR=$(expected_from_tfvars enable_apim_simulator)
 EXPECT_SUBNETCALC_APIM_GATEWAY=$(tfvar_or_default enable_subnetcalc_apim_gateway true)
@@ -971,14 +969,8 @@ if [[ -z "${EXPECT_CILIUM_POLICIES}" || "${EXPECT_CILIUM_POLICIES}" == "not repo
   EXPECT_CILIUM_POLICIES="${EXPECT_POLICIES}"
 fi
 [[ -n "${EXPECT_CILIUM_POLICY_AUDIT_MODE}" ]] || EXPECT_CILIUM_POLICY_AUDIT_MODE="false"
-EXPECT_APIM_EFFECTIVE="${EXPECT_APIM_SIMULATOR}"
-if [[ "${EXPECT_APP_REPO_SUBNET_CALC}" == "true" && "${EXPECT_SUBNETCALC_APIM_GATEWAY}" == "true" ]]; then
-  EXPECT_APIM_EFFECTIVE="true"
-fi
-EXPECT_MCP_EFFECTIVE="false"
-if [[ "${EXPECT_SSO}" == "true" && ( "${EXPECT_APIM_EFFECTIVE}" == "true" || "${EXPECT_AGENTGATEWAY_AI_GATEWAY}" == "true" ) ]]; then
-  EXPECT_MCP_EFFECTIVE="true"
-fi
+EXPECT_APIM_EFFECTIVE="$(apim_simulator_effective "${EXPECT_APIM_SIMULATOR}" "${EXPECT_APP_REPO_SUBNET_CALC}" "${EXPECT_SUBNETCALC_APIM_GATEWAY}")"
+EXPECT_MCP_EFFECTIVE="$(mcp_platform_effective "${EXPECT_SSO}" "${EXPECT_APIM_EFFECTIVE}" "${EXPECT_AGENTGATEWAY_AI_GATEWAY}")"
 CURRENT_STAGE=$(detect_stage_from_tfvars)
 
 ARGOCD_SERVER_NODE_PORT=$(tfvar_or_default argocd_server_node_port 30080)
@@ -1984,7 +1976,7 @@ elif kubectl get ns observability >/dev/null 2>&1; then
     check_launchpad_tiles
   fi
 else
-  if [[ "${EXPECT_PROMETHEUS}" == "true" || "${EXPECT_GRAFANA}" == "true" || "${EXPECT_VICTORIA_LOGS}" == "true" ]]; then
+  if [[ "$(observability_effective "${EXPECT_OTEL_GATEWAY}" "${EXPECT_PROMETHEUS}" "${EXPECT_GRAFANA}" "${EXPECT_VICTORIA_LOGS}" "${EXPECT_OBSERVABILITY_AGENT}")" == "true" ]]; then
     fail_soft "observability namespace not found (observability components enabled${tfvars_hint})"
   else
     ok "Observability namespace not detected"

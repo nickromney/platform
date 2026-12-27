@@ -126,7 +126,7 @@ string|IMAGE_SIGNING_PUBLIC_KEY|image_signing_public_key|
 bool|ENABLE_GATEWAY_TLS|enable_gateway_tls|true
 string|GATEWAY_HTTPS_HOST_PORT|gateway_https_host_port|443
 string|PLATFORM_BASE_DOMAIN|platform_base_domain|127.0.0.1.sslip.io
-string|PLATFORM_ADMIN_BASE_DOMAIN|platform_admin_base_domain|$PLATFORM_BASE_DOMAIN
+string|PLATFORM_ADMIN_BASE_DOMAIN|platform_admin_base_domain|
 string|POLICIES_REPO_URL_CLUSTER|policies_repo_url_cluster|
 string|ARGOCD_PUBLIC_HOST|argocd_public_host|
 string|SSO_PUBLIC_URL|sso_public_url|
@@ -207,9 +207,6 @@ gitops_render_input_fallback() {
     '$GITEA_REPO_OWNER')
       printf '%s\n' "${GITEA_REPO_OWNER}"
       ;;
-    '$PLATFORM_BASE_DOMAIN')
-      printf '%s\n' "${PLATFORM_BASE_DOMAIN:-127.0.0.1.sslip.io}"
-      ;;
     *)
       if [[ "${input_type}" == "chart" || "${input_type}" == "tfvar" ]]; then
         tf_default_from_variables "${fallback}"
@@ -238,6 +235,9 @@ load_gitops_render_contract_defaults() {
   fi
   [[ -f "${file}" ]] || fail "GITOPS_RENDER_CONTRACT_FILE not found: ${file}"
   command -v jq >/dev/null 2>&1 || fail "jq not found"
+  # contract_value reads a failure as "not in the contract", so an unreadable
+  # file would otherwise render, and prune, from defaults.
+  jq -e 'type == "object"' "${file}" >/dev/null || fail "GITOPS_RENDER_CONTRACT_FILE is not a JSON object: ${file}"
 
   load_gitops_render_input_contract_defaults
   load_external_image_contract_defaults
@@ -256,6 +256,7 @@ ENABLE_GATEWAY_TLS="${ENABLE_GATEWAY_TLS:-true}"
 GATEWAY_HTTPS_HOST_PORT="${GATEWAY_HTTPS_HOST_PORT:-443}"
 PLATFORM_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN:-127.0.0.1.sslip.io}"
 # Read before the fallback below, which hides whether an admin domain was given.
+# The contract row above has no fallback of its own for the same reason.
 configured_admin_domain="${PLATFORM_ADMIN_BASE_DOMAIN:-}"
 PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_ADMIN_BASE_DOMAIN:-${PLATFORM_BASE_DOMAIN}}"
 ARGOCD_PUBLIC_HOST="${ARGOCD_PUBLIC_HOST:-$(platform_admin_host argocd "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
@@ -282,7 +283,9 @@ ADMIN_ROUTE_ALLOWLIST_CIDRS="${ADMIN_ROUTE_ALLOWLIST_CIDRS:-}"
 # and Cilium's Gateway API surface has no equivalent knob. Kept plumbed so the
 # gap is visible rather than silently dropped from the operator contract.
 GATEWAY_TRUSTED_PROXY_CIDRS="${GATEWAY_TRUSTED_PROXY_CIDRS:-}"
-ENABLE_CERT_MANAGER="${ENABLE_CERT_MANAGER:-true}"
+# Whatever supplied the toggle (environment, contract or default), what matters
+# from here on is whether cert-manager is needed.
+ENABLE_CERT_MANAGER="$(cert_manager_effective "${ENABLE_CERT_MANAGER:-true}" "${ENABLE_GATEWAY_TLS}")"
 ENABLE_ACTIONS_RUNNER="${ENABLE_ACTIONS_RUNNER:-true}"
 ENABLE_APP_REPO_SENTIMENT="${ENABLE_APP_REPO_SENTIMENT:-false}"
 ENABLE_APP_REPO_SUBNETCALC="${ENABLE_APP_REPO_SUBNETCALC:-false}"
@@ -397,13 +400,15 @@ refresh_gitea_git_access() {
   wait_for_gitea
 }
 
+# These ask the shared rules in operator-facts.sh about this run's toggles.
 apim_effective() {
-  is_true "${ENABLE_APIM_SIMULATOR}" || { is_true "${ENABLE_APP_REPO_SUBNETCALC}" && is_true "${ENABLE_SUBNETCALC_APIM_GATEWAY}"; }
+  is_true "$(apim_simulator_effective "${ENABLE_APIM_SIMULATOR}" "${ENABLE_APP_REPO_SUBNETCALC}" "${ENABLE_SUBNETCALC_APIM_GATEWAY}")"
 }
 
-# Keep this aligned with enable_mcp_effective in terraform/kubernetes/locals.tf.
 mcp_effective() {
-  is_true "${ENABLE_SSO}" && { apim_effective || is_true "${ENABLE_AGENTGATEWAY_AI_GATEWAY}"; }
+  local apim=false
+  apim_effective && apim=true
+  is_true "$(mcp_platform_effective "${ENABLE_SSO}" "${apim}" "${ENABLE_AGENTGATEWAY_AI_GATEWAY}")"
 }
 
 IMAGE_REPO_OWNER="${GITEA_REPO_OWNER}"
@@ -1340,7 +1345,7 @@ remove_observability_targetref_route() {
 
 render_otel_gateway_manifest() {
   local apps_dir="$1"
-  local gateway_enabled="false"
+  local gateway_enabled
   local prom_fanout="false"
   local victoria_logs_fanout="false"
   local destination="${apps_dir}/96-otel-collector-prometheus.application.yaml"
@@ -1351,9 +1356,7 @@ render_otel_gateway_manifest() {
   local metrics_exporters_csv=""
   local logs_exporters_csv=""
 
-  if is_true "${ENABLE_OTEL_GATEWAY}" || is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}" || is_true "${ENABLE_VICTORIA_LOGS}"; then
-    gateway_enabled="true"
-  fi
+  gateway_enabled="$(otel_gateway_effective "${ENABLE_OTEL_GATEWAY}" "${ENABLE_PROMETHEUS}" "${ENABLE_GRAFANA}" "${ENABLE_VICTORIA_LOGS}")"
 
   if is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}"; then
     prom_fanout="true"
@@ -1944,16 +1947,8 @@ render_gateway_routes_for_cilium() {
 
 prune_argocd_app_manifests() {
   local apps_dir="$1"
-  local otel_gateway_enabled="false"
-  local observability_enabled="false"
-
-  if is_true "${ENABLE_OTEL_GATEWAY}" || is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}" || is_true "${ENABLE_VICTORIA_LOGS}"; then
-    otel_gateway_enabled="true"
-  fi
-
-  if is_true "${otel_gateway_enabled}" || is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}" || is_true "${ENABLE_VICTORIA_LOGS}"; then
-    observability_enabled="true"
-  fi
+  local observability_enabled
+  observability_enabled="$(observability_effective "${ENABLE_OTEL_GATEWAY}" "${ENABLE_PROMETHEUS}" "${ENABLE_GRAFANA}" "${ENABLE_VICTORIA_LOGS}" "${ENABLE_OBSERVABILITY_AGENT}")"
 
   render_otel_gateway_manifest "${apps_dir}"
   render_headlamp_application_manifest "${apps_dir}"
@@ -2015,13 +2010,10 @@ prune_argocd_app_manifests() {
     remove_if_present "${apps_dir}/73-agentgateway-ai-gateway.application.yaml"
   fi
 
+  # Each app below has its own toggle, and render_otel_gateway_manifest has
+  # already dropped the gateway collector; only the shared namespace is left.
   if ! is_true "${observability_enabled}"; then
     remove_if_present "${apps_dir}/80-observability.namespace.yaml"
-    remove_if_present "${apps_dir}/90-prometheus.application.yaml"
-    remove_if_present "${apps_dir}/92-victoria-logs.application.yaml"
-    remove_if_present "${apps_dir}/95-grafana.application.yaml"
-    remove_if_present "${apps_dir}/96-otel-collector-prometheus.application.yaml"
-    remove_if_present "${apps_dir}/110-grafana-ui-nodeport.service.yaml"
   fi
 
   if ! is_true "${ENABLE_PROMETHEUS}"; then
@@ -2058,10 +2050,6 @@ prune_argocd_app_manifests() {
   if ! is_true "${ENABLE_PROGRESSIVE_DELIVERY}"; then
     remove_if_present "${apps_dir}/86-argo-rollouts.namespace.yaml"
     remove_if_present "${apps_dir}/87-argo-rollouts.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_OTEL_GATEWAY}" && ! is_true "${ENABLE_PROMETHEUS}" && ! is_true "${ENABLE_GRAFANA}" && ! is_true "${ENABLE_VICTORIA_LOGS}" && ! is_true "${ENABLE_OBSERVABILITY_AGENT}"; then
-    remove_if_present "${apps_dir}/80-observability.namespace.yaml"
   fi
 }
 

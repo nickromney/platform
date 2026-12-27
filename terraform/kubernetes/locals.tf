@@ -591,11 +591,12 @@ locals {
   image_signing_public_key_path  = "${local.repo_root}/.run/image-signing/local-platform-cosign.pub"
 
   # The gateway's certificates come from cert-manager, so gateway TLS brings it.
+  # Shell twin: cert_manager_effective in scripts/operator-facts.sh.
   enable_cert_manager_effective = var.enable_cert_manager || var.enable_gateway_tls
 
   enable_gitops_repo_requested = (
     var.enable_policies ||
-    var.enable_cert_manager ||
+    local.enable_cert_manager_effective ||
     var.enable_gateway_tls ||
     var.enable_actions_runner ||
     local.enable_sentiment_workloads_effective ||

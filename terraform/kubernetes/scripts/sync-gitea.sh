@@ -43,7 +43,7 @@ tfvar_bool_or_default() {
   local default_value="$2"
   local fact=""
 
-  if [[ -n "${OPERATOR_FACTS_FILE:-}" && -f "${OPERATOR_FACTS_FILE}" ]] && command -v jq >/dev/null 2>&1; then
+  if [[ -n "${OPERATOR_FACTS_FILE:-}" && -f "${OPERATOR_FACTS_FILE}" ]]; then
     fact="$(jq -r --arg key "${key}" '
       if has($key) and (.[$key] != null) then (.[$key] | tostring) else empty end
     ' "${OPERATOR_FACTS_FILE}" 2>/dev/null || true)"
@@ -281,6 +281,15 @@ main() {
   shell_cli_handle_standard_no_args usage "would resolve Gitea sync inputs and delegate to sync-gitea-policies.sh" "$@"
   platform_load_env
 
+  # tfvar_bool_or_default reads a failure as "not in the facts", so an
+  # unreadable file would otherwise sync, and prune, from defaults.
+  if [[ -n "${OPERATOR_FACTS_FILE:-}" && -f "${OPERATOR_FACTS_FILE}" ]]; then
+    jq -e 'type == "object"' "${OPERATOR_FACTS_FILE}" >/dev/null || {
+      echo "sync-gitea.sh: cannot read operator facts: ${OPERATOR_FACTS_FILE}" >&2
+      exit 1
+    }
+  fi
+
   local delegate="${SCRIPT_DIR}/sync-gitea-policies.sh"
   [[ -x "${delegate}" ]] || { echo "sync-gitea.sh: missing ${delegate}" >&2; exit 1; }
 
@@ -353,6 +362,7 @@ main() {
   export SSH_PRIVATE_KEY_PATH="${ssh_private_key_path}"
   export_resolved_bool ENABLE_POLICIES enable_policies true
   export_resolved_bool ENABLE_GATEWAY_TLS enable_gateway_tls true
+  # The renderer turns this into "needed" once it knows about gateway TLS too.
   export_resolved_bool ENABLE_CERT_MANAGER enable_cert_manager true
   export_resolved_bool_target_or_stage ENABLE_ACTIONS_RUNNER enable_actions_runner true
   export_resolved_bool ENABLE_APP_REPO_SENTIMENT enable_app_repo_sentiment true
@@ -368,6 +378,16 @@ main() {
   export_resolved_bool ENABLE_SSO enable_sso false
   export_resolved_bool HEADLAMP_OIDC_SKIP_TLS_VERIFY headlamp_oidc_skip_tls_verify true
   export_resolved_bool ENABLE_AGENTGATEWAY_AI_GATEWAY enable_agentgateway_ai_gateway false
+  # No default here: an empty value leaves the choice to the render contract,
+  # then to the renderer's own default.
+  export_resolved_bool ENABLE_HUBBLE enable_hubble ""
+  export_resolved_bool ENABLE_IMAGE_SIGNING enable_image_signing ""
+  export_resolved_bool ENABLE_UAT_APPS enable_uat_apps ""
+  export_resolved_bool ENABLE_APIM_SIMULATOR enable_apim_simulator ""
+  export_resolved_bool ENABLE_METRICS_SERVER enable_metrics_server ""
+  export_resolved_bool ENABLE_EXTERNAL_SECRETS enable_external_secrets ""
+  export_resolved_bool ENABLE_PROGRESSIVE_DELIVERY enable_progressive_delivery ""
+  export_resolved_bool HEADLAMP_CLUSTER_ROLE_BINDING_CREATE headlamp_cluster_role_binding_create ""
   export_resolved_bool_target_or_stage PREFER_EXTERNAL_PLATFORM_IMAGES prefer_external_platform_images false
   export_resolved_bool_target_or_stage PREFER_EXTERNAL_WORKLOAD_IMAGES prefer_external_workload_images false
   export_external_platform_image EXTERNAL_PLATFORM_IMAGE_GRAFANA grafana
@@ -381,14 +401,18 @@ main() {
   export_external_workload_image EXTERNAL_IMAGE_SUBNETCALC_API subnetcalc-api
   export_external_workload_image EXTERNAL_IMAGE_SUBNETCALC_APIM_SIMULATOR subnetcalc-apim-simulator
   export_external_workload_image EXTERNAL_IMAGE_SUBNETCALC_FRONTEND subnetcalc-frontend
-  export_resolved_string APIM_PUBLIC_HOST apim_public_host "apim.admin.127.0.0.1.sslip.io"
+  export_resolved_string APIM_PUBLIC_HOST apim_public_host ""
   export_resolved_string SSO_PUBLIC_URL sso_public_url ""
-  export_resolved_string HEADLAMP_PUBLIC_HOST headlamp_public_host "headlamp.admin.127.0.0.1.sslip.io"
+  export_resolved_string HEADLAMP_PUBLIC_HOST headlamp_public_host ""
   export_resolved_string HEADLAMP_OIDC_CLIENT_SECRET headlamp_oidc_client_secret ""
   export_resolved_string HARDENED_IMAGE_REGISTRY hardened_image_registry dhi.io
   export POLICIES_REPO_URL_CLUSTER="${POLICIES_REPO_URL_CLUSTER:-ssh://${gitea_ssh_username}@gitea-ssh.gitea.svc.cluster.local:22/${gitea_repo_owner}/${GITEA_REPO_NAME:-policies}.git}"
-  if [[ -z "${GITOPS_RENDER_CONTRACT_FILE:-}" && -f "${STACK_DIR}/.run/kind/gitops-render-contract.json" ]]; then
-    export GITOPS_RENDER_CONTRACT_FILE="${GITOPS_RENDER_CONTRACT_FILE:-${STACK_DIR}/.run/kind/gitops-render-contract.json}"
+  # Terraform writes the render contract beside the operator facts, so the facts
+  # file says which cluster's contract this is.
+  local contract_file
+  contract_file="$(dirname "${OPERATOR_FACTS_FILE:-${STACK_DIR}/.run/kind/operator-facts.json}")/gitops-render-contract.json"
+  if [[ -z "${GITOPS_RENDER_CONTRACT_FILE:-}" && -f "${contract_file}" ]]; then
+    export GITOPS_RENDER_CONTRACT_FILE="${contract_file}"
   fi
   export_resolved_string CERT_MANAGER_CHART_VERSION cert_manager_chart_version "$(tf_default_from_variables cert_manager_chart_version)"
   export_resolved_string GRAFANA_CHART_VERSION grafana_chart_version "$(tf_default_from_variables grafana_chart_version)"

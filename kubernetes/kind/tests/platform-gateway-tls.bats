@@ -245,7 +245,8 @@ PY
 # expected_apps_with NAME=VALUE...: the apps the health check expects when only
 # these toggles are set. It runs the script's own functions, not its main path.
 expected_apps_with() {
-  env -i PATH="${PATH}" "$@" bash -c '
+  env -i PATH="${PATH}" "$@" bash --norc -c '
+    source "${1%/*}/operator-facts.sh"
     eval "$(sed -n "/^apps_when() {/,/^# --- Argo CD Application snapshot/p" "$1")"
     expected_argocd_apps
   ' _ "${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
@@ -270,17 +271,21 @@ expected_apps_with() {
 }
 
 @test "cluster health expects cert-manager for either toggle that installs it" {
-  # locals.tf holds the rule and cert-manager.tf installs by it.
   # Stages 600 and 700 turn cert-manager on with gateway TLS still off.
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
-  grep -Eq '^ *enable_cert_manager_effective += var\.enable_cert_manager \|\| var\.enable_gateway_tls$' "${REPO_ROOT}/terraform/kubernetes/locals.tf"
-  grep -Fq 'count = local.enable_cert_manager_effective && var.enable_argocd' "${REPO_ROOT}/terraform/kubernetes/cert-manager.tf"
   grep -Fq 'EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)' "${script}"
   [ "$(expected_apps_with EXPECT_CERT_MANAGER=true EXPECT_GATEWAY_TLS=false)" = "cert-manager" ]
   [ "$(expected_apps_with EXPECT_CERT_MANAGER=false EXPECT_GATEWAY_TLS=true | xargs)" = "cert-manager cert-manager-config platform-gateway platform-gateway-routes" ]
   [ "$(expected_apps_with EXPECT_GATEWAY_TLS=true | xargs)" = "cert-manager cert-manager-config platform-gateway platform-gateway-routes" ]
   [ -z "$(expected_apps_with EXPECT_CERT_MANAGER=false EXPECT_GATEWAY_TLS=false)" ]
+}
+
+@test "cluster health expects the collectors for every toggle that installs them" {
+  for toggle in EXPECT_OTEL_GATEWAY EXPECT_PROMETHEUS EXPECT_GRAFANA EXPECT_VICTORIA_LOGS; do
+    expected_apps_with "${toggle}=true" | grep -Fxq otel-collector-prometheus || { echo "${toggle}"; return 1; }
+  done
+  [ "$(expected_apps_with EXPECT_OBSERVABILITY_AGENT=true)" = "otel-collector-agent" ]
 }
 
 @test "cluster health expected inventory includes metrics-server when enabled" {

@@ -1635,6 +1635,40 @@ apps.example.test|apps.example.test|apps.example.test
 CASES
 }
 
+@test "admin hosts keep the admin label unless a domain came from the environment or the contract" {
+  # The four cases are environment set or not, by contract with the key or not.
+  local contract="${BATS_TEST_TMPDIR}/contract.json" env_admin key expected
+  while IFS='|' read -r env_admin key expected; do
+    printf '{"platform_base_domain": "apps.example.test"%s}\n' "${key}" >"${contract}"
+    run env -u ARGOCD_PUBLIC_HOST -u APIM_PUBLIC_HOST -u KEYCLOAK_PUBLIC_HOST -u PLATFORM_BASE_DOMAIN \
+      PLATFORM_ADMIN_BASE_DOMAIN="${env_admin}" GITOPS_RENDER_CONTRACT_FILE="${contract}" \
+      bash -c "source '${SCRIPT}'; echo \"\${ARGOCD_PUBLIC_HOST} \${APIM_PUBLIC_HOST} \${KEYCLOAK_PUBLIC_HOST}\""
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "${expected}" ] || { echo "${env_admin}|${key}: ${output}"; return 1; }
+  done <<'CASES'
+||argocd.admin.apps.example.test apim.admin.apps.example.test keycloak.apps.example.test
+|, "platform_admin_base_domain": ""|argocd.admin.apps.example.test apim.admin.apps.example.test keycloak.apps.example.test
+|, "platform_admin_base_domain": "ops.example.test"|argocd.ops.example.test apim.ops.example.test keycloak.ops.example.test
+env.example.test||argocd.env.example.test apim.env.example.test keycloak.env.example.test
+env.example.test|, "platform_admin_base_domain": "ops.example.test"|argocd.env.example.test apim.env.example.test keycloak.env.example.test
+CASES
+}
+
+@test "prune keeps the observability namespace for the node agent alone" {
+  apps_dir="${BATS_TEST_TMPDIR}/agent-apps"
+  mkdir -p "${apps_dir}"
+  touch "${apps_dir}/80-observability.namespace.yaml" "${apps_dir}/100-otel-collector-agent.application.yaml"
+
+  run bash -c "export $(uat_apps_prune_env) ENABLE_OBSERVABILITY_AGENT=true; source '${SCRIPT}'; prune_argocd_app_manifests '${apps_dir}'"
+  [ "${status}" -eq 0 ]
+  [ -f "${apps_dir}/80-observability.namespace.yaml" ]
+  [ -f "${apps_dir}/100-otel-collector-agent.application.yaml" ]
+
+  run bash -c "export $(uat_apps_prune_env); source '${SCRIPT}'; prune_argocd_app_manifests '${apps_dir}'"
+  [ "${status}" -eq 0 ]
+  [ -z "$(ls "${apps_dir}")" ]
+}
+
 @test "render_repo golden prunes disabled SSO routes" {
   stack_dir="${BATS_TEST_TMPDIR}/stack-render"
   create_minimal_policy_stack "${stack_dir}"

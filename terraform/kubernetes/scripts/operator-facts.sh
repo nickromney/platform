@@ -196,6 +196,63 @@ operator_facts_list() {
   fi
 }
 
+# Optional components that another toggle brings with it.
+#
+# Each function takes toggle values and prints true or false: true when the
+# component is needed, by its own toggle or by one that depends on it. They
+# mirror the *_effective locals in locals.tf, and are the only shell copy of
+# those rules: ask these, never a raw enable_* value.
+toggle_any() {
+  local value
+  for value in "$@"; do
+    case "${value}" in
+      true|TRUE|1|yes|YES|y|Y)
+        printf 'true\n'
+        return 0
+        ;;
+    esac
+  done
+  printf 'false\n'
+}
+
+toggle_all() {
+  local value
+  for value in "$@"; do
+    [[ "$(toggle_any "${value}")" == "true" ]] || { printf 'false\n'; return 0; }
+  done
+  printf 'true\n'
+}
+
+# The gateway's certificates come from cert-manager.
+cert_manager_effective() {
+  local cert_manager="$1" gateway_tls="$2"
+  toggle_any "${cert_manager}" "${gateway_tls}"
+}
+
+# Prometheus, Grafana and VictoriaLogs are fed by the gateway collector.
+otel_gateway_effective() {
+  local otel_gateway="$1" prometheus="$2" grafana="$3" victoria_logs="$4"
+  toggle_any "${otel_gateway}" "${prometheus}" "${grafana}" "${victoria_logs}"
+}
+
+# The observability namespace holds the gateway collector and the node agent.
+observability_effective() {
+  local otel_gateway="$1" prometheus="$2" grafana="$3" victoria_logs="$4" agent="$5"
+  toggle_any "$(otel_gateway_effective "${otel_gateway}" "${prometheus}" "${grafana}" "${victoria_logs}")" "${agent}"
+}
+
+# subnetcalc routes through APIM unless its gateway is off.
+apim_simulator_effective() {
+  local apim="$1" subnetcalc="$2" subnetcalc_gateway="$3"
+  toggle_any "${apim}" "$(toggle_all "${subnetcalc}" "${subnetcalc_gateway}")"
+}
+
+# The MCP apps need sign-in and a gateway to talk to. Pass the effective APIM value.
+mcp_platform_effective() {
+  local sso="$1" apim_effective="$2" ai_gateway="$3"
+  toggle_all "${sso}" "$(toggle_any "${apim_effective}" "${ai_gateway}")"
+}
+
 # Admin hosts.
 #
 # platform_admin_host APP BASE_DOMAIN [ADMIN_DOMAIN] prints the public host of an

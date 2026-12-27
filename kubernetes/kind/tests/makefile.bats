@@ -409,7 +409,7 @@ EOF
   for target in check-health check-security check-gateway-stack check-cluster check-gateway-urls check-app check-sso check-sso-e2e check-sso-working show-urls; do
     run sed -n "/^${target}:/,/^\\.PHONY:/p" "${REPO_ROOT}/kubernetes/kind/Makefile"
 
-    [ "${status}" -eq 0 ]
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
     [[ "${output}" == *'$(MAKE) assert-kind-active >/dev/null'* ]]
   done
 
@@ -417,11 +417,30 @@ EOF
   grep -Fq '$(MAKE) $(GITEA_SYNC_ASSERT_TARGET) >/dev/null' "${REPO_ROOT}/mk/k8s-variant-lifecycle.mk"
 }
 
-@test "kind gitea-sync uses the runtime-scoped policies deploy key" {
-  run grep -Fn 'SSH_PRIVATE_KEY_PATH="$${SSH_PRIVATE_KEY_PATH:-$(STACK_RUNTIME_DIR)/policies-repo.id_ed25519}"' \
-    "${REPO_ROOT}/kubernetes/kind/Makefile"
+@test "gitea-sync reads the deploy key and facts of its own cluster" {
+  # Runs the shared recipe with its cluster checks stood in, and a sync script
+  # that prints what it was given.
+  local dir="${BATS_TEST_TMPDIR}/sync-recipe" variant
+  mkdir -p "${dir}/stack/scripts"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "key=${SSH_PRIVATE_KEY_PATH} facts=${OPERATOR_FACTS_FILE}"' \
+    >"${dir}/stack/scripts/sync-gitea.sh"
+  chmod +x "${dir}/stack/scripts/sync-gitea.sh"
+  cat >"${dir}/Makefile" <<EOF
+STACK_DIR := ${dir}/stack
+STACK_RUNTIME_DIR := ${dir}/stack/.run/\$(SCOPE)
+GITEA_SYNC_ASSERT_TARGET = stand-in
+include ${REPO_ROOT}/mk/k8s-variant-lifecycle.mk
+workflow-validate-stage check-platform-env check-kubeconfig stand-in:
+	@:
+EOF
 
-  [ "${status}" -eq 0 ]
+  for variant in kind lima; do
+    grep -Fq 'STACK_RUNTIME_DIR := $(abspath $(STACK_DIR)/.run/$(STACK_RUNTIME_SCOPE))' "${REPO_ROOT}/kubernetes/${variant}/Makefile"
+    run env -u SSH_PRIVATE_KEY_PATH -u OPERATOR_FACTS_FILE GITEA_PASSWORD=unused make --no-print-directory -C "${dir}" gitea-sync SCOPE="${variant}"
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+    [[ "${output}" == *"key=${dir}/stack/.run/${variant}/policies-repo.id_ed25519 facts=${dir}/stack/.run/${variant}/operator-facts.json"* ]] ||
+      { echo "${variant}: ${output}"; return 1; }
+  done
 }
 
 @test "kind check-version runs the active-variant assertion directly so it can report readiness" {
@@ -1436,7 +1455,7 @@ EOF
   do
     run grep -Eq '^enable_app_of_apps[[:space:]]*=[[:space:]]*true$' \
       "${REPO_ROOT}/kubernetes/kind/stages/${stage_file}"
-    [ "${status}" -eq 0 ]
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
   done
 }
 

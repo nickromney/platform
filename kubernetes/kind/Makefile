@@ -220,8 +220,7 @@ CONFLICTING_CLUSTER_CHECK = check-lima-stopped
 GITEA_SYNC_KUBECONFIG_TARGET = ensure-kind-kubeconfig
 GITEA_SYNC_ASSERT_TARGET = assert-kind-active
 GITEA_LOCAL_ACCESS_MODE_DEFAULT = nodeport
-GITEA_SYNC_EXTRA_ENV = GITEA_SYNC_TARGET_TFVARS_FILE="$${GITEA_SYNC_TARGET_TFVARS_FILE:-$(KIND_OPERATOR_OVERRIDES_FILE)}" \
-	SSH_PRIVATE_KEY_PATH="$${SSH_PRIVATE_KEY_PATH:-$(STACK_RUNTIME_DIR)/policies-repo.id_ed25519}"
+GITEA_SYNC_EXTRA_ENV = GITEA_SYNC_TARGET_TFVARS_FILE="$${GITEA_SYNC_TARGET_TFVARS_FILE:-$(KIND_OPERATOR_OVERRIDES_FILE)}"
 stage_var_file = $(abspath $(stage_file))
 target_var_file = $(abspath $(target_profile_file))
 preload_images_file = $(abspath $(MAKEFILE_DIR)preload-images.txt)
