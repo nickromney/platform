@@ -190,12 +190,26 @@ Image preloading is explicit. The preload helper still stays opt-in:
   `preload-images` step before Terraform.
 
 Every image in the preload list is locked to a digest in
-`terraform/kubernetes/scripts/preload-images.linux-arm64.lock`. If a locked
-digest cannot be pulled, the preload stops before loading anything, and so does
-an `apply` that runs it: carrying on would leave the nodes to pull the tag, which
-nothing checks. The `dhi.io` images need `docker login dhi.io`. To refresh the
-lock, sign in, run the command below, and read the diff before you commit it. An
-image it cannot look up keeps its old digest and prints a warning.
+`terraform/kubernetes/scripts/preload-images.linux-arm64.lock`. Both routes into
+the cluster pull that digest and never a tag: the preload, and
+`sync-image-cache`, which the default `registry` mode runs in every `apply` from
+stage `200`. If a locked digest cannot be pulled, the run stops, and so does the
+`apply` it belongs to. The message names each image, the reason, and the command
+to run next: the reasons are not signed in, digest mismatch, timeout and network.
+
+Only the images the configuration uses are pulled. The rest are listed as
+skipped, with what each is for. `terraform/kubernetes/preload-image-rules.json`
+holds the rules. The `dhi.io` images need `docker login dhi.io`; without
+Argo CD's hardened image (`prefer_hardened_component_images = false`), the first
+stage that uses one is `600`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS` | `600` | The longest wait for one pull. |
+| `PRELOAD_ALLOW_MISSING` | none | Images to go without, separated by commas, exactly as the list spells them. For working offline: the run names them in a warning and succeeds if nothing else is missing. |
+
+To refresh the lock, sign in, run the command below, and read the diff before you
+commit it. An image it cannot look up keeps its old digest and prints a warning.
 
 ```bash
 terraform/kubernetes/scripts/preload-images.sh --execute --pull-only --refresh-lock
@@ -210,7 +224,7 @@ Kind now also has an operator-facing image distribution knob. The default is the
 
 The registry path is intentionally the portable cache model. The same host-side registry can be reused by other targets; `kind` just consumes it through `host.docker.internal:5002`.
 
-The registry has no login, so `ensure-image-cache` publishes it only on this machine's own addresses: loopback under Docker Desktop, and loopback plus the Docker bridge and `kind` network gateways with any other daemon. It replaces a registry container that an earlier version opened to the network; the images are in a named volume and stay. If nodes cannot pull from it, `CACHE_BIND_ADDRESS=0.0.0.0 make -C kubernetes/kind ensure-image-cache` opens it to the network again. Any other `CACHE_BIND_ADDRESS` also needs `KIND_LOCAL_IMAGE_CACHE_PUSH_HOST=<address>:5002`. The addresses are tested against a fake Docker; image pulls by kind nodes, Lima guests, OrbStack, Colima and Docker Engine have not been tried since this changed.
+The registry has no login, so `ensure-image-cache` publishes it only on this machine's own addresses: loopback under Docker Desktop, and loopback plus the Docker bridge and `kind` network gateways with any other daemon. It replaces a registry container that an earlier version opened to the network; the images are in a named volume and stay. If nodes cannot pull from it, `CACHE_BIND_ADDRESS=0.0.0.0 make -C kubernetes/kind ensure-image-cache` opens it to the network again; `::` does the same over IPv6. Any `CACHE_BIND_ADDRESS` but `0.0.0.0` also needs `KIND_LOCAL_IMAGE_CACHE_PUSH_HOST=<address>:5002`, which for `::` is `[::1]:5002`. In the devcontainer that variable is `host.docker.internal:5002`, and the registry has to be published where the name leads: loopback under Docker Desktop, the Docker bridge with any other daemon. The addresses are tested against a fake Docker; image pulls by kind nodes, Lima guests, OrbStack, Colima and Docker Engine have not been tried since this changed.
 
 ### Local image signing
 
@@ -710,5 +724,5 @@ make reset AUTO_APPROVE=1
 ## Useful troubleshooting command
 
 ```bash
-../../terraform/kubernetes/scripts/preload-images.sh --cluster kind-local --parallelism 4 --image-list ./preload-images.txt 2>&1 | tee /tmp/preload.log
+make preload-images STAGE=900 2>&1 | tee ../../.run/preload.log
 ```

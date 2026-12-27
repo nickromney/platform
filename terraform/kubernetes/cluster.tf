@@ -165,40 +165,39 @@ resource "null_resource" "ensure_kind_kubeconfig" {
   }
 }
 
+# The variables preload-image-rules.json asks about, so that the script leaves
+# out the images this configuration does not use.
+locals {
+  preload_settings = merge(
+    { for name, on in local.component_toggles : name => tostring(on) },
+    {
+      cni_provider                     = local.cni_provider_effective
+      enable_alertmanager              = tostring(var.enable_alertmanager)
+      enable_argocd                    = tostring(var.enable_argocd)
+      prefer_hardened_component_images = tostring(var.prefer_hardened_component_images)
+    },
+  )
+}
+
 resource "null_resource" "preload_images" {
   count = var.enable_image_preload && var.provision_kind_cluster ? 1 : 0
 
-  triggers = {
-    cluster_id                  = terraform_data.kind_cluster[0].id
-    preload_script              = filesha256("${local.stack_dir}/scripts/preload-images.sh")
-    preload_image_set           = filesha256(local.preload_image_list_path_effective)
-    preload_image_list          = local.preload_image_list_path_effective
-    enable_prometheus           = tostring(var.enable_prometheus)
-    enable_grafana              = tostring(var.enable_grafana)
-    enable_victoria_logs        = tostring(var.enable_victoria_logs)
-    enable_headlamp             = tostring(var.enable_headlamp)
-    enable_metrics_server       = tostring(var.enable_metrics_server)
-    enable_external_secrets     = tostring(var.enable_external_secrets)
-    enable_progressive_delivery = tostring(var.enable_progressive_delivery)
-    enable_sso                  = tostring(var.enable_sso)
-    enable_actions_runner       = tostring(var.enable_actions_runner)
-    preload_parallelism         = tostring(var.image_preload_parallelism)
-  }
+  triggers = merge(local.preload_settings, {
+    cluster_id          = terraform_data.kind_cluster[0].id
+    preload_script      = filesha256("${local.stack_dir}/scripts/preload-images.sh")
+    preload_image_set   = filesha256(local.preload_image_list_path_effective)
+    preload_library     = filesha256("${local.stack_dir}/scripts/locked-images.sh")
+    preload_rules       = filesha256("${local.stack_dir}/preload-image-rules.json")
+    preload_image_list  = local.preload_image_list_path_effective
+    preload_parallelism = tostring(var.image_preload_parallelism)
+  })
 
   provisioner "local-exec" {
     command = "${local.stack_dir}/scripts/preload-images.sh --execute --cluster ${var.cluster_name} --parallelism ${var.image_preload_parallelism} --image-list \"$PRELOAD_IMAGE_LIST\""
-    environment = {
-      PRELOAD_IMAGE_LIST                  = local.preload_image_list_path_effective
-      PRELOAD_ENABLE_PROMETHEUS           = tostring(var.enable_prometheus)
-      PRELOAD_ENABLE_GRAFANA              = tostring(var.enable_grafana)
-      PRELOAD_ENABLE_VICTORIA_LOGS        = tostring(var.enable_victoria_logs)
-      PRELOAD_ENABLE_HEADLAMP             = tostring(var.enable_headlamp)
-      PRELOAD_ENABLE_METRICS_SERVER       = tostring(var.enable_metrics_server)
-      PRELOAD_ENABLE_EXTERNAL_SECRETS     = tostring(var.enable_external_secrets)
-      PRELOAD_ENABLE_PROGRESSIVE_DELIVERY = tostring(var.enable_progressive_delivery)
-      PRELOAD_ENABLE_SSO                  = tostring(var.enable_sso)
-      PRELOAD_ENABLE_ACTIONS_RUNNER       = tostring(var.enable_actions_runner)
-    }
+    environment = merge(
+      { for name, value in local.preload_settings : "PRELOAD_${upper(name)}" => value },
+      { PRELOAD_IMAGE_LIST = local.preload_image_list_path_effective },
+    )
   }
 
   depends_on = [

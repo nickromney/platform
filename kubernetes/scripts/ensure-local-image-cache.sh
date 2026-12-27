@@ -19,18 +19,19 @@ cache_bind_address="${CACHE_BIND_ADDRESS:-}"
 cache_bind_address="${cache_bind_address#\[}"
 cache_bind_address="${cache_bind_address%\]}"
 
-is_wildcard() { [[ "$1" == "0.0.0.0" || "$1" == "::" || -z "$1" ]]; }
+# 0.0.0.0 is every IPv4 address of this machine and :: every IPv6 one, which can
+# also be spelt 0:0:0:0:0:0:0:0 or ::0.
+[[ ! "${cache_bind_address}" =~ ^[0:]*:[0:]*:[0:]*$ ]] || cache_bind_address="::"
 
 # Where this script and the image builders reach the registry. It has to be an
 # address the registry is published on, so it follows CACHE_BIND_ADDRESS.
 default_push_host() {
-  if is_wildcard "${cache_bind_address}"; then
-    echo "127.0.0.1:5002"
-  elif [[ "${cache_bind_address}" == *:* ]]; then
-    echo "[${cache_bind_address}]:5002"
-  else
-    echo "${cache_bind_address}:5002"
-  fi
+  case "${cache_bind_address}" in
+    ""|0.0.0.0) echo "127.0.0.1:5002" ;;
+    ::) echo "[::1]:5002" ;;
+    *:*) echo "[${cache_bind_address}]:5002" ;;
+    *) echo "${cache_bind_address}:5002" ;;
+  esac
 }
 
 cache_push_host="${CACHE_PUSH_HOST:-$(default_push_host)}"
@@ -70,9 +71,11 @@ published differently is replaced; its images are in a named volume and stay.
 Environment:
   CACHE_PUSH_HOST     host:port used to reach the registry. Default
                       127.0.0.1:5002, or CACHE_BIND_ADDRESS:5002 when that is a
-                      single address.
+                      single address. An address, localhost or
+                      host.docker.internal is refused when the registry would
+                      not be published where it leads.
   CACHE_BIND_ADDRESS  The one IP address to publish on instead. 0.0.0.0 opens
-                      the registry to the network.
+                      the registry to the network over IPv4, and :: over IPv6.
   CACHE_NODE_NETWORK  Docker network the cluster nodes are on, created if it is
                       missing. "make -C kubernetes/kind" sets it to kind.
 
@@ -93,20 +96,40 @@ validate_addresses() {
     fail "CACHE_BIND_ADDRESS must be an IP address, got '${cache_bind_address}'"
 }
 
+# push_address NAME: the address NAME leads to, or nothing when only trying it
+# can tell. A devcontainer pushes to host.docker.internal, which is the host's
+# loopback under Docker Desktop and the default bridge with any other daemon.
+push_address() {
+  case "$1" in
+    localhost) echo 127.0.0.1 ;;
+    host.docker.internal)
+      if [[ "$(docker_system)" == "Docker Desktop" ]]; then
+        echo 127.0.0.1
+      else
+        ipv4_gateway bridge
+      fi
+      ;;
+    *:*) echo "$1" ;;
+    *[!0-9.]*) ;;
+    *) echo "$1" ;;
+  esac
+}
+
 # A registry published on other addresses would never answer the check below.
 require_reachable_push_host() {
-  local push_name="${cache_push_host%:*}"
+  local push_name="${cache_push_host%:*}" address every=0.0.0.0
 
   push_name="${push_name#\[}"
-  push_name="${push_name%\]}"
-  [[ "${push_name}" == "localhost" ]] && push_name="127.0.0.1"
-  # Another name can resolve to anything, so only an address can be told apart.
-  [[ "${push_name}" =~ ^[0-9.]+$ || "${push_name}" == *:* ]] || return 0
-  grep -Fqx -e "${push_name}" -e 0.0.0.0 -e :: <<<"${wanted}" ||
+  address="$(push_address "${push_name%\]}")"
+  [[ -n "${address}" ]] || return 0
+  [[ "${address}" != *:* ]] || every=::
+  grep -Fqx -e "${address}" -e "${every}" <<<"${wanted}" ||
     fail "CACHE_PUSH_HOST ${cache_push_host} would not answer: the registry is published on $(paste -sd ' ' - <<<"${wanted}"); set CACHE_PUSH_HOST=$(default_push_host) or leave it unset"
 }
 
 registry_answers() { curl -fsS "http://${cache_push_host}/v2/" >/dev/null 2>&1; }
+
+docker_system() { docker info --format '{{.OperatingSystem}}' 2>/dev/null || true; }
 
 ipv4_gateway() {
   docker network inspect "$1" -f '{{range .IPAM.Config}}{{.Gateway}}{{"\n"}}{{end}}' 2>/dev/null |
@@ -122,7 +145,7 @@ bind_addresses() {
     return
   fi
 
-  docker_os="$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" || docker_os=""
+  docker_os="$(docker_system)"
   [[ -n "${docker_os}" ]] ||
     fail "docker did not say which system it runs on, so the safe address to publish on is unknown; retry, or set CACHE_BIND_ADDRESS"
 
@@ -155,7 +178,7 @@ published_as_wanted() {
   while IFS= read -r address; do
     grep -Fqx "[${address}]" <<<"${published}" || return 1
   done <<<"${wanted}"
-  is_wildcard "${cache_bind_address:-unset}" || ! grep -Eqx '\[(0\.0\.0\.0|::)?\]' <<<"${published}"
+  [[ "${cache_bind_address}" == "0.0.0.0" || "${cache_bind_address}" == "::" ]] || ! grep -Eqx '\[(0\.0\.0\.0|::)?\]' <<<"${published}"
 }
 
 validate_addresses

@@ -7,6 +7,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
 # shellcheck source=kubernetes/scripts/docker-local-registry-lib.sh
 source "${REPO_ROOT}/kubernetes/scripts/docker-local-registry-lib.sh"
+# shellcheck source=terraform/kubernetes/scripts/locked-images.sh
+source "${REPO_ROOT}/terraform/kubernetes/scripts/locked-images.sh"
 
 VARIANT_LABEL="${VARIANT_LABEL:-Kubernetes variant}"
 IMAGE_LIST_FILE="${IMAGE_LIST_FILE:-}"
@@ -20,8 +22,19 @@ usage() {
   cat <<EOF
 Usage: ${0##*/} [--dry-run] [--execute]
 
-Mirrors required ${VARIANT_LABEL} preload images into the local Docker registry
-cache.
+Mirrors the ${VARIANT_LABEL} preload images that the configuration uses into the
+local Docker registry cache.
+
+Every image is pulled by the digest in the preload lock. The run fails when one
+cannot be pulled or copied, once it has tried them all.
+
+Environment:
+  IMAGE_LIST_FILE                      The preload image list. Required.
+  PRELOAD_TFVARS_FILES                 The tfvars files of the configuration, one
+                                       per line; a later file wins.
+  OPTIONAL=1                           Succeed when there is no cache to fill.
+  PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS  Longest wait for one pull (default 600)
+  PRELOAD_ALLOW_MISSING                Comma-separated images to go without
 
 $(shell_cli_standard_options)
 EOF
@@ -81,78 +94,66 @@ if [ -z "${DOCKER_CONFIG:-}" ]; then
   trap 'rm -rf "${docker_config_dir}"' EXIT
 fi
 
-mirror_remote_image() {
-  local source_ref="$1"
-  local repo=""
-  local tag=""
-  local cache_ref=""
-  local pull_log=""
-  local push_log=""
-  local imagetools_log=""
-  local pull_error=""
-  local push_error=""
-  local imagetools_error=""
+one_line() {
+  tr '\n\t' '  ' | sed -E 's/ +/ /g; s/^ //; s/ $//'
+}
 
-  IFS=$'\t' read -r repo tag < <(registry_cache_repo_and_tag "${source_ref}")
+# copy_to_cache LOCKED_REF CACHE_REF: prints the problem when neither way works.
+copy_to_cache() {
+  local ref="$1" cache_ref="$2" push_error imagetools_error
+
+  push_error="$(docker tag "${ref}" "${cache_ref}" 2>&1 && docker push "${cache_ref}" 2>&1)" && return 0
+  # With the containerd image store a multi-arch reference stays an index
+  # locally, and pushing a tag that points at one fails with "does not provide
+  # any platform". Copy registry-to-registry instead, which handles indexes.
+  # --prefer-index=false preserves the source descriptor instead of wrapping it
+  # in a fresh index, which registry:2 does not accept for every image.
+  imagetools_error="$(docker buildx imagetools create --prefer-index=false --tag "${cache_ref}" "${ref}" 2>&1)" && return 0
+
+  # Name both errors: one alone hides whether the local store or the
+  # registry-to-registry copy is at fault.
+  locked_image_problem "not copied into the cache. docker push: $(one_line <<<"${push_error:-no diagnostic}"). imagetools: $(one_line <<<"${imagetools_error:-no diagnostic}")" \
+    "docker push ${cache_ref}"
+  return 1
+}
+
+# mirror_image IMAGE LOCKED_REF: put the locked digest in the cache under
+# IMAGE's own name and tag, which is where the nodes look for it.
+mirror_image() {
+  local image="$1" ref="$2" repo tag cache_ref problem
+
+  IFS=$'\t' read -r repo tag < <(registry_cache_repo_and_tag "${image}")
   cache_ref="${CACHE_PUSH_HOST}/${repo}:${tag}"
-
-  if registry_tag_exists "${CACHE_PUSH_HOST}" "${repo}" "${tag}"; then
+  if [[ -n "${ref}" && "$(registry_tag_digest "${CACHE_PUSH_HOST}" "${repo}" "${tag}")" == "${ref##*@}" ]]; then
     echo "OK   cached ${cache_ref}"
     return 0
   fi
-
-  if ! docker image inspect "${source_ref}" >/dev/null 2>&1; then
-    pull_log="$(mktemp)"
-    if ! docker pull "${source_ref}" >"${pull_log}" 2>&1; then
-      pull_error="$(tr '\n' ' ' <"${pull_log}" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
-      rm -f "${pull_log}"
-      warn "could not pull ${source_ref}; docker pull: ${pull_error:-no diagnostic}"
-      return 0
-    fi
-    rm -f "${pull_log}"
-  fi
-
-  echo "SYNC ${source_ref} -> ${cache_ref}"
-  if ! docker tag "${source_ref}" "${cache_ref}"; then
-    warn "could not tag ${source_ref} as ${cache_ref}"
+  if locked_image_may_be_missing "${image}" && { [[ -z "${ref}" ]] || ! docker_image_exists "${ref}"; }; then
+    left_out+=("${image}")
     return 0
   fi
-  push_log="$(mktemp)"
-  if docker push "${cache_ref}" >"${push_log}" 2>&1; then
-    rm -f "${push_log}"
-    return 0
-  fi
-  push_error="$(tr '\n' ' ' <"${push_log}" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
-  rm -f "${push_log}"
 
-  # With the containerd image store a multi-arch reference stays an index
-  # locally, and pushing a tag that points at one fails with "does not provide
-  # any platform". Docker Desktop 29 also uses that store
-  # (overlayfs / io.containerd.snapshotter.v1), so this is no longer Linux-only.
-  # Copy registry-to-registry instead, which handles indexes. --prefer-index=false
-  # preserves the source descriptor instead of wrapping it in a fresh index;
-  # registry:2 accepts the resulting manifest for the cert-manager images on
-  # Docker Desktop's containerd image store.
-  imagetools_log="$(mktemp)"
-  if docker buildx imagetools create --prefer-index=false --tag "${cache_ref}" "${source_ref}" >"${imagetools_log}" 2>&1; then
-    rm -f "${imagetools_log}"
-    return 0
-  fi
-  imagetools_error="$(tr '\n' ' ' <"${imagetools_log}" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//')"
-  rm -f "${imagetools_log}"
-
-  # This cache is an acceleration, not the source of truth: preserve the
-  # workload's normal upstream pull fallback, but make an uncacheable image
-  # diagnosable in one apply log. Do not suppress either error; the old warning
-  # hid whether the local store or the registry-to-registry copy had failed.
-  warn "could not cache ${cache_ref}; docker push: ${push_error:-no diagnostic}; imagetools: ${imagetools_error:-no diagnostic}"
+  echo "SYNC ${image} -> ${cache_ref}"
+  problem="$(ensure_locked_image "${image}" "${ref}")" && problem="$(copy_to_cache "${ref}" "${cache_ref}")" && return 0
+  locked_image_report_failure "${image}" "${problem}" >&2
+  failed+=("${image}")
 }
 
-image_stream() {
-  "${PRELOAD_IMAGES_SCRIPT}" --execute --print-images --image-list "${IMAGE_LIST_FILE}"
-}
+preload_args=(--execute --print-locked --image-list "${IMAGE_LIST_FILE}")
+while IFS= read -r tfvars_file; do
+  [[ -z "${tfvars_file}" ]] || preload_args+=(--tfvars "${tfvars_file}")
+done <<<"${PRELOAD_TFVARS_FILES:-}"
+locked_images="$("${PRELOAD_IMAGES_SCRIPT}" "${preload_args[@]}")"
 
-while IFS= read -r image; do
-  [[ -z "${image}" || "${image}" =~ ^# ]] && continue
-  mirror_remote_image "${image}"
-done < <(image_stream)
+failed=()
+left_out=()
+while IFS=$'\t' read -r image ref; do
+  [[ -n "${image}" ]] || continue
+  mirror_image "${image}" "${ref}" </dev/null
+done <<<"${locked_images}"
+
+locked_image_left_out ${left_out[@]+"${left_out[@]}"}
+if [[ "${#failed[@]}" -gt 0 ]]; then
+  locked_image_stop "the preload lock" "${failed[@]}"
+  exit 1
+fi

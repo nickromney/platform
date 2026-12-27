@@ -1,9 +1,18 @@
 #!/usr/bin/env bats
+bats_require_minimum_version 1.5.0
 
 setup() {
   source "$(git -C "$(dirname "${BATS_TEST_FILENAME}")" rev-parse --show-toplevel)/tests/test_helper.bash"
   setup_repo_root
   export SCRIPT="${REPO_ROOT}/terraform/kubernetes/scripts/preload-images.sh"
+}
+
+# bare_repo_root: a repo root whose apps add no build images to a test's list.
+bare_repo_root() {
+  local root="${BATS_TEST_TMPDIR}/bare-root"
+  mkdir -p "${root}/scripts"
+  [ -e "${root}/scripts/lib" ] || ln -s "${REPO_ROOT}/scripts/lib" "${root}/scripts/lib"
+  printf '%s\n' "${root}"
 }
 
 @test "preload-images compares kind versions numerically without GNU sort -V" {
@@ -36,7 +45,7 @@ EOF
   chmod +x "${stub_bin}/kind"
   printf 'busybox:latest\n' >"${image_list}"
 
-  run env PATH="${stub_bin}:${PATH}" "${SCRIPT}" --execute --image-list "${image_list}" --cluster kind-local
+  run env REPO_ROOT="$(bare_repo_root)" PATH="${stub_bin}:${PATH}" "${SCRIPT}" --execute --image-list "${image_list}" --cluster kind-local
 
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"kind load requires kind v0.33.0 or newer"* ]]
@@ -72,7 +81,7 @@ EOF
 set -euo pipefail
 
 case "$*" in
-  "image inspect busybox:latest")
+  "image inspect busybox@sha256:"*|"tag busybox@sha256:"*)
     exit 0
     ;;
   *)
@@ -83,9 +92,9 @@ esac
 EOF
   chmod +x "${stub_bin}/docker"
   printf 'busybox:latest\n' >"${image_list}"
-  printf 'busybox:latest\t-\n' >"${lock_file}"
+  printf 'busybox:latest\tbusybox@sha256:%064d\n' 1 >"${lock_file}"
 
-  run env PATH="${stub_bin}:${PATH}" "${SCRIPT}" --execute --image-list "${image_list}" --cluster kind-local --platform linux/amd64 --lock-file "${lock_file}" --parallelism 1
+  run env REPO_ROOT="$(bare_repo_root)" PATH="${stub_bin}:${PATH}" "${SCRIPT}" --execute --image-list "${image_list}" --cluster kind-local --platform linux/amd64 --lock-file "${lock_file}" --parallelism 1
 
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"Kind cluster 'kind-local' not found"* ]]
@@ -110,7 +119,7 @@ EOF
 set -euo pipefail
 
 case "$*" in
-  "image inspect busybox:latest")
+  "image inspect busybox@sha256:"*|"tag busybox@sha256:"*)
     exit 0
     ;;
   *)
@@ -121,9 +130,9 @@ esac
 EOF
   chmod +x "${stub_bin}/docker"
   printf 'busybox:latest\n' >"${image_list}"
-  printf 'busybox:latest\t-\n' >"${lock_file}"
+  printf 'busybox:latest\tbusybox@sha256:%064d\n' 1 >"${lock_file}"
 
-  run env PATH="${stub_bin}:${PATH}" "${SCRIPT}" --execute --pull-only --image-list "${image_list}" --cluster kind-local --platform linux/amd64 --lock-file "${lock_file}" --parallelism 1
+  run env REPO_ROOT="$(bare_repo_root)" PATH="${stub_bin}:${PATH}" "${SCRIPT}" --execute --pull-only --image-list "${image_list}" --cluster kind-local --platform linux/amd64 --lock-file "${lock_file}" --parallelism 1
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"Done (pull-only mode)."* ]]
@@ -353,7 +362,7 @@ ghcr.io/external-secrets/external-secrets:v2.7.0
 busybox:latest
 EOF
 
-  run env PRELOAD_ENABLE_EXTERNAL_SECRETS=false "${SCRIPT}" --execute --print-images --image-list "${image_list}"
+  run --separate-stderr env PRELOAD_ENABLE_EXTERNAL_SECRETS=false "${SCRIPT}" --execute --print-images --image-list "${image_list}"
 
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"ghcr.io/external-secrets/external-secrets:v2.7.0"* ]]
@@ -367,7 +376,7 @@ ghcr.io/external-secrets/external-secrets:v2.7.0
 busybox:latest
 EOF
 
-  run env PRELOAD_ENABLE_EXTERNAL_SECRETS=true "${SCRIPT}" --execute --print-images --image-list "${image_list}"
+  run --separate-stderr env PRELOAD_ENABLE_EXTERNAL_SECRETS=true "${SCRIPT}" --execute --print-images --image-list "${image_list}"
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"ghcr.io/external-secrets/external-secrets:v2.7.0"* ]]
@@ -382,7 +391,7 @@ quay.io/argoproj/argo-rollouts:v1.9.0
 busybox:latest
 EOF
 
-  run "${SCRIPT}" --execute --print-images --image-list "${image_list}" --tfvars "${REPO_ROOT}/kubernetes/kind/stages/100-cluster.tfvars"
+  run --separate-stderr "${SCRIPT}" --execute --print-images --image-list "${image_list}" --tfvars "${REPO_ROOT}/kubernetes/kind/stages/100-cluster.tfvars"
 
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"quay.io/argoproj/argo-rollouts:v1.9.0"* ]]
@@ -411,11 +420,11 @@ EOF
   local image_list
   image_list="$(preload_toggle_list)"
 
-  PRELOAD_ENABLE_PROGRESSIVE_DELIVERY=true run "${SCRIPT}" --execute --print-images --image-list "${image_list}"
+  PRELOAD_ENABLE_PROGRESSIVE_DELIVERY=true run --separate-stderr "${SCRIPT}" --execute --print-images --image-list "${image_list}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"quay.io/argoproj/argo-rollouts:v1.9.0"* ]]
 
-  PRELOAD_ENABLE_PROGRESSIVE_DELIVERY=false PRELOAD_ENABLE_EXTERNAL_SECRETS=true run "${SCRIPT}" --execute --print-images --image-list "${image_list}"
+  PRELOAD_ENABLE_PROGRESSIVE_DELIVERY=false PRELOAD_ENABLE_EXTERNAL_SECRETS=true run --separate-stderr "${SCRIPT}" --execute --print-images --image-list "${image_list}"
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"quay.io/argoproj/argo-rollouts:v1.9.0"* ]]
 }
@@ -424,56 +433,133 @@ EOF
   local image_list
   image_list="$(preload_toggle_list)"
 
-  PRELOAD_ENABLE_HUBBLE=false run "${SCRIPT}" --execute --print-images --image-list "${image_list}"
+  PRELOAD_ENABLE_HUBBLE=false run --separate-stderr "${SCRIPT}" --execute --print-images --image-list "${image_list}"
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"quay.io/cilium/hubble-relay:v1.20.1"* ]]
   [[ "${output}" != *"quay.io/cilium/hubble-ui:v0.13.5"* ]]
   [[ "${output}" == *"busybox:latest"* ]]
 
   # enable_hubble defaults to true in variables.tf, so an unset toggle must keep them.
-  run "${SCRIPT}" --execute --print-images --image-list "${image_list}"
+  run --separate-stderr "${SCRIPT}" --execute --print-images --image-list "${image_list}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"quay.io/cilium/hubble-relay:v1.20.1"* ]]
 }
 
-# pull_locked CACHED: preloads one locked and one unlocked image. Docker cannot
-# pull the locked digest; CACHED=yes gives the daemon another image by that tag.
-pull_locked() {
-  local dir="${BATS_TEST_TMPDIR}/locked"
+# pull_app PULL [NAME=VALUE...]: preloads two locked images. "ok" can be pulled;
+# "app" cannot when PULL is anything but ok: docker then prints PULL and fails,
+# or hangs when PULL is "hang". The daemon has another image under app's tag.
+pull_app() {
+  local dir="${BATS_TEST_TMPDIR}/locked" pull="$1"
+  shift
   mkdir -p "${dir}"
   cat >"${dir}/docker" <<'EOF'
 #!/usr/bin/env bash
+echo "$*" >>"${DOCKER_LOG}"
 case "$*" in
-  "image inspect registry.example/app:1"*) [ "${CACHED}" = yes ] ;;
+  "image inspect registry.example/app:1") ;;
   image\ inspect*) exit 1 ;;
-  "pull registry.example/app@"*) echo "manifest unknown" >&2; exit 1 ;;
-  pull\ *|info*) ;;
+  "pull registry.example/app@"*)
+    [[ "${PULL}" != ok ]] || exit 0
+    [[ "${PULL}" != hang ]] || exec sleep 30
+    echo "${PULL}" >&2
+    exit 1
+    ;;
+  pull\ *|tag\ *|info*) ;;
   *) echo "unexpected docker command: $*" >&2; exit 2 ;;
 esac
 EOF
   chmod +x "${dir}/docker"
-  printf 'registry.example/app:1\nregistry.example/loose:1\n' >"${dir}/images.txt"
-  printf 'registry.example/app:1\tregistry.example/app@sha256:%064d\nregistry.example/loose:1\t-\n' 1 >"${dir}/lock"
-  CACHED="$1" PATH="${dir}:${PATH}" "${SCRIPT}" --execute --pull-only --platform linux/arm64 \
+  : >"${dir}/log"
+  printf 'registry.example/app:1\nregistry.example/ok:1\n' >"${dir}/images.txt"
+  [ -s "${dir}/lock" ] ||
+    printf 'registry.example/app:1\tregistry.example/app@sha256:%064d\nregistry.example/ok:1\tregistry.example/ok@sha256:%064d\n' 1 2 >"${dir}/lock"
+  env REPO_ROOT="$(bare_repo_root)" PULL="${pull}" DOCKER_LOG="${dir}/log" PATH="${dir}:${PATH}" "$@" "${SCRIPT}" --execute --pull-only --platform linux/arm64 \
     --image-list "${dir}/images.txt" --lock-file "${dir}/lock" --parallelism 1
 }
 
-@test "preload-images stops when a locked digest cannot be pulled" {
-  run pull_locked no
-
-  [ "${status}" -eq 1 ]
-  [[ "${output}" == *"could not pull the locked digest of registry.example/app:1"* ]]
-  [[ "${output}" == *"docker login dhi.io"* ]]
-  [[ "${output}" == *"--refresh-lock"* ]]
-  [[ "${output}" != *"Done"* ]]
+@test "preload-images stops when a locked digest cannot be pulled, and says why and what to run" {
+  local pull reason next
+  while IFS='|' read -r pull reason next; do
+    run pull_app "${pull}"
+    [ "${status}" -eq 1 ] || { echo "${pull}: ${output}"; return 1; }
+    [[ "${output}" == *"FAIL    registry.example/app:1: ${reason}"* ]] || { echo "wanted '${reason}': ${output}"; return 1; }
+    [[ "${output}" == *"next: ${next}"* ]] || { echo "wanted '${next}': ${output}"; return 1; }
+    [[ "${output}" == *"PRELOAD_ALLOW_MISSING=registry.example/app:1"* && "${output}" != *"Done"* ]]
+  done <<EOF
+unauthorized: authentication required|not signed in: registry.example refused the pull|docker login registry.example
+pull access denied for app|not signed in: registry.example refused the pull|docker login registry.example
+error from registry: 401 Unauthorized|not signed in: registry.example refused the pull|docker login registry.example
+manifest unknown|digest mismatch: registry.example does not have sha256:|${REPO_ROOT}/terraform/kubernetes/scripts/preload-images.sh --execute --pull-only --refresh-lock
+failed to copy: unexpected digest sha256:0a401b|digest mismatch: registry.example sent something other than sha256:|docker pull registry.example/app@sha256:
+dial tcp: lookup registry.example: no such host|network: dial tcp: lookup registry.example: no such host|docker pull registry.example/app@sha256:
+layer a401b: connection reset by peer|network: layer a401b: connection reset by peer|docker pull registry.example/app@sha256:
+EOF
 }
 
-@test "preload-images does not accept a cached tag in place of its locked digest" {
-  run pull_locked yes
-
+@test "preload-images says a pull timed out, after how long, and how to allow longer" {
+  run pull_app hang PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS=1
   [ "${status}" -eq 1 ]
-  [[ "${output}" == *"cached registry.example/app:1 is not the locked digest"* ]]
-  [[ "${output}" != *"Done"* ]]
+  [[ "${output}" == *"registry.example/app:1: timeout: the pull did not finish in 1 seconds"* ]]
+  [[ "${output}" == *"next: PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS=3"* ]]
+}
+
+@test "preload-images never pulls a tag, nor uses a cached one that is not locked" {
+  run pull_app "manifest unknown"
+  [ "${status}" -eq 1 ]
+  run ! grep -E '^pull [^@]*$' "${BATS_TEST_TMPDIR}/locked/log"
+
+  # Once it can be pulled, the tag is moved onto the locked digest.
+  run pull_app ok
+  [ "${status}" -eq 0 ]
+  grep -Fxq "tag registry.example/app@sha256:$(printf '%064d' 1) registry.example/app:1" "${BATS_TEST_TMPDIR}/locked/log"
+
+  # An image without a digest in the lock is an error, not a pull by tag.
+  printf 'registry.example/app:1\t-\nregistry.example/ok:1\tregistry.example/ok@sha256:%064d\n' 2 >"${BATS_TEST_TMPDIR}/locked/lock"
+  run pull_app ok
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"registry.example/app:1: not locked"*"--refresh-lock"* ]]
+  run ! grep -E '^pull [^@]*$' "${BATS_TEST_TMPDIR}/locked/log"
+}
+
+@test "PRELOAD_ALLOW_MISSING goes without the named images only, and says so" {
+  run pull_app "no such host" PRELOAD_ALLOW_MISSING=registry.example/app:1
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  [[ "${output}" == *"WARN: PRELOAD_ALLOW_MISSING is set, so 1 image(s) were left out:"*"registry.example/app:1"*"missing=1"* ]]
+  run ! grep -E 'app@.* registry.example/app:1|^pull [^@]*$' "${BATS_TEST_TMPDIR}/locked/log"
+
+  # Permission for one image is not permission for another.
+  run pull_app "no such host" PRELOAD_ALLOW_MISSING=registry.example/ok:1
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"FAIL    registry.example/app:1"* ]]
+
+  run pull_app ok PRELOAD_ALLOW_MISSING=registry.example/ap:1
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"not in the list: registry.example/ap:1"* ]]
+}
+
+@test "images left out on purpose are not loaded into kind either" {
+  local dir="${BATS_TEST_TMPDIR}/leave-out"
+  mkdir -p "${dir}"
+  cat >"${dir}/kind" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "version -q") echo v0.33.0 ;;
+  "get clusters") echo kind-local ;;
+  "get nodes --name kind-local") echo node-1 ;;
+  load\ *) echo "$*" >>"${KIND_LOG}" ;;
+esac
+EOF
+  printf '#!/usr/bin/env bash\n[[ "$*" != "image inspect app@"* ]]\n' >"${dir}/docker"
+  chmod +x "${dir}/kind" "${dir}/docker"
+  printf 'app:1\n' >"${dir}/images.txt"
+  printf 'app:1\tapp@sha256:%064d\n' 1 >"${dir}/lock"
+  : >"${dir}/kind.log"
+
+  run env REPO_ROOT="$(bare_repo_root)" KIND_LOG="${dir}/kind.log" PRELOAD_ALLOW_MISSING=app:1 PATH="${dir}:${PATH}" "${SCRIPT}" --execute --cluster kind-local \
+    --platform linux/arm64 --image-list "${dir}/images.txt" --lock-file "${dir}/lock" --parallelism 1
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  [[ "${output}" == *"loaded=0 missing=1"* ]]
+  [ ! -s "${dir}/kind.log" ]
 }
 
 @test "every listed preload image is an exact version locked to a digest" {
@@ -488,7 +574,7 @@ EOF
     # dhi.io publishes its language bases by minor version, and postgres has no
     # third number. Anything else that moves would drift from its digest.
     case "${image}" in
-      dhi.io/golang:*|dhi.io/python:*|dhi.io/static:*|docker.io/postgres:*) continue ;;
+      dhi.io/golang:*|dhi.io/static:*|docker.io/postgres:*) continue ;;
     esac
     [[ "${image##*:}" =~ [0-9]+\.[0-9]+\.[0-9]+ || "${image}" == *@sha256:* ]] || { echo "moving tag: ${image}"; return 1; }
   done <"${listed}"
@@ -518,7 +604,7 @@ EOF
   printf 'app:1\n' >"${dir}/images.txt"
   printf 'app:1\tapp@%s\n' "${digest}" >"${dir}/lock"
 
-  run env EXEC_LOG="${dir}/exec.log" PATH="${dir}:${PATH}" "${SCRIPT}" --execute --cluster kind-local \
+  run env REPO_ROOT="$(bare_repo_root)" EXEC_LOG="${dir}/exec.log" PATH="${dir}:${PATH}" "${SCRIPT}" --execute --cluster kind-local \
     --platform linux/arm64 --image-list "${dir}/images.txt" --lock-file "${dir}/lock" --parallelism 1
 
   [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }

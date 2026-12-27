@@ -98,7 +98,8 @@ Docker Desktop or Docker Engine.
 `registry` builds images on the host and turns the in-cluster Actions runner off
 for that run. The host registry has no login, so it is published only on this
 machine's own addresses: loopback under Docker Desktop, and loopback plus the
-Docker bridge and `kind` network gateways with any other daemon.
+Docker bridge and `kind` network gateways with any other daemon. Only
+`CACHE_BIND_ADDRESS=0.0.0.0`, or `::` for IPv6, opens it to the network.
 
 On a smaller machine, keep stage `900` and add a
 [resource profile](../operations/guided-workflows#presets).

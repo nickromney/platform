@@ -416,14 +416,7 @@ sync-image-cache: workflow-validate-stage
 	CACHE_PUSH_HOST="$(KIND_LOCAL_IMAGE_CACHE_PUSH_HOST)" \
 	OPTIONAL="$(KIND_LOCAL_IMAGE_CACHE_OPTIONAL)" \
 	PRELOAD_IMAGES_SCRIPT="$(STACK_DIR)/scripts/preload-images.sh" \
-	PRELOAD_ENABLE_PROMETHEUS="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_prometheus false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_GRAFANA="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_grafana false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_VICTORIA_LOGS="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_victoria_logs false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_HEADLAMP="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_headlamp false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_METRICS_SERVER="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_metrics_server false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_EXTERNAL_SECRETS="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_external_secrets false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_SSO="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_sso false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_ACTIONS_RUNNER="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_actions_runner false "$${tfvar_files[@]}" )" \
+	PRELOAD_TFVARS_FILES="$$(printf '%s\n' "$${tfvar_files[@]}")" \
 	"$(SYNC_LOCAL_IMAGE_CACHE)" $(READONLY_MODE_FLAG)
 
 .PHONY: check-docker-daemon
@@ -1285,18 +1278,18 @@ prereqs:
 preload-images:
 	@set -euo pipefail; \
 	args=(--cluster kind-local --parallelism 4 --image-list "$(preload_images_file)"); \
-	if [ -f "$(stage_file)" ]; then \
-		args+=(--tfvars "$(abspath $(stage_file))"); \
-	fi; \
+	while IFS= read -r tfvar_file; do \
+		[ -z "$$tfvar_file" ] || args+=(--tfvars "$$tfvar_file"); \
+	done < <("$(BUILD_TFVAR_ARGS)" --execute $(stack_tfvar_args_full)); \
 	"$(STACK_DIR)/scripts/preload-images.sh" $(READONLY_MODE_FLAG) "$${args[@]}"
 
 .PHONY: preload-images-pull-only
 preload-images-pull-only:
 	@set -euo pipefail; \
 	args=(--pull-only --image-list "$(preload_images_file)"); \
-	if [ -f "$(stage_file)" ]; then \
-		args+=(--tfvars "$(abspath $(stage_file))"); \
-	fi; \
+	while IFS= read -r tfvar_file; do \
+		[ -z "$$tfvar_file" ] || args+=(--tfvars "$$tfvar_file"); \
+	done < <("$(BUILD_TFVAR_ARGS)" --execute $(stack_tfvar_args_full)); \
 	"$(STACK_DIR)/scripts/preload-images.sh" $(READONLY_MODE_FLAG) "$${args[@]}"
 
 .PHONY: discover-images

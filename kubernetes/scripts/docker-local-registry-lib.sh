@@ -64,6 +64,17 @@ registry_tag_exists() {
   registry_tag_list "${cache_host}" "${repo}" | grep -Fx "${tag}" >/dev/null 2>&1
 }
 
+# registry_tag_digest HOST REPO TAG: the digest a tag holds, or nothing.
+registry_tag_digest() {
+  http_fetch -fsSI \
+    -H 'Accept: application/vnd.oci.image.manifest.v1+json' \
+    -H 'Accept: application/vnd.docker.distribution.manifest.v2+json' \
+    -H 'Accept: application/vnd.oci.image.index.v1+json' \
+    -H 'Accept: application/vnd.docker.distribution.manifest.list.v2+json' \
+    "http://$1/v2/$2/manifests/$3" 2>/dev/null |
+    tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2; exit }'
+}
+
 docker_push_local_registry() {
   local target_ref="$1"
   local push_ref="${target_ref}"

@@ -53,8 +53,14 @@ host="${host%/v2/}"
 host="${host%:*}"
 host="${host#\[}"
 host="${host%\]}"
-[[ "${host}" != localhost && "${host}" != host.docker.internal ]] || host=127.0.0.1
-grep -Fqx -e "[${host}]" -e '[0.0.0.0]' "${STATE}/published"
+[[ "${host}" != localhost ]] || host=127.0.0.1
+if [[ "${host}" == host.docker.internal ]]; then
+  [[ "${FAKE_DOCKER_OS}" == "Docker Desktop" ]] && host=127.0.0.1 || host="$(cat "${STATE}/network-bridge")"
+fi
+# A wildcard answers for its own IP version only.
+every='[0.0.0.0]'
+[[ "${host}" != *:* ]] || every='[::]'
+grep -Fqx -e "[${host}]" -e "${every}" "${STATE}/published"
 STUB
   cat >"${TEST_BIN}/lsof" <<'STUB'
 #!/usr/bin/env bash
@@ -160,6 +166,8 @@ runs() { grep -c '^run ' "${STATE}/log" || true; }
 127.0.0.2 127.0.0.2:5002
 fd00::5 [fd00::5]:5002
 [fd00::5] [fd00::5]:5002
+:: [::1]:5002
+[::] [::1]:5002
 CASES
 }
 
@@ -176,6 +184,9 @@ CASES
 127.0.0.1 172.18.0.1:5002
 fd00::5 [::1]:5002
 default 192.168.64.1:5002
+172.18.0.1 host.docker.internal:5002
+:: 127.0.0.1:5002
+0.0.0.0 [::1]:5002
 CASES
   run grep -E '^(run|rm) ' "${STATE}/log"
   [ "${status}" -ne 0 ]
@@ -207,7 +218,31 @@ CASES
 127.0.0.1 host.docker.internal:5002
 172.18.0.1 172.18.0.1:6000
 0.0.0.0 172.18.0.1:5002
+0.0.0.0 host.docker.internal:5002
+:: [fd00::5]:5002
 CASES
+}
+
+@test "a devcontainer's push host is checked against where that name leads" {
+  # With any daemon but Docker Desktop it is the default bridge.
+  FAKE_DOCKER_OS="Arch Linux" CACHE_PUSH_HOST=host.docker.internal:5002 run "${SCRIPT}" --execute
+  [ "${status}" -eq 0 ] || fail "${output}"
+
+  fresh_machine
+  FAKE_DOCKER_OS="Arch Linux" CACHE_BIND_ADDRESS=127.0.0.1 CACHE_PUSH_HOST=host.docker.internal:5002 run "${SCRIPT}" --execute
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"host.docker.internal:5002 would not answer: the registry is published on 127.0.0.1;"* ]] || fail "${output}"
+  [ "$(runs)" -eq 0 ]
+}
+
+@test "every spelling of the IPv6 wildcard is the same address" {
+  local bind
+  for bind in :: '[::]' ::0 0::0 0:0:0:0:0:0:0:0; do
+    fresh_machine
+    CACHE_BIND_ADDRESS="${bind}" run "${SCRIPT}" --execute
+    [ "${status}" -eq 0 ] || fail "${bind}: ${output}"
+    [ "$(published)" = "::" ] || fail "${bind}: $(published)"
+  done
 }
 
 @test "a container an earlier run opened to the network is replaced, keeping its images" {
