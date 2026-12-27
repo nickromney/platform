@@ -25,7 +25,9 @@ const wrappers = new Map([
 export const isAssignment = word => /^[A-Za-z_][A-Za-z0-9_]*\+?=/.test(word)
 
 // One prompt in front of a command, as terminals and man pages print it.
-const withoutPrompt = line => line.replace(/^(\s*)(?:\([\w.-]+\)\s*)?[$%❯➜>]\s+(?=\S)/, '$1')
+const withoutPrompt = line => line
+  .replace(/^(\s*)(?:\S+@\S+(?: \S+)? ?[$%#]|PS [^>]*>|➜ {2}\S+(?: git:\(\S*\))?(?: ✗)?)\s+(?=\S)/, '$1')
+  .replace(/^(\s*)(?:\([\w.-]+\)\s*)?[$%❯➜>]\s+(?=\S)/, '$1')
 
 // The end of a $(...) or `...` that starts at INDEX, and the text inside it.
 function substitution(text, index) {
@@ -164,6 +166,9 @@ function tokens(text) {
 function commandFrom(words) {
   const assignments = []
   let rest = [...words]
+  // f() { ... or function f { ...
+  if (/^[\w.-]+\(\)$/.test(rest[0]?.text ?? '')) rest.shift()
+  else if (rest[0]?.text === 'function') rest.splice(0, 2)
   for (;;) {
     const [first, second] = rest
     if (!first) break
@@ -211,6 +216,7 @@ export function shellCommands(source, firstLine = 1, depth = 0) {
       if (script && given.some(({ text: word }) => /^-[a-z]*c$/.test(word))) {
         commands.push(...shellCommands(script.text.replace(/\0/g, '$'), firstLine + script.line, level + 1))
       }
+      if (words[0].text === 'eval') commands.push(...shellCommands(words.slice(1).map(word => word.text.replace(/\0/g, '$')).join(' '), firstLine + words[0].line, level + 1))
       const run = program?.text === 'find' ? given.findIndex(({ text: word }) => /^-(exec|ok)(dir)?$/.test(word)) : -1
       if (run >= 0) commands.push({ ...commandFrom(given.slice(run + 1).filter(({ text: word }) => !/^[;+]$/.test(word))), line: command.line, depth: level + 1 })
     }

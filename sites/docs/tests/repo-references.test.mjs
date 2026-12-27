@@ -122,6 +122,13 @@ describe('repo reference checks', () => {
   test('commands are found however the shell text wraps them', () => {
     for (const text of [
       'make up',
+      'eval "make up"',
+      'f() { make up; }',
+      'function f { make up; }',
+      'user@host ~ % make up',
+      'user@host:~/platform$ make up',
+      '➜  platform git:(main) ✗ make up',
+      'PS C:\\\\platform> make up',
       '$ make up',
       '% make up',
       'sudo -u me make up',

@@ -129,6 +129,9 @@ pushd kubernetes/lima && make gone-pushd; popd
 make -C kubernetes/lima gone-popd
 find . -name x -exec make -C kubernetes/lima gone-exec \;
 export KIND_PRELOAD_IMAGES_MODE=on
+f() { make --directory=kubernetes/lima gone-function; }
+eval "make --directory=kubernetes/lima gone-eval"
+make -C kubernetes/lima status # or make -C kubernetes/lima gone-comment
 $REPO_ROOT/scripts/gone-variable.sh
 make -C kubernetes/lima apply STAGE=950
 TG_GONE=1 make -C kubernetes/lima 900 plan
@@ -151,12 +154,13 @@ Indented:
 
 Set `KIND_WORKER_COUNT=1`, or run `make -C kubernetes/lima gone-inline`.
 Without code marks, make -C kubernetes/lima gone-prose is still a command.
+<Command run="make -C kubernetes/lima gone-attribute" />
 Stages from 100 to 960 use port number 4777.
 PAGE
 
   local goal
   local -a expected=()
-  for goal in prompt tilde-sudo time then inner substitution continued subshell pushd popd exec prose untagged indented list inline; do
+  for goal in prompt tilde-sudo time then inner substitution continued subshell pushd popd exec function eval comment attribute prose untagged indented list inline; do
     expected+=("no target \"gone-${goal}\" in kubernetes/lima/Makefile")
   done
   expect_reports "${expected[@]}" \

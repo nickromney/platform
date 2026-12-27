@@ -335,7 +335,10 @@ function checkPages(paths, problems) {
 
   for (const [route, { file, text, directives, blocks, codes, headings, prose }] of pages) {
     const name = relative(repo, file)
-    const report = number => message => problems.push(`${name}:${number}: ${message}`)
+    const report = number => message => {
+      const problem = `${name}:${number}: ${message}`
+      if (!problems.includes(problem)) problems.push(problem)
+    }
     // Where the page tells the reader to stand, if that is not the repo root.
     const home = directives.directory ?? '.'
     if (home !== '.' && !paths.has(home)) report(1)(`directory is not in the repo: ${home}`)
@@ -389,10 +392,18 @@ function checkPages(paths, problems) {
           else if (anchor && !page.anchors.has(anchor)) say(`no heading for ${target}`)
         }
       }
-      // A command written without code marks. What follows its target is prose.
-      for (const [bare] of line.replace(/`[^`]*`/g, ' ').matchAll(/\bmake -C [\w./-]*\w(?=[\s.,;:)]|$)(?: [\w-]*\w)?/g)) checkMake(commandsOf({ text: bare, line: number })[0], home, say)
       for (const path of prosePathsIn(line, topLevel)) {
         if (!generated.test(path) && !readerCreates.test(path) && !paths.has(path) && !endsSomePath(path, paths)) say(`path is not in the repo: ${path}`)
+      }
+    })
+
+    // make -C DIR TARGET, wherever it stands: in prose without code marks, in a
+    // comment, in an attribute of a component. What follows the target is not read.
+    text.split('\n').forEach((line, index) => {
+      for (const [, dir, target] of line.matchAll(/\bmake -C ([\w./-]*\w)(?: ([A-Za-z][\w-]*\w)(?![\w=/]))?(?=[^\w/]|$)/g)) {
+        // Without a Makefile it is a path from another directory, or a placeholder.
+        // The commands are read in order below, and know which.
+        if (target && existsSync(join(repo, dir, 'Makefile')) && !hasTarget(facts.surfaceFor(dir), target)) report(index + 1)(`no target "${target}" in ${dir}/Makefile`)
       }
     })
 
