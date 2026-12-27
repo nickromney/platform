@@ -1,5 +1,5 @@
 resource "kubectl_manifest" "argocd_app_cert_manager" {
-  count = (var.enable_cert_manager || var.enable_gateway_tls) && var.enable_argocd && !var.enable_app_of_apps ? 1 : 0
+  count = local.enable_cert_manager_effective && var.enable_argocd && !var.enable_app_of_apps ? 1 : 0
 
   yaml_body = <<__YAML__
 apiVersion: argoproj.io/v1alpha1

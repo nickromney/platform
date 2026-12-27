@@ -215,6 +215,16 @@ run "gateway_tls_enabled" {
   }
 
   assert {
+    condition     = contains(local.argocd_gitops_repo_app_names, "cert-manager")
+    error_message = "Expected the Argo refresh list to name cert-manager when enable_gateway_tls installs it"
+  }
+
+  assert {
+    condition     = local.policies_repo_render_contract.enable_cert_manager
+    error_message = "Expected the render contract to keep the cert-manager child app when enable_gateway_tls=true"
+  }
+
+  assert {
     condition     = length(kubectl_manifest.argocd_app_cert_manager_config) == 1
     error_message = "Expected kubectl_manifest.argocd_app_cert_manager_config to exist when enable_gateway_tls=true"
   }

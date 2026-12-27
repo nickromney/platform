@@ -590,6 +590,9 @@ locals {
   gitea_known_hosts_cluster_path = "${local.run_dir}/gitea_known_hosts_cluster"
   image_signing_public_key_path  = "${local.repo_root}/.run/image-signing/local-platform-cosign.pub"
 
+  # The gateway's certificates come from cert-manager, so gateway TLS brings it.
+  enable_cert_manager_effective = var.enable_cert_manager || var.enable_gateway_tls
+
   enable_gitops_repo_requested = (
     var.enable_policies ||
     var.enable_cert_manager ||
@@ -615,7 +618,7 @@ locals {
     var.enable_policies && var.enable_argocd ? ["kyverno", "kyverno-policies"] : [],
     var.enable_policies && var.enable_cilium_policies && var.enable_argocd ? ["cilium-policies"] : [],
     var.enable_policies && var.enable_argocd ? ["policy-reporter"] : [],
-    var.enable_cert_manager && var.enable_argocd ? ["cert-manager"] : [],
+    local.enable_cert_manager_effective && var.enable_argocd ? ["cert-manager"] : [],
     var.enable_gateway_tls && var.enable_argocd ? ["cert-manager-config", "platform-gateway", "platform-gateway-routes"] : [],
     var.enable_actions_runner && var.enable_gitea && var.enable_argocd ? ["gitea-actions-runner"] : [],
     local.enable_prometheus_effective && var.enable_argocd ? ["prometheus"] : [],
@@ -684,7 +687,7 @@ locals {
     gateway_https_host_port              = var.gateway_https_host_port
     admin_route_allowlist_cidrs          = join(",", local.admin_route_allowlist_cidrs_effective)
     gateway_trusted_proxy_cidrs          = join(",", local.gateway_trusted_proxy_cidrs_effective)
-    enable_cert_manager                  = var.enable_cert_manager
+    enable_cert_manager                  = local.enable_cert_manager_effective
     enable_actions_runner                = var.enable_actions_runner
     enable_app_repo_sentiment            = var.enable_app_repo_sentiment
     enable_app_repo_subnetcalc           = var.enable_app_repo_subnetcalc

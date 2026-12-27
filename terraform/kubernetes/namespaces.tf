@@ -110,7 +110,7 @@ resource "kubernetes_network_policy_v1" "gitea_argocd_bootstrap" {
 }
 
 resource "kubectl_manifest" "namespace_cert_manager" {
-  count = (var.enable_cert_manager || var.enable_gateway_tls) && var.enable_argocd ? 1 : 0
+  count = local.enable_cert_manager_effective && var.enable_argocd ? 1 : 0
 
   yaml_body = <<__YAML__
 apiVersion: v1
