@@ -28,8 +28,8 @@ fi
 #   smoke        the module still plans at all. 1.0s / 1 run.
 #   effective_toggles
 #                what the module tells the sync scripts is installed. A wrong
-#                value makes the next sync remove a running component.
-# Together 43s, +6% on the gate. Everything else is behavioural depth that an
+#                value makes the next sync remove a running component. 9s / 5 runs.
+# Together about 52s. Everything else is behavioural depth that an
 # unrelated edit is unlikely to break, and is covered by the full tier.
 #
 # Membership is asserted complete by tests/opentofu-tier.bats: every tracked
