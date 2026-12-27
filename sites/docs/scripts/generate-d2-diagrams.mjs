@@ -5,6 +5,10 @@ import { dirname, join, relative } from 'node:path'
 const repo = process.cwd()
 const checkOnly = process.argv.includes('--check')
 
+// Another release lays diagrams out differently, so every committed SVG would
+// look stale. Change this and re-render everything together.
+const D2_VERSION = '0.7.1'
+
 const themes = {
   light: 0,
   dark: 200,
@@ -40,13 +44,17 @@ function metadata(source, text) {
 }
 
 function requireD2() {
+  let version = 'none'
   try {
-    execFileSync('d2', ['version'], {
+    version = execFileSync('d2', ['version'], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
-    })
+    }).trim().replace(/^v/, '')
   } catch {
-    throw new Error('D2 CLI is required. Install it with `brew install d2` on macOS, then rerun `bun run media:d2`.')
+    // Reported below as version "none".
+  }
+  if (version !== D2_VERSION) {
+    throw new Error(`D2 ${D2_VERSION} is required and ${version} was found. Run this through mise: \`mise x d2@${D2_VERSION} -- bun run ${checkOnly ? 'check:d2' : 'media:d2'}\`.`)
   }
 }
 
@@ -72,7 +80,11 @@ function postProcessSvg(svg, mode) {
   }
 
   const style = `max-width:100%;height:auto;display:block;color-scheme:only ${mode}`
-  return svg.replace('<svg ', `<svg style="${style}" `).trim() + '\n'
+  return svg
+    .replace('<svg ', `<svg style="${style}" `)
+    // Release builds write v0.7.1 where Homebrew's write 0.7.1.
+    .replace(/data-d2-version="v/, 'data-d2-version="')
+    .trim() + '\n'
 }
 
 // Homebrew's D2 stamps 0.7.1 where the release binary stamps v0.7.1.
