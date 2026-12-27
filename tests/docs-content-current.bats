@@ -385,7 +385,8 @@ PY
   cat >"${bin}/d2" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-  version | validate) ;;
+  version) echo "${FAKE_D2_VERSION}" ;;
+  validate) ;;
   *) printf '<svg data-d2-version="%s">%s</svg>\n' "${FAKE_D2_VERSION}" "${FAKE_D2_BODY}" ;;
 esac
 STUB
@@ -404,5 +405,5 @@ STUB
 
   FAKE_D2_VERSION=0.12.0 FAKE_D2_BODY=other run node "${script}" --check
   [ "${status}" -ne 0 ]
-  [[ "${output}" == *"was rendered by D2 0.7.1 and this is D2 0.12.0"* ]]
+  [[ "${output}" == *"D2 0.7.1 is required and 0.12.0 was found"* ]]
 }
