@@ -272,8 +272,8 @@ Local state is intentionally repo-owned and disposable:
 | `terraform/kubernetes/.terraform/` | Provider/plugin working directory. |
 | `terraform/kubernetes/.terragrunt-cache/` | Terragrunt working cache. |
 
-`make clean-local-state` and target `clean` rules can remove these generated
-paths. Do not treat local state as a deployment artefact.
+`make clean-local-state` removes these generated paths, and
+`make -C kubernetes/kind reset` removes the state and working caches of one target. Do not treat local state as a deployment artefact.
 
 ## Source References
 

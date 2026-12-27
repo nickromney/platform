@@ -16,7 +16,7 @@ make -C kubernetes/kind reset AUTO_APPROVE=1
 make -C kubernetes/lima reset AUTO_APPROVE=1
 ```
 
-Without `AUTO_APPROVE=1`, reset targets should prompt before deleting cluster,
+Without `AUTO_APPROVE=1`, reset targets prompt before deleting the cluster,
 kubeconfig, or local state.
 
 The minimal cluster is separate, and its `down` target does not prompt:
@@ -36,8 +36,11 @@ make clean-local-state DRY_RUN=1 INCLUDE_DOCKER=1
 make clean-local-state INCLUDE_KUBECONFIGS=1 AUTO_APPROVE=1
 ```
 
-Use the dry run first. Include host caches, kubeconfigs, Docker resources, or
-Docker volumes only when that broader cleanup is intentional.
+Use the dry run first. Without `DRY_RUN=1` the target lists what it will remove
+and asks before it removes anything. `AUTO_APPROVE=1` skips the question, and is
+required when there is no terminal to answer from. Include host caches,
+kubeconfigs, Docker resources, or Docker volumes only when that broader cleanup
+is intentional.
 
 ## Common Rebuild Loop
 

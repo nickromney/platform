@@ -20,8 +20,12 @@ Cilium decides which traffic is allowed after pods exist.
 
 ## Run
 
+Kyverno and its policies arrive at stage `600`. The `dev` and `uat` namespaces
+that the steps below use arrive with the app repositories at stage `700`, so
+apply that one:
+
 ```bash
-make -C kubernetes/kind 600 apply AUTO_APPROVE=1
+make -C kubernetes/kind 700 apply AUTO_APPROVE=1
 kubectl -n kyverno get deploy,pods
 kubectl get cpol
 ```

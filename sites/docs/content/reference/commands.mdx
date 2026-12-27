@@ -31,7 +31,7 @@ informational; they point you at focused entrypoints.
 ```bash
 make tui
 make workflow-ui
-go run ./tools/platform-tui/cmd/platform-tui --execute
+(cd tools/platform-tui && go run ./cmd/platform-tui --repo-root ../.. --execute)
 scripts/platform-workflow.sh options --execute
 scripts/platform-workflow.sh preview --execute --variant kind --stage 900 --action plan
 scripts/platform-workflow.sh preview --execute --variant kind --stage 900 --action plan --app sentiment=off

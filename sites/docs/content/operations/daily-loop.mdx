@@ -25,8 +25,7 @@ status commands give the focused view for Kind or Lima.
 
 Use `make tui` when you want to choose the variant, stage, presets, action, and
 app toggles interactively. The TUI previews the generated Make command before
-running it. Go is only required for this optional TUI; direct stack commands
-continue to work without Go.
+running it. It is built from source, so it needs Go.
 
 Use `make workflow-ui` when you want the same guided workflow in a browser. It
 serves the local Go + HTMX console at
@@ -78,8 +77,8 @@ make fmt
 make check-version
 ```
 
-Root `make lint` is a reporting pass across YAML, Markdown, Bash compatibility,
-shell audit, and policy checks. `make fmt` applies tracked formatting.
+Root `make lint` checks YAML, Markdown, Python, Bash, Go formatting, function
+complexity, and the policies. `make fmt` applies tracked formatting.
 
 <Callout type="warning">
   Root `make test` is informational. It tells you which focused test entrypoint

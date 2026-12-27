@@ -3,13 +3,20 @@ import { describe, test } from 'node:test'
 
 import {
   checkMake,
+  checkPackageTool,
   checkScripts,
   checkWorkflowCommand,
+  clusterOf,
   comparePins,
   expandBraces,
+  hostsNamedIn,
   minimalPins,
+  parseMake,
+  portsNamedIn,
   quotedPins,
+  repoPathOf,
   repoPathsIn,
+  stagesNamedIn,
 } from '../scripts/check-repo-references.mjs'
 import {
   acceptedFlags,
@@ -19,14 +26,15 @@ import {
   onlyPreviews,
   pinnedVersions,
   previewsByDefault,
-  programIn,
-  promptLines,
   prosePathsIn,
   relativePathsIn,
-  simpleCommands,
   staleVersions,
   unknownFlags,
 } from '../scripts/reference-rules.mjs'
+import { shellCommands } from '../scripts/shell-words.mjs'
+
+const command = text => shellCommands(text)[0]
+const words = text => shellCommands(text).map(found => found.words.map(word => word.text).join(' '))
 
 const collect = run => {
   const problems = []
@@ -36,9 +44,9 @@ const collect = run => {
 
 describe('repo reference checks', () => {
   test('a Make target that does not exist is reported', () => {
-    assert.deepEqual(collect(report => checkMake('make -C minimal up', '.', report)), [])
-    assert.deepEqual(collect(report => checkMake('make -C minimal help', '.', report)), ['no target "help" in minimal/Makefile'])
-    assert.equal(collect(report => checkMake('make -C sd-wan/lima up', '.', report)).length, 1)
+    assert.deepEqual(collect(report => checkMake(command('make -C minimal up'), '.', report)), [])
+    assert.deepEqual(collect(report => checkMake(command('make -C minimal help'), '.', report)), ['no target "help" in minimal/Makefile'])
+    assert.equal(collect(report => checkMake(command('make -C sd-wan/lima up'), '.', report)).length, 1)
   })
 
   test('removed workflow flags, stages, and presets are reported', () => {
@@ -50,7 +58,7 @@ describe('repo reference checks', () => {
     }
     const script = ['variant', 'target', 'stage', 'action', 'preset'].map(name => `    --${name})`).join('\n')
     const check = flags =>
-      collect(report => checkWorkflowCommand(`scripts/platform-workflow.sh preview --execute ${flags}`, options, script, report))
+      collect(report => checkWorkflowCommand(command(`scripts/platform-workflow.sh preview --execute ${flags}`), options, script, report))
     assert.deepEqual(check('--variant kind --stage 900 --action plan --preset resource-profile=minimal'), [])
     assert.equal(check('--target kind').length, 1)
     assert.equal(check('--stage 950-local-idp').length, 1)
@@ -111,16 +119,79 @@ describe('repo reference checks', () => {
     assert.deepEqual(unknownFlags(['--output', 'x', '--since=5m', '--gone', '--', '--later'], flags), ['--gone'])
   })
 
-  test('commands are split on operators but not inside quotes', () => {
-    assert.deepEqual(simpleCommands("a --x 'b | c' | d; e"), ["a --x 'b | c'", 'd', 'e'])
-    assert.deepEqual(programIn('FOO=1 bash ./scripts/a.sh --x'), { program: 'scripts/a.sh', words: ['--x'] })
-    assert.deepEqual(promptLines({ lines: ['$ make x', 'output'] }).lines, ['make x', ''])
+  test('commands are found however the shell text wraps them', () => {
+    for (const text of [
+      'make up',
+      '$ make up',
+      '% make up',
+      'sudo -u me make up',
+      'time make up',
+      'A=1 env -u B nice -n 10 make up',
+      'if true; then make up; fi',
+      'while :; do make up; done',
+      'cd x && make up',
+      'echo "$(make up)"',
+      'echo `make up`',
+      "bash -c 'make up'",
+      '(make up)',
+      'make \\\n  up',
+      'make up # not this',
+      'make up >out 2>&1',
+    ]) {
+      assert.ok(words(text).includes('make up'), text)
+    }
+    assert.deepEqual(words("a --x 'b | c' | d; e"), ['a --x b | c', 'd', 'e'])
+    assert.deepEqual(words('cat <<EOF\nmake gone\nEOF\nmake up'), ['cat', 'make up'])
+    assert.deepEqual(words("it doesn't matter\nmake up"), ['it doesn t matter', 'make up'])
+    const [, inner, after] = shellCommands('cd a\n(cd b)\nmake up')
+    assert.deepEqual([inner.depth, inner.line, after.depth, after.line], [1, 2, 0, 3])
+  })
+
+  test('a variable is checked against the Makefile the command uses', () => {
+    const check = text => collect(report => checkMake(command(text), '.', report))
+    assert.deepEqual(check('make -C kubernetes/kind 900 apply KIND_IMAGE_DISTRIBUTION_MODE=load'), [])
+    assert.deepEqual(check('make -C kubernetes/lima 900 apply KIND_IMAGE_DISTRIBUTION_MODE=load'), [
+      'kubernetes/lima/Makefile does not read KIND_IMAGE_DISTRIBUTION_MODE',
+    ])
+    assert.deepEqual(check('TG_TF_PATH=terraform make -C kubernetes/kind 900 plan'), [])
+    assert.deepEqual(check('TG_GONE=1 make -C kubernetes/kind 900 plan'), ['kubernetes/kind/Makefile does not read TG_GONE'])
+    assert.deepEqual(check('make -C kubernetes/kind apply STAGE=950'), ['there is no stage 950'])
+    assert.deepEqual(check('make -C kubernetes/kind 950 apply'), ['no target "950" in kubernetes/kind/Makefile'])
+    assert.equal(parseMake(command('make --directory=minimal up'), '.').dir, 'minimal')
+  })
+
+  test('go runs from its own module, and package scripts from their own package', () => {
+    const paths = new Set(['tools/platform-tui/go.mod', 'tools/platform-tui/cmd/platform-tui'])
+    const check = (text, cwd) => collect(report => checkPackageTool(command(text), cwd, paths, report))
+    assert.equal(check('go run ./tools/platform-tui/cmd/platform-tui', '.').length, 1)
+    assert.deepEqual(check('go run ./cmd/platform-tui', 'tools/platform-tui'), [])
+    assert.equal(check('bun run media:d2', '.').length, 1)
+    assert.deepEqual(check('bun run media:d2', 'sites/docs'), [])
+  })
+
+  test('a line is about the cluster its heading names', () => {
+    const headings = [[1, 1, 'Lima Walkthrough'], [5, 2, 'Kind'], [8, 3, 'Modes'], [12, 2, 'Kind and Lima'], [20, 2, 'Reset']]
+      .map(([line, level, text]) => ({ line, level, text }))
+    const about = line => clusterOf(headings, line)
+    assert.deepEqual([2, 6, 9, 13, 21].map(about), ['kubernetes/lima', 'kubernetes/kind', 'kubernetes/kind', 'kubernetes/lima', 'kubernetes/lima'])
+    assert.equal(clusterOf([{ line: 1, level: 1, text: 'Makefiles' }], 3), null)
+  })
+
+  test('stages, ports, hosts and paths behind a variable are picked out', () => {
+    assert.deepEqual(stagesNamedIn('Stages `600` and `950`, then --stage 800 or STAGE=901'), ['600', '950', '800', '901'])
+    assert.deepEqual(stagesNamedIn('It took 950 seconds'), [])
+    assert.deepEqual(new Set(portsNamedIn('http://localhost:8003, port `8443`, --port 8765').named), new Set([8003, 8443, 8765]))
+    assert.deepEqual(portsNamedIn('docker run -p 127.0.0.1:8090:8080 x').mapped, [8080])
+    assert.deepEqual(hostsNamedIn('https://argocd.admin.127.0.0.1.sslip.io:8443/x'), [{ name: 'argocd.admin', port: 8443 }])
+    assert.equal(repoPathOf('$REPO_ROOT/scripts/gone.sh', '.'), 'scripts/gone.sh')
+    assert.equal(repoPathOf('$HOME/x', '.'), null)
+    assert.equal(repoPathOf('../..', 'tools/platform-tui'), '.')
   })
 
   test('an unknown flag or a command that only previews is reported against the real script', () => {
     const paths = new Set(['scripts/audit-docker-builds.sh', 'scripts/lib/shell-cli.sh'])
-    const check = (command, mention) =>
-      collect(report => checkScripts(command, '.', paths, report, mention))
+    const check = (text, mention) =>
+      collect(report => checkScripts(command(text), '.', paths, report, mention))
     assert.deepEqual(check('scripts/audit-docker-builds.sh --execute subnetcalc-go'), [])
     assert.deepEqual(check('scripts/audit-docker-builds.sh --execute --gone'), ['scripts/audit-docker-builds.sh has no --gone'])
     assert.deepEqual(check('scripts/audit-docker-builds.sh'), ['scripts/audit-docker-builds.sh only previews without --execute'])

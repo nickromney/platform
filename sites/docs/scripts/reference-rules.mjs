@@ -60,39 +60,6 @@ export function endsSomePath(path, paths) {
   return [...paths].some(candidate => pattern.test(candidate))
 }
 
-// Commands from a console block are the lines with a prompt; the rest is output.
-export function promptLines(fence) {
-  return { ...fence, lines: fence.lines.map(line => line.match(/^\s*[$%] (.*)$/)?.[1] ?? '') }
-}
-
-// Splits a command line on operators, leaving quoted text alone.
-export function simpleCommands(text) {
-  const parts = ['']
-  let quote = ''
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index]
-    if (quote) {
-      if (char === quote) quote = ''
-    } else if (char === '"' || char === "'") quote = char
-    else if (/[|;&()]/.test(char) && text[index - 1] !== '>') {
-      parts.push('')
-      continue
-    }
-    parts[parts.length - 1] += char
-  }
-  return parts.map(part => part.trim()).filter(Boolean)
-}
-
-const runners = /^(bash|sh|node|python\d*|env|time|sudo|exec|uv|run|--locked|bun)$/
-
-// The program a simple command runs and what follows it.
-export function programIn(command) {
-  const words = command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []
-  let index = 0
-  while (index < words.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index]) || runners.test(words[index]))) index += 1
-  return { program: (words[index] ?? '').replace(/^\.\//, ''), words: words.slice(index + 1) }
-}
-
 // The flags a script reads: the arms of its case statements, and the names it
 // gives argparse or compares arguments with.
 export function acceptedFlags(source) {

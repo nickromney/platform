@@ -22,7 +22,7 @@ target to verify your machine. The table covers the full platform; the
 | `terragrunt` | Kubernetes platform | State generation, execution-engine selection, and stage/target input layering. |
 | `yq` | Stack scripts | YAML parsing in checks and helpers. |
 | `bun` / Node | Browser checks and this docs site | The stage-900 Playwright checks run with Bun. |
-| Go | Sample apps and guided interfaces | The app images copy a Go binary that Make builds on the host. |
+| Go | Stages `700` and up, sample apps, and guided interfaces | The app images copy a Go binary that Make builds on the host. |
 | `uv` | Repo checks | Runs the Python linters and tests behind `make lint` and `make test-ci`. |
 | `mkcert` | Local TLS | Local CA and dev certificates. |
 | `kubie` | Split kubeconfigs | Safer multi-context operator workflow. |
@@ -47,7 +47,7 @@ The Homebrew equivalent, for macOS or Ubuntu:
 
 ```bash
 brew install jq kind kubernetes-cli make opentofu terragrunt
-brew install bun node
+brew install bun go node
 brew install cilium-cli helm hubble kubectx kubie kyverno mkcert yamllint yq
 ```
 
@@ -58,7 +58,7 @@ and plain Docker Engine all work, on either OS.
 
 ```bash
 brew install lima k3sup jq yq kubernetes-cli make opentofu terragrunt
-brew install bun node
+brew install bun go node
 make -C kubernetes/lima prereqs
 ```
 
@@ -79,7 +79,8 @@ Use Kind when you want the supported default path.
 | Tool | Needed for |
 | --- | --- |
 | Docker or compatible Compose backend | Compose app and platform slices. |
-| `mkcert` | TLS compose front doors. |
+| `mkcert` | The TLS front door of `docker/compose`. |
+| `step` | The TLS front door of `apps/sentiment`. |
 | `trivy` | Optional app and image security scans. |
 | `rg` | Repo scripts and audit helpers. |
 
@@ -91,8 +92,7 @@ make -C apps trivy-prereqs
 
 ## Guided UI Tools
 
-The direct Make workflows do not require Go, but the optional
-guided interfaces do:
+The optional guided interfaces are built from source:
 
 | Tool | Needed for |
 | --- | --- |

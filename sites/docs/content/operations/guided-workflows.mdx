@@ -35,17 +35,16 @@ make tui
 ```
 
 The TUI is a Bubble Tea app in `tools/platform-tui`. It requires Go when run
-from source with `make tui`; the direct Make workflows do not require Go. Build
-a local binary with:
+from source with `make tui`. Build a local binary with:
 
 ```bash
 make build-tui
 ```
 
-or run the Go helper directly:
+or run the Go helper directly. It has its own Go module, so start it from there:
 
 ```bash
-go run ./tools/platform-tui/cmd/platform-tui --execute
+(cd tools/platform-tui && go run ./cmd/platform-tui --repo-root ../.. --execute)
 ```
 
 The normal TUI path is:

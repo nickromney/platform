@@ -48,44 +48,117 @@ setup() {
   [[ "${output}" == *"repo references are current in "* ]]
 }
 
-@test "the docs reference check reports each kind of mistake" {
-  local site="${BATS_TEST_TMPDIR}/repo" page
+# docs_check_copy: a clone of the repo with the checker as it is here, which may
+# not be committed yet. Prints the clone.
+docs_check_copy() {
+  local site="${BATS_TEST_TMPDIR}/repo"
   git clone --quiet --no-hardlinks --shared "${REPO_ROOT}" "${site}"
-  # The files as they are here, which may not be committed yet.
-  cp "${REPO_ROOT}"/sites/docs/scripts/*.mjs "${site}/sites/docs/scripts/"
-  page="${site}/sites/docs/content/operations/footguns.mdx"
-  cat >>"${page}" <<'PAGE'
+  cp "${REPO_ROOT}"/sites/docs/scripts/* "${site}/sites/docs/scripts/"
+  cp -R "${REPO_ROOT}/sites/docs/content" "${site}/sites/docs/"
+  cp "${REPO_ROOT}/pyproject.toml" "${REPO_ROOT}/uv.lock" "${site}/"
+  # The packages are the ones this run already has.
+  printf '%s\n' "${site}"
+}
+
+# expect_reports TEXT...: the check fails and says each TEXT.
+expect_reports() {
+  UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv" run node "${site}/sites/docs/scripts/check-repo-references.mjs"
+  [ "${status}" -ne 0 ]
+  local expected
+  for expected in "$@"; do
+    [[ "${output}" == *"${expected}"* ]] || { echo "missing: ${expected}"; echo "${output}"; return 1; }
+  done
+}
+
+@test "the docs reference check reports each kind of mistake" {
+  local site
+  site="$(docs_check_copy)"
+  cat >>"${site}/sites/docs/content/operations/footguns.mdx" <<'PAGE'
 
 See `sd-wan/lima/README.md`, `sd-wan/`, and `gone-script.sh`.
 Argo CD 3.6.1 runs here.
 Run `scripts/audit-docker-builds.sh --execute --gone-flag`.
+Stage `951` listens on port `4999`, at https://gone.admin.127.0.0.1.sslip.io.
+See https://argocd.admin.127.0.0.1.sslip.io:9443 and gone-svc.argocd.svc.cluster.local:80.
 
 ```bash
 scripts/audit-docker-builds.sh
-```
-
-```console
-$ make -C kubernetes/kind gone-target
+kubectl get cm x -o jsonpath='{.data.config\\.json}'
+go run ./tools/platform-tui/cmd/platform-tui
 ```
 
 <<<<<<< HEAD
 PAGE
 
-  run node "${site}/sites/docs/scripts/check-repo-references.mjs"
-
-  [ "${status}" -ne 0 ]
-  local expected
-  for expected in \
+  expect_reports \
     "path is not in the repo: sd-wan/lima/README.md" \
     "nothing in the repo is named sd-wan" \
     "nothing in the repo is named gone-script.sh" \
     "argocd is not pinned to 3.6.1" \
     "scripts/audit-docker-builds.sh has no --gone-flag" \
+    "there is no stage 951" \
+    "nothing this page describes uses port 4999" \
+    "the platform has no host gone.admin" \
+    "argocd.admin does not answer on port 9443" \
+    "nothing in the repo uses gone-svc.argocd.svc.cluster.local:80" \
     "scripts/audit-docker-builds.sh only previews without --execute" \
-    'no target "gone-target"' \
-    "conflict marker"; do
-    [[ "${output}" == *"${expected}"* ]] || { echo "missing: ${expected}"; echo "${output}"; return 1; }
+    "a doubled backslash in a jsonpath matches nothing" \
+    "go run needs a go.mod" \
+    "conflict marker"
+}
+
+@test "the docs reference check finds a wrong command however the page writes it" {
+  local site
+  site="$(docs_check_copy)"
+  cat >>"${site}/sites/docs/content/tutorials/lima-walkthrough.mdx" <<'PAGE'
+
+```console
+$ make -C kubernetes/lima gone-prompt
+```
+
+~~~bash
+sudo make -C kubernetes/lima gone-tilde-sudo
+time make -C kubernetes/lima gone-time
+if true; then make -C kubernetes/lima gone-then; fi
+bash -c 'make -C kubernetes/lima gone-inner'
+result="$(make -C kubernetes/lima gone-substitution)"
+make -C kubernetes/lima \
+  gone-continued
+(cd kubernetes/lima && make gone-subshell)
+$REPO_ROOT/scripts/gone-variable.sh
+make -C kubernetes/lima apply STAGE=950
+TG_GONE=1 make -C kubernetes/lima 900 plan
+make -C kubernetes/lima 900 apply KIND_WORKER_COUNT=1
+~~~
+
+```
+make -C kubernetes/lima gone-untagged
+```
+
+Indented:
+
+    make -C kubernetes/lima gone-indented
+
+- In a list:
+
+  ```bash
+  make -C kubernetes/lima gone-list
+  ```
+
+Set `KIND_WORKER_COUNT=1`, or run `make -C kubernetes/lima gone-inline`.
+PAGE
+
+  local goal
+  local -a expected=()
+  for goal in prompt tilde-sudo time then inner substitution continued subshell untagged indented list inline; do
+    expected+=("no target \"gone-${goal}\" in kubernetes/lima/Makefile")
   done
+  expect_reports "${expected[@]}" \
+    'path is not in the repo: $REPO_ROOT/scripts/gone-variable.sh' \
+    "there is no stage 950" \
+    "kubernetes/lima/Makefile does not read TG_GONE" \
+    "kubernetes/lima/Makefile does not read KIND_WORKER_COUNT" \
+    "KIND_WORKER_COUNT is read by"
 }
 
 @test "docs site passes its reference rule tests and TypeScript version guard" {

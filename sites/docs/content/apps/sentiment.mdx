@@ -46,7 +46,8 @@ make init-env
 make -C apps/sentiment up
 ```
 
-Optional TLS front door:
+Optional TLS front door, at `https://localhost:8443`. The first run creates a local
+certificate authority and server certificate, which needs the `step` CLI:
 
 ```bash
 make -C apps/sentiment up-tls
@@ -64,6 +65,9 @@ Use the TLS test only when you changed reverse-proxy or ingress behaviour:
 ```bash
 apps/sentiment/tests/test-tls.sh --execute
 ```
+
+`make -C apps/sentiment certs` creates or renews the certificates without
+starting anything.
 
 ## When To Use It
 

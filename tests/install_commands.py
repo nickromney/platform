@@ -50,8 +50,7 @@ EXCEPTIONS: tuple[tuple[str, str, str], ...] = (
 
 START = r"(?<![\w./@-])(?<!--required )(?<!command -v )"
 INSTALL = re.compile(
-    START
-    + r"(?:(?P<uv>uv (?:tool (?:install|run|upgrade)|pip install|sync|add|run|lock)|uvx)"
+    START + r"(?:(?P<uv>uv (?:tool (?:install|run|upgrade)|pip install|sync|add|run|lock)|uvx)"
     r"|(?P<npm>npm (?:ci|i|install|add|update|exec|x|create|init)|npx(?= (?!--(?:optional|recommended|required) )[\w@-]))"
     r"|(?P<bun>bun (?:install|i|add|update|x|create)|bunx)"
     r"|(?P<never>(?:pnpm|yarn) (?:i|install|add|dlx|exec|create|up)|corepack (?:enable|install|use|prepare)|pip3? install|(?:python3? -m )pip install|pipx (?:install|run)|brew (?:install|upgrade|bundle))"
@@ -62,7 +61,9 @@ INSTALL = re.compile(
 DOWNLOAD = re.compile(START + r"(?P<tool>curl|wget)(?![\w-])(?P<rest>.*)|^\s*ADD\s+(?P<add>https?://.*)")
 
 # Saved to a file that is kept, as opposed to /dev/null or standard output.
-SAVED = re.compile(r"\s(?:-[a-zA-Z]*[oO]|--output(?:-dir)?|--remote-name(?:-all)?)(?=[ =\"'$])(?![ =]*(?:/dev/null|-(?:\s|$)))|\s-O(?=\s|$)(?!\s+(?:/dev/null|-(?:\s|$)))")
+SAVED = re.compile(
+    r"\s(?:-[a-zA-Z]*[oO]|--output(?:-dir)?|--remote-name(?:-all)?)(?=[ =\"'$])(?![ =]*(?:/dev/null|-(?:\s|$)))|\s-O(?=\s|$)(?!\s+(?:/dev/null|-(?:\s|$)))"
+)
 # The same, by redirecting to a named file.
 REDIRECTED = re.compile(r"https?://.*\s>{1,2}\s*(?!/dev/|&|\()[\w./\"$]")
 # A call to a service of this platform that reads back the HTTP status.
@@ -189,7 +190,9 @@ def mise_problem(repo: Path, path: str, words: str, match: re.Match[str]) -> str
     # A pin in this repo moved only after the cooldown. "mise install" on its own
     # reads the pins in mise.toml.
     versions = re.findall(r" [\w:/.%$(){}-]+@(\S+)", words[match.end() :])
-    if (versions or match.group(0) != "mise use") and all(re.match(r"v?\d|\$\{\w+_VERSION\}", version) for version in versions):
+    if (versions or match.group(0) != "mise use") and all(
+        re.match(r"v?\d|\$\{\w+_VERSION\}", version) for version in versions
+    ):
         return ""
     return "mise needs an exact version or --minimum-release-age 7d"
 
@@ -210,9 +213,15 @@ def download_problem(line: str, following: str) -> str:
     if not match:
         return ""
     rest = match.group("add") or match.group("rest")
-    saved = SAVED.search(rest) or REDIRECTED.search(rest) or (match.group("tool") == "wget" and not re.search(r"\s-\w*O", rest) and "https://" in rest)
+    saved = (
+        SAVED.search(rest)
+        or REDIRECTED.search(rest)
+        or (match.group("tool") == "wget" and not re.search(r"\s-\w*O", rest) and "https://" in rest)
+    )
     kept = saved and not (STATUS_ONLY.search(rest) and "https://" not in rest)
-    run = re.search(r"\|\s*(?:sudo\s+(?:-\w+\s+)*)?(?:ba|z|da)?sh\b|\|\s*(?:sudo\s+)?tar\b", rest) or re.search(r"\b(?:ba|z|da)?sh\b[^|;]*[<$]\(\s*(?:curl|wget)\b", line)
+    run = re.search(r"\|\s*(?:sudo\s+(?:-\w+\s+)*)?(?:ba|z|da)?sh\b|\|\s*(?:sudo\s+)?tar\b", rest) or re.search(
+        r"\b(?:ba|z|da)?sh\b[^|;]*[<$]\(\s*(?:curl|wget)\b", line
+    )
     if not (kept or run or match.group("add")):
         return ""
     if re.search(r"sha256|shasum -a 256|--checksum=", rest + following, re.IGNORECASE):
@@ -256,7 +265,9 @@ def findings(repo: Path, paths: list[str]) -> list[str]:
             used.update(allowed)
             if not allowed:
                 problems.append(f"{path}:{finding.line}: {finding.reason}: {finding.command[:160]}")
-    problems += [f"exception matches nothing: {path}: {text}" for path, text, _ in EXCEPTIONS if (path, text, _) not in used]
+    problems += [
+        f"exception matches nothing: {path}: {text}" for path, text, _ in EXCEPTIONS if (path, text, _) not in used
+    ]
     return problems
 
 

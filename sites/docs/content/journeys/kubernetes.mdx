@@ -153,6 +153,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -312,9 +313,11 @@ spec:
 
 `ingress` is the identity Cilium gives traffic that comes through its Gateway.
 
-Wire that project policy into the `dev` and `uat` Cilium overlays after the
-basic deployment works. That sequencing matters: first prove the Kubernetes
-object path, then add runtime policy and use Hubble to inspect the traffic.
+Give the project directory a `kustomization.yaml` that lists the file, then add
+the directory to the `dev` and `uat` Cilium overlays. Both namespaces deny
+traffic by default, so the Deployment becomes ready without this policy but the
+route does not answer. Apply once without it to see the drops in Hubble, then
+add it.
 
 ### Apply And Inspect
 
@@ -327,11 +330,11 @@ kubectl -n gateway-routes get httproute | rg hello-platform
 kubectl -n dev describe deploy hello-platform
 ```
 
-Then test the route:
+Then test the route, once the policy is in place:
 
 ```bash
-curl -kI https://hello-platform.dev.127.0.0.1.sslip.io
-curl -kI https://hello-platform.uat.127.0.0.1.sslip.io
+curl -k https://hello-platform.dev.127.0.0.1.sslip.io
+curl -k https://hello-platform.uat.127.0.0.1.sslip.io
 ```
 
 ### Acceptance Checks
@@ -342,8 +345,8 @@ kubectl -n uat get deploy,svc,sa | rg hello-platform
 kubectl -n gateway-routes get httproute hello-platform-dev
 kubectl -n gateway-routes get httproute hello-platform-uat
 kubectl -n dev get ciliumnetworkpolicy | rg hello-platform
-curl -kI https://hello-platform.dev.127.0.0.1.sslip.io
-curl -kI https://hello-platform.uat.127.0.0.1.sslip.io
+curl -k https://hello-platform.dev.127.0.0.1.sslip.io
+curl -k https://hello-platform.uat.127.0.0.1.sslip.io
 ```
 
 The learning outcome is not "the app runs." The outcome is that a learner can

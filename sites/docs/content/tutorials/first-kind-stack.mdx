@@ -15,8 +15,9 @@ passing.
 
 ## Before You Start
 
-You need a working Docker daemon, `make`, `jq`, `kind`, `kubectl`, OpenTofu, and
-Terragrunt. On macOS, Docker Desktop must already be running.
+You need a working Docker daemon, `make`, `curl`, `git`, `jq`, `kind`, `kubectl`,
+`ssh`, `yq`, OpenTofu, and Terragrunt. Stages `700` and up also need Go, because
+the sample app images are built on your machine. On macOS, Docker Desktop must already be running.
 
 ```bash filename="host shell"
 git clone https://github.com/nickromney/platform.git
@@ -34,7 +35,7 @@ docker login dhi.io
 ```
 
 Optional but useful tools are `kubie`, `mkcert`, `helm`, `cilium-cli`,
-`hubble`, `kyverno`, `yamllint`, and `yq`. Install `bun` and Node when you want
+`hubble`, `kyverno`, and `yamllint`. Install `bun` and Node when you want
 the browser SSO smoke tests that stage `900` runs through the Make wrapper.
 
 ## Apply the Stack

@@ -41,7 +41,8 @@ Keycloak, `oauth2-proxy`, an edge proxy, a static UI, and the sentiment API.
 make -C apps/sentiment up
 ```
 
-Optional TLS overlay:
+Optional TLS overlay, at `https://localhost:8443`. The first run creates a local
+certificate authority and server certificate, which needs the `step` CLI:
 
 ```bash
 make -C apps/sentiment up-tls

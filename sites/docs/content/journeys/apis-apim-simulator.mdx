@@ -74,7 +74,7 @@ Read the simulator route table and explain how dev and UAT are separated:
 
 ```bash
 kubectl -n apim get cm subnetcalc-apim-simulator-config \
-  -o jsonpath='{.data.config\\.json}' | jq '.routes'
+  -o jsonpath='{.data.config\.json}' | jq '.routes'
 ```
 
 Then inspect the backend services:

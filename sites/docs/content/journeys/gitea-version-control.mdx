@@ -73,9 +73,11 @@ enable_app_repo_sentiment  = true
 ## Try One Change
 
 After stage `700`, clone a seeded app repo from local Gitea, make a harmless
-documentation change, and inspect the remote:
+documentation change, and inspect the remote. The repos are private, and each
+accepts the deploy key that Terraform created for it:
 
 ```bash
+export GIT_SSH_COMMAND="ssh -i $PWD/terraform/kubernetes/.run/kind/app-sentiment.id_ed25519 -o IdentitiesOnly=yes"
 git clone ssh://git@127.0.0.1:30022/platform/sentiment.git /tmp/platform-sentiment
 cd /tmp/platform-sentiment
 git remote -v
@@ -97,16 +99,19 @@ port-forward path from the [Lima walkthrough](../tutorials/lima-walkthrough).
 | [`terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh) | Checks whether a repo exists and prints its clone URLs and the promotion flow. |
 | [`kubernetes/kind/Makefile`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/Makefile) | Exposes `make -C kubernetes/kind gitea-repo-lifecycle-demo`. |
 
-Run the dry-run path first:
+Run the dry-run path first. The real run signs in to Gitea with
+`PLATFORM_ADMIN_PASSWORD` from `.env`:
 
 ```bash
 make -C kubernetes/kind gitea-repo-lifecycle-demo DRY_RUN=1
+make -C kubernetes/kind gitea-repo-lifecycle-demo REPO_NAME=sentiment
 ```
 
 ### Acceptance Checks
 
+In the shell where you set `GIT_SSH_COMMAND`:
+
 ```bash
-curl -s http://127.0.0.1:30090/api/v1/repos/platform/sentiment
 git ls-remote ssh://git@127.0.0.1:30022/platform/sentiment.git
 kubectl -n gitea get pvc
 ```

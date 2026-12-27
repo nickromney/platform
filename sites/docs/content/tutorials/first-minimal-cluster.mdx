@@ -99,11 +99,24 @@ make -C minimal smoke
 Each line starts with `ok` or `FAIL`, and the command exits with an error if
 anything failed. A pass means that:
 
-- every application has settled
-- every interface asks for a sign-in and opens after one
-- Subnetcalc answers in dev and UAT, and neither can reach the other
-- the Kubernetes API gives the admin and the viewer different rights
-- a pod with no policy of its own can reach nothing useful
+- every Argo CD application is Synced and Healthy
+- Hubble, Prometheus, Kyverno, and Grafana send an anonymous visitor to Dex and
+  open after a login
+- Headlamp and Gitea open after a login. Gitea also answers without one, and
+  makes only the Dex admin an administrator
+- the Argo CD API refuses an anonymous call and accepts a Dex token
+- WireGuard encryption is on
+- Subnetcalc asks for a login in dev and UAT, then calculates a network. Its API
+  refuses a call with no token
+- the dev router reaches the dev API, and not the UAT API or interface
+- the Kubernetes API lets the admin delete nodes, and lets the viewer list pods
+  but not delete them
+- dev and UAT each have the key from the vault, and neither a dev workload nor
+  the viewer can read the vault
+- a pod in `gitea` that no policy names cannot reach Prometheus, Argo CD, or the
+  internet
+
+The test starts from the dev side only, so it does not try UAT against dev.
 
 If a line fails, see
 [When something goes wrong](../operations/minimal#when-something-goes-wrong).
