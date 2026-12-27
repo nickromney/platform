@@ -7,7 +7,7 @@ description: Security hardening decisions in the local platform, sample apps, su
 
 The repo is local-first, but local does not mean casual. The hardening model is
 designed to make risky edges visible: host exposure, identity, network policy,
-admission policy, container runtime settings, vendored code, dependency
+admission policy, container runtime settings, vendored charts, dependency
 freshness, and CI trust boundaries.
 
 The platform is not claiming production certification. It is deliberately
@@ -91,23 +91,21 @@ cooldowns, and prerelease gates, see [version management](../concepts/version-ma
 ## Integrated APIM Simulator
 
 `apim-simulator` is a supporting context for Subnetcalc, not part of the
-subnet-calculation domain core. Its source, contracts, examples, tests, and
-app-local compose workflows live at `apps/apim-simulator`.
+subnet-calculation domain core. Its source, example configurations, tests, and
+app-local compose workflow live at `apps/apim-simulator`.
 
 Current integration facts:
 
 | Field | Value |
 | --- | --- |
 | Source path | `apps/apim-simulator` |
-| Contract matrix | `apps/apim-simulator/contracts/contract_matrix.yml` |
 | Local compose entrypoint | `make -C apps/apim-simulator help` |
-| Shared compose consumer | `docker/compose/compose.yml` builds from `../../apps/apim-simulator` |
+| Shared compose consumer | `docker/compose/compose.yml` |
 | Kubernetes image contract | `kubernetes/workflow/image-catalog.json` image id `subnetcalc-apim-simulator` |
 
 That makes APIM simulator updates a normal platform source change. The runtime
-surface remains deliberate through the Dockerfile, lockfiles, contract matrix,
-image catalog, and focused simulator tests instead of through vendoring
-metadata.
+surface stays deliberate through the Dockerfile, Go module files, image catalog,
+and focused simulator tests.
 
 ## Minimal Sample-App Ecosystems
 
@@ -117,15 +115,13 @@ supply-chain and update noise it introduces into a platform repo.
 
 That shows up in a few design choices:
 
-- Subnetcalc keeps multiple app variants to compare hosting and identity
-  patterns, but each variant is meant to stay narrow.
-- Sentiment uses a deliberately small Vite auth UI; its Dockerfile rejects
-  React, Next, and React Server Components packages.
-- Static frontends use Nginx where a full application server would add little.
-- Python services install from lockfiles with `uv sync --frozen`.
-- Bun services install with `bun install --frozen-lockfile`.
-- The APIM simulator keeps its heavier examples, tests, docs, and UI in its own
-  app subtree rather than inside the Subnetcalc domain tree.
+- Each app is one Go binary with its HTML, CSS, and JavaScript embedded. There
+  is no `node_modules` tree and no frontend build.
+- Subnetcalc covers frontend and backend with one binary and a runtime role,
+  rather than a codebase for each.
+- Nginx appears only as a router or TLS edge, not as an app server.
+- The APIM simulator keeps its examples, tests, and UI in its own app subtree
+  rather than inside the Subnetcalc domain tree.
 
 This does not make dependencies safe by itself. It reduces the number of
 dependencies that need review, pinning, scanning, and operational explanation.
@@ -153,56 +149,44 @@ The operational workflow for using these gates is documented in
 
 ## Docker Hardened Images
 
-The app runtime images prefer Docker Hardened Images where the repo controls
-the runtime base:
+The images prefer Docker Hardened Images where the repo controls the base or can
+choose the source:
 
 | Runtime use | Image examples |
 | --- | --- |
-| Python API runtime | `dhi.io/python:3.13-debian13` |
-| Python builder | `dhi.io/python:3.13-debian13-dev` |
-| Node runtime | `dhi.io/node:22.23.4-debian13` (digest-pinned) |
-| Nginx static/runtime frontend | `dhi.io/nginx:1.31.11-debian13` |
+| Go app runtime | `dhi.io/static:20261020-alpine3.23` |
+| Nginx router and TLS edge | `dhi.io/nginx:1.31.11-debian13` |
+| OIDC proxy in compose | `dhi.io/oauth2-proxy:7.15.6-debian13` |
+| Dex in the shared compose stack | `dhi.io/dex:2.46.1-debian13` |
 
 The Kubernetes stack also carries a `hardened_image_registry` variable and
 passes the effective hardened registry into GitOps rendering for workloads such
 as SSO-related proxies.
 
 Some images remain non-DHI because they are product-specific or upstream
-runtime images: Keycloak, oauth2-proxy, Azure Functions base images, Cilium,
-and selected tool images. Those should remain visible exceptions rather than
+runtime images: Keycloak, Cilium, and selected tool images. Those should remain visible exceptions rather than
 becoming invisible drift.
 
 The current default stage files enable Prometheus, Grafana, and VictoriaLogs for
 the stage-800/900 observability path. Retired observability variants are not
 enabled by the Kind/Lima stage-900 tfvars.
 
-## Multi-Stage Builds
+## Build And Runtime Separation
 
-Application images generally build in one container and run in a smaller,
-stricter runtime container. The important pattern is:
+Go app images contain no build tools. The important pattern is:
 
-1. copy only dependency manifests
-2. install dependencies from lockfiles
-3. compile or build artefacts
-4. start a separate runtime stage
-5. copy only the virtual environment, built static files, compiled binary, or
-   application files that are required at runtime
-6. run as a non-root numeric user
+1. compile a static Linux binary on the host with the pinned Go modules
+2. start from the hardened `static` image
+3. copy in the binary, and any data file it reads
+4. run as a non-root numeric user
 
-Examples:
+`make -C apps/subnetcalc/app build-linux` does the first step and writes to
+`apps/subnetcalc/app/.run/`; `apps/subnetcalc/app/Dockerfile` does the rest. The
+Kubernetes and compose targets run both for you. A plain `docker build` in a
+fresh clone fails at the copy step, because the binary does not exist yet.
 
-- `apps/subnetcalc/app-go/Dockerfile` compiles one Go binary, then copies only
-  that binary into the hardened runtime image used by both backend and frontend
-  roles.
-- `apps/sentiment/api-sentiment/Dockerfile` installs production Node
-  dependencies, preloads the model cache in a build stage, then copies
-  dependencies, model cache, and source files into `dhi.io/node`.
-- `apps/sentiment/frontend-react-vite/sentiment-auth-ui/Dockerfile` builds a
-  static SPA and serves only the generated `dist` directory from hardened Nginx.
-
-The tests enforce numeric runtime users for repo-owned app Dockerfiles. Current
-expected users include `65532:65532` for most Nginx/Python runtimes and
-`1000:1000` for selected Node runtimes.
+The tests enforce numeric runtime users for repo-owned app Dockerfiles. The Go
+apps run as `65532:65532`.
 
 ## Compose Runtime Hardening
 
@@ -281,13 +265,15 @@ they are more than implementation details:
 Stage `900` puts admin UIs behind Keycloak and `oauth2-proxy`. Keycloak is the
 Kubernetes default because the RBAC journey now needs a fuller IdP: users,
 groups, OIDC clients, lifecycle checks, and app/environment role modelling.
-Dex remains available for compact compose and compatibility paths.
+Dex remains the provider for the shared compose stack and the
+[minimal cluster](../concepts/minimal).
 
 The gateway keeps `X-Frame-Options: DENY` as the global default. Keycloak is the
 explicit exception because its admin console performs same-origin browser
-storage checks through an iframe. The Keycloak route uses a scoped
-`SnippetsFilter` that preserves `SAMEORIGIN` only for that hostname instead of
-relaxing the gateway-wide default.
+storage checks through an iframe. When the routes are synced to Gitea,
+`sync-gitea-policies.sh` writes these headers into each `HTTPRoute` as a standard
+response-header filter: `SAMEORIGIN` for the Keycloak routes, `DENY` for the
+rest.
 
 The repo includes switches to disable risky public-demo shortcuts:
 
@@ -306,7 +292,8 @@ Non-Gitea chart-based apps are rendered from vendored charts in the in-cluster
 than reaching out to many public Helm endpoints.
 
 The current remaining bootstrap exception is the Gitea chart itself, where
-`argocd-repo-server` egress is narrowed to `dl.gitea.io:443`.
+`argocd-repo-server` egress is narrowed to `dl.gitea.io` and `dl.gitea.com` on
+port `443`.
 
 This is an important distinction:
 
@@ -343,8 +330,7 @@ Before changing a hardening-sensitive area:
 4. Prefer smaller runtime surfaces over broad framework additions.
 5. Use Docker Hardened Images where the repo controls the runtime base.
 6. Keep build stages and runtime stages separate.
-7. Copy only compiled artefacts, virtual environments, static files, or runtime
-   source needed by the final image.
+7. Copy only the compiled binary and the data files the final image needs.
 8. Run as a numeric non-root user.
 9. Drop capabilities and keep filesystems read-only unless the service has a
    specific exception.

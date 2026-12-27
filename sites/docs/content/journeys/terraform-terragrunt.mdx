@@ -14,8 +14,8 @@ responsibility.
   darkSrc="/diagrams/generated/journeys-terraform-terragrunt-1-dark.svg"
   alt="Terraform and Terragrunt journey from Make through tfvars, Terragrunt, OpenTofu, providers, Helm, Kubernetes, and GitOps"
   priority
-  width={1300}
-  height={760}
+  width={2280}
+  height={286}
 />
 
 ## Run
@@ -23,7 +23,6 @@ responsibility.
 Always learn the IaC path with `plan` before `apply`:
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 200 plan
 make -C kubernetes/kind 200 apply AUTO_APPROVE=1
 make -C kubernetes/kind 300 plan
@@ -80,7 +79,7 @@ Do a read-only toggle exercise. Compare the plan for stage `800` with and
 without a local override:
 
 ```hcl filename="local-platform.override.tfvars"
-enable_victoria_logs = true
+enable_alertmanager = false
 ```
 
 ```bash
@@ -88,6 +87,7 @@ PLATFORM_TFVARS=$PWD/local-platform.override.tfvars \
   make -C kubernetes/kind 800 plan
 ```
 
+Stage `800` turns Alertmanager on, so the second plan should differ.
 Delete the override when done. The lesson is that operator overrides should not
 be committed into shared stage files unless the default platform path is
 actually changing.
@@ -100,15 +100,15 @@ actually changing.
 
 ## Closure Slice
 
-The platform now has a repo-local IaC variable lifecycle exercise. It closes
-the loop with a safe checklist for adding a new input without creating a
-meaningless live toggle.
+Follow one existing input, such as `enable_alertmanager`, through the layers that
+handle it. A new input needs the same path: declared, normalised, and read by a
+resource. A variable nothing reads is a toggle that does nothing.
 
 | Artifact | Purpose |
 | --- | --- |
-| [`terraform/kubernetes/docs/iac-variable-lifecycle.md`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/docs/iac-variable-lifecycle.md) | Checklist and safe practice variable for learning variable lifecycle. |
 | [`terraform/kubernetes/variables.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/variables.tf) | The real variable contract. |
 | [`terraform/kubernetes/locals.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/locals.tf) | The place to normalize variable behaviour before resource use. |
+| [`kubernetes/kind/stages/800-gateway-tls.tfvars`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/stages/800-gateway-tls.tfvars) | Where the stage sets its value. |
 
 ### Acceptance Checks
 

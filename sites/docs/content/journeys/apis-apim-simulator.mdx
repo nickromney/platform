@@ -16,14 +16,13 @@ repo.
   darkSrc="/diagrams/generated/journeys-apis-apim-simulator-1-dark.svg"
   alt="APIM simulator journey from protected Subnetcalc route through app router, APIM simulator, OIDC validation, and backend API"
   priority
-  width={1300}
-  height={760}
+  width={1920}
+  height={438}
 />
 
 ## Run
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 900 apply AUTO_APPROVE=1
 kubectl -n apim get deploy,svc,configmap
 kubectl -n dev get deploy,svc | rg "subnetcalc|router"
@@ -49,15 +48,15 @@ Trace the app router:
 
 ```bash
 rg -n "subnetcalc-apim-simulator|Authorization|Ocp-Apim" \
-  terraform/kubernetes/apps/workloads/base/all.yaml
+  terraform/kubernetes/apps/workloads/base/subnetcalc.yaml
 ```
 
-The simulator source, contracts, examples, tests, and tutorials live in the
-platform repo:
+The simulator source, example configurations, and tests live in the platform
+repo:
 
 ```bash
 ls apps/apim-simulator
-sed -n '1,120p' apps/apim-simulator/contracts/contract_matrix.yml
+sed -n '1,120p' apps/apim-simulator/README.md
 ```
 
 ## Source
@@ -65,9 +64,8 @@ sed -n '1,120p' apps/apim-simulator/contracts/contract_matrix.yml
 | Source path | Why it matters |
 | --- | --- |
 | [`terraform/kubernetes/apps/apim/all.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/apim/all.yaml) | APIM namespace, ConfigMap, Deployment, and Service. |
-| [`terraform/kubernetes/apps/workloads/base/all.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/workloads/base/all.yaml) | Subnetcalc router forwards `/api` to APIM simulator. |
-| [`apps/apim-simulator`](https://github.com/nickromney/platform/tree/main/apps/apim-simulator) | Integrated simulator source, examples, tests, docs, and app-local compose workflows. |
-| [`apps/apim-simulator/contracts/contract_matrix.yml`](https://github.com/nickromney/platform/blob/main/apps/apim-simulator/contracts/contract_matrix.yml) | Canonical APIM simulator contract matrix for supported and partial behaviour. |
+| [`terraform/kubernetes/apps/workloads/base/subnetcalc.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/workloads/base/subnetcalc.yaml) | Subnetcalc router forwards `/api` to APIM simulator. |
+| [`apps/apim-simulator`](https://github.com/nickromney/platform/tree/main/apps/apim-simulator) | Simulator source, examples, tests, and app-local compose workflow. |
 | [`kubernetes/workflow/image-catalog.json`](https://github.com/nickromney/platform/blob/main/kubernetes/workflow/image-catalog.json) | Source-controlled image contract that builds the APIM simulator image for local variants. |
 
 ## Try One Change
@@ -88,8 +86,7 @@ kubectl -n uat get svc subnetcalc-api
 
 <Callout type="warning">
   Treat `apps/apim-simulator` as the APIM simulator source for this repo.
-  Changing APIM contract behaviour means updating the contract matrix and
-  focused simulator tests in the same change.
+  Changing its behaviour means updating the simulator tests in the same change.
 </Callout>
 
 ## Closure Slice
@@ -98,15 +95,14 @@ The platform carries a product-shaped APIM contract example:
 
 | Artifact | Purpose |
 | --- | --- |
-| [`terraform/kubernetes/apps/apim/products/subnetcalc.api-product.yaml.example`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/apim/products/subnetcalc.api-product.yaml.example) | API product contract example for Subnetcalc. |
-| [`terraform/kubernetes/apps/apim/products/README.md`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/apim/products/README.md) | Explains why the artifact is not applied by Argo CD yet. |
+| [`terraform/kubernetes/apps/apim/subnetcalc.api-product.yaml.example`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/apim/subnetcalc.api-product.yaml.example) | API product contract example for Subnetcalc. The `.example` suffix keeps Argo CD from applying it. |
 
 ### Acceptance Checks
 
 ```bash
 kubectl -n apim get cm subnetcalc-apim-simulator-config -o yaml
 kubectl -n apim logs deploy/subnetcalc-apim-simulator | rg "subnetcalc-api"
-cd apps/apim-simulator && uv run pytest
+make -C apps/apim-simulator app-test
 ```
 
 Use the example to identify which parts of the API contract belong to APIM and

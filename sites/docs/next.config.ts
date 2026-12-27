@@ -21,7 +21,10 @@ export default withNextra({
       { source: '/gitea-version-control', destination: '/journeys/gitea-version-control', permanent: false },
       { source: '/sso-dex-keycloak', destination: '/journeys/sso-dex-keycloak', permanent: false },
       { source: '/apis-apim-simulator', destination: '/journeys/apis-apim-simulator', permanent: false },
-      { source: '/self-hosted-ai-sentiment', destination: '/journeys/self-hosted-ai-sentiment', permanent: false },
+      { source: '/self-hosted-ai-sentiment', destination: '/apps/sentiment', permanent: false },
+      { source: '/journeys/self-hosted-ai-sentiment', destination: '/apps/sentiment', permanent: false },
+      { source: '/tutorials/sd-wan-lima-walkthrough', destination: '/tutorials/lima-walkthrough', permanent: false },
+      { source: '/reference/source-repo-cleanup-plan', destination: '/reference/repository-map', permanent: false },
       { source: '/gaps', destination: '/journeys/gaps', permanent: false }
     ]
   }

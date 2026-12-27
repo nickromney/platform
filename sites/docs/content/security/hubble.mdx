@@ -31,16 +31,15 @@ terraform/kubernetes/scripts
 The usual local loop is:
 
 ```bash
-cd terraform/kubernetes/scripts
 
-./hubble-check-connection.sh --execute
+terraform/kubernetes/scripts/hubble-check-connection.sh --execute
 
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 15m \
   --from-namespace dev \
   --to-namespace observability \
-  | ./hubble-summarise-flows.sh \
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh \
       --report edges \
       --aggregate-by workload \
       --direction egress
@@ -57,11 +56,11 @@ stream into deterministic reports:
 Use pod-level aggregation for noisy namespaces:
 
 ```bash
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 10m \
   --namespace observability \
-  | ./hubble-summarise-flows.sh \
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh \
       --report edges \
       --aggregate-by pod \
       --direction egress
@@ -83,15 +82,15 @@ The capture-to-policy workflow is:
 The generator is intentionally a drafting tool:
 
 ```bash
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 15m \
   --namespace uat \
-  | ./hubble-summarise-flows.sh \
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh \
       --report edges \
       --format tsv \
       --aggregate-by workload \
-  | ./hubble-generate-cilium-policy.sh \
+  | terraform/kubernetes/scripts/hubble-generate-cilium-policy.sh \
       --category uat \
       --direction egress
 ```

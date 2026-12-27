@@ -13,30 +13,36 @@ or both.
 
 The platform needs a workload with enough shape to exercise routing, auth, API
 mediation, frontend delivery, and network policy. Subnetcalc keeps those
-concerns in one canonical Go app so the platform path is easier to verify.
+concerns in one canonical Go app so the platform path is easier to verify. It is
+also the only sample app in the [minimal cluster](../concepts/minimal).
 
 <ThemeImage
   lightSrc="/diagrams/generated/apps-subnetcalc-1-light.svg"
   darkSrc="/diagrams/generated/apps-subnetcalc-1-dark.svg"
   alt="Subnetcalc diagram"
-  width={1110}
-  height={266}
+  width={575}
+  height={1010}
 />
 
 ## Local Compose Loop
 
 ```bash
-cd ~/Developer/personal/platform/apps/subnetcalc
-cp ../../.env.example ../../.env
-make start-compose-happy
+make -C apps/subnetcalc up-direct
 ```
 
-For a smaller loop:
+That serves the app at `http://localhost:8003` with no sign-in. To put Keycloak
+and `oauth2-proxy` in front of it, on the same port:
 
 ```bash
-make build
-make test
-make compose-smoke
+make init-env
+make -C apps/subnetcalc up
+```
+
+Stop either one with `make -C apps/subnetcalc down`. To check a change:
+
+```bash
+make -C apps/subnetcalc app-test
+make -C apps/subnetcalc compose-smoke
 ```
 
 ## Hosting and Auth Patterns
@@ -52,8 +58,7 @@ placement are separable while the implementation remains one app.
 
 Keycloak is the Kubernetes stage-900 IdP, not a dependency of the subnet
 calculation domain. The app supports anonymous and OIDC/JWT-protected API
-calls. The integrated APIM simulator remains a separate supporting context
-contract; the platform path configures it to validate Keycloak access tokens
+calls. The APIM simulator is a separate app; the platform path configures it to validate Keycloak access tokens
 with the `apim-simulator` audience.
 
 ## Request Paths
@@ -64,8 +69,8 @@ Anonymous path:
   lightSrc="/diagrams/generated/apps-subnetcalc-2-light.svg"
   darkSrc="/diagrams/generated/apps-subnetcalc-2-dark.svg"
   alt="Subnetcalc 2 diagram"
-  width={1110}
-  height={294}
+  width={470}
+  height={618}
 />
 
 OIDC plus APIM path:
@@ -74,8 +79,8 @@ OIDC plus APIM path:
   lightSrc="/diagrams/generated/apps-subnetcalc-3-light.svg"
   darkSrc="/diagrams/generated/apps-subnetcalc-3-dark.svg"
   alt="Subnetcalc 3 diagram"
-  width={2160}
-  height={322}
+  width={470}
+  height={990}
 />
 
 ## In the Kubernetes Stack
@@ -96,13 +101,12 @@ The platform path adds controls that compose does not fully model:
 ## Common Mistakes
 
 <Callout type="warning">
-  APIM simulator source now lives at `apps/apim-simulator`. When changing
-  APIM behaviour, update that subtree's contract matrix and focused tests
-  alongside the platform path that consumes it.
+  APIM simulator source lives at `apps/apim-simulator`. When changing APIM
+  behaviour, update its tests alongside the platform path that consumes it.
 </Callout>
 
 - Run only one compose slice that owns the same ports.
-- Keep app changes in `apps/subnetcalc/app-go`.
+- Keep app changes in `apps/subnetcalc/app`.
 - Use the Kubernetes stack when you need GitOps, gateway, SSO, or policy
   behaviour.
 

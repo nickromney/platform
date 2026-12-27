@@ -14,22 +14,24 @@ seeding, and the source that Argo CD reads.
   darkSrc="/diagrams/generated/journeys-gitea-version-control-1-dark.svg"
   alt="Gitea journey from admin bootstrap through org creation, repo seeding, deploy keys, package registry, runner, and Argo CD read access"
   priority
-  width={1300}
-  height={760}
+  width={1640}
+  height={602}
 />
 
 ## Run
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 500 apply AUTO_APPROVE=1
 kubectl -n gitea get deploy,svc,secret
 ```
 
-At stage `700`, the platform also seeds app repos and enables the local runner:
+At stage `700`, the platform also seeds app repos. The stage file enables the
+local runner too, but Kind's default `KIND_IMAGE_DISTRIBUTION_MODE=registry` turns
+it off, because images are then built on the host. Choose the `load` mode to see
+the runner work:
 
 ```bash
-make -C kubernetes/kind 700 apply AUTO_APPROVE=1
+make -C kubernetes/kind 700 apply AUTO_APPROVE=1 KIND_IMAGE_DISTRIBUTION_MODE=load
 kubectl -n gitea-runner get deploy,pods
 ```
 
@@ -81,7 +83,7 @@ git log --oneline -5
 ```
 
 If SSH access is not active for your runtime, use the runtime's documented
-port-forward path from the Lima walkthroughs.
+port-forward path from the [Lima walkthrough](../tutorials/lima-walkthrough).
 
 <Callout type="warning">
   Gitea is local infrastructure in this platform. Use it to learn GitOps and
@@ -92,7 +94,7 @@ port-forward path from the Lima walkthroughs.
 
 | Artifact | Purpose |
 | --- | --- |
-| [`terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh) | Dry-run or execute a local repo lifecycle demo. |
+| [`terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh) | Checks whether a repo exists and prints the create, clone, and promotion commands. |
 | [`kubernetes/kind/Makefile`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/Makefile) | Exposes `make -C kubernetes/kind gitea-repo-lifecycle-demo`. |
 
 Run the dry-run path first:
@@ -104,8 +106,8 @@ make -C kubernetes/kind gitea-repo-lifecycle-demo DRY_RUN=1
 ### Acceptance Checks
 
 ```bash
-curl -s http://127.0.0.1:30090/api/v1/repos/platform/hello-platform
-git ls-remote ssh://git@127.0.0.1:30022/platform/hello-platform.git
+curl -s http://127.0.0.1:30090/api/v1/repos/platform/sentiment
+git ls-remote ssh://git@127.0.0.1:30022/platform/sentiment.git
 kubectl -n gitea get pvc
 ```
 
