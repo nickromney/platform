@@ -201,6 +201,9 @@ stage_file = $(STAGE_FILE_REL_$(STAGE))
 target_profile_file = targets/lima.tfvars
 KUBECONFIG_STACK_LABEL = lima kubeconfig
 CONFLICTING_CLUSTER_CHECK = check-kind-stopped
+# Every checker reads the facts of this cluster's last apply before any tfvars,
+# whatever an earlier session exported.
+export OPERATOR_FACTS_FILE := $(STACK_RUNTIME_DIR)/operator-facts.json
 GITEA_SYNC_KUBECONFIG_TARGET = check-kubeconfig
 GITEA_SYNC_ASSERT_TARGET = assert-lima-active
 GITEA_LOCAL_ACCESS_MODE_DEFAULT = port-forward

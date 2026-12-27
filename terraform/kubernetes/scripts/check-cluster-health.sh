@@ -38,57 +38,25 @@ fail_soft() { echo "${RED}✖${NC} $*" >&2; FAILURES=$((FAILURES + 1)); }
 warn() { echo "${YELLOW}⚠${NC} $*"; }
 ok() { echo "${GREEN}✔${NC} $*"; }
 
-# apps_when TOGGLE APP...: print the apps when the toggle is "true".
-apps_when() {
-  [[ "$1" == "true" ]] || return 0
-  shift
-  printf '%s\n' "$@"
-}
-
-expected_workload_apps() {
-  apps_when "$(toggle_any "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" dev
-  # enable_uat_apps defaults to true, and expected_from_tfvars reports
-  # "not reported" for a key the operator never set, so only an explicit
-  # false drops the app. The uat workspace itself -- namespace, SSO proxies,
-  # gateway routes -- is Terraform-owned and still expected either way.
-  if [[ "${EXPECT_UAT_APPS}" != "false" ]]; then
-    apps_when "$(toggle_any "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" uat
-  fi
-}
-
-expected_sso_apps() {
-  apps_when true idp oauth2-proxy-argocd oauth2-proxy-gitea oauth2-proxy-idp-core
-  apps_when "${EXPECT_HUBBLE}" oauth2-proxy-hubble
-  apps_when "${EXPECT_GRAFANA}" oauth2-proxy-grafana
-  apps_when "${EXPECT_APP_REPO_SENTIMENT}" oauth2-proxy-sentiment-dev oauth2-proxy-sentiment-uat
-  apps_when "${EXPECT_APP_REPO_SUBNET_CALC}" oauth2-proxy-subnetcalc-dev oauth2-proxy-subnetcalc-uat
-  apps_when "${EXPECT_APIM_EFFECTIVE}" oauth2-proxy-apim
+# expected_toggle enable_x prints this run's EXPECT_X, for the rules in
+# component-rules.json. "not reported" and unset both mean off, except for
+# enable_uat_apps, which is on unless an operator turned it off.
+expected_toggle() {
+  case "$1" in
+    enable_app_repo_subnetcalc) printf '%s\n' "${EXPECT_APP_REPO_SUBNET_CALC:-}" ;;
+    enable_uat_apps)
+      if [[ "${EXPECT_UAT_APPS:-}" == "false" ]]; then printf 'false\n'; else printf 'true\n'; fi
+      ;;
+    *)
+      local name
+      name="EXPECT_$(printf '%s' "${1#enable_}" | tr '[:lower:]' '[:upper:]')"
+      printf '%s\n' "${!name:-}"
+      ;;
+  esac
 }
 
 expected_argocd_apps() {
-  {
-    apps_when "${EXPECT_APP_OF_APPS}" app-of-apps
-    apps_when "${EXPECT_GITEA}" gitea
-    apps_when "${EXPECT_POLICIES}" kyverno kyverno-policies policy-reporter
-    [[ "${EXPECT_POLICIES}" != "true" ]] || apps_when "${EXPECT_CILIUM_POLICIES}" cilium-policies
-    apps_when "$(cert_manager_effective "${EXPECT_CERT_MANAGER:-}" "${EXPECT_GATEWAY_TLS}")" cert-manager
-    apps_when "${EXPECT_GATEWAY_TLS}" cert-manager-config platform-gateway platform-gateway-routes
-    apps_when "${EXPECT_ACTIONS_RUNNER}" gitea-actions-runner
-    apps_when "${EXPECT_PROMETHEUS}" prometheus
-    apps_when "${EXPECT_METRICS_SERVER}" metrics-server
-    apps_when "${EXPECT_EXTERNAL_SECRETS}" external-secrets eso-demo
-    apps_when "${EXPECT_PROGRESSIVE_DELIVERY}" argo-rollouts
-    apps_when "${EXPECT_GRAFANA}" grafana
-    apps_when "${EXPECT_VICTORIA_LOGS}" victoria-logs
-    apps_when "$(otel_gateway_effective "${EXPECT_OTEL_GATEWAY:-}" "${EXPECT_PROMETHEUS}" "${EXPECT_GRAFANA}" "${EXPECT_VICTORIA_LOGS}")" otel-collector-prometheus
-    apps_when "${EXPECT_OBSERVABILITY_AGENT:-}" otel-collector-agent
-    apps_when "${EXPECT_HEADLAMP}" headlamp
-    apps_when "${EXPECT_APIM_EFFECTIVE}" apim
-    apps_when "${EXPECT_AGENTGATEWAY_AI_GATEWAY}" agentgateway-crds agentgateway agentgateway-ai-gateway
-    expected_workload_apps
-    [[ "${EXPECT_SSO}" != "true" ]] || expected_sso_apps
-    apps_when "${EXPECT_MCP_EFFECTIVE}" mcp auth-chat chatgpt-sim oauth2-proxy-mcp-console oauth2-proxy-auth-chat oauth2-proxy-chatgpt-sim
-  } | sort -u
+  argocd_apps_needed expected_toggle | sort -u
 }
 
 # --- Argo CD Application snapshot -------------------------------------------
@@ -185,7 +153,7 @@ check_expected_argocd_app_inventory() {
   fi
 
   expected_file="$(mktemp)"
-  expected_argocd_apps >"${expected_file}"
+  expected_argocd_apps >"${expected_file}" || fail "cannot work out the expected Argo CD applications"
 
   while IFS= read -r live_app; do
     [[ -n "${live_app}" ]] || continue
@@ -939,12 +907,10 @@ EXPECT_ARGOCD=$(expected_from_tfvars enable_argocd)
 EXPECT_GITEA=$(expected_from_tfvars enable_gitea)
 EXPECT_POLICIES=$(expected_from_tfvars enable_policies)
 EXPECT_CILIUM_POLICIES=$(expected_from_tfvars enable_cilium_policies)
-EXPECT_APP_OF_APPS=$(expected_from_tfvars enable_app_of_apps)
 EXPECT_CILIUM_POLICY_AUDIT_MODE=$(expected_from_tfvars enable_cilium_policy_audit_mode)
 EXPECT_VICTORIA_LOGS=$(expected_from_tfvars enable_victoria_logs)
 EXPECT_HEADLAMP=$(expected_from_tfvars enable_headlamp)
 EXPECT_GATEWAY_TLS=$(expected_from_tfvars enable_gateway_tls)
-EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)
 EXPECT_SSO=$(expected_from_tfvars enable_sso)
 SSO_PROVIDER=$(tfvar_get sso_provider)
 [[ -n "${SSO_PROVIDER}" ]] || SSO_PROVIDER="keycloak"
@@ -953,24 +919,30 @@ EXPECT_METRICS_SERVER=$(expected_from_tfvars enable_metrics_server)
 EXPECT_EXTERNAL_SECRETS=$(expected_from_tfvars enable_external_secrets)
 EXPECT_PROGRESSIVE_DELIVERY=$(expected_from_tfvars enable_progressive_delivery)
 EXPECT_GRAFANA=$(expected_from_tfvars enable_grafana)
-EXPECT_OTEL_GATEWAY=$(expected_from_tfvars enable_otel_gateway)
-EXPECT_OBSERVABILITY_AGENT=$(expected_from_tfvars enable_observability_agent)
 EXPECT_ACTIONS_RUNNER=$(expected_from_tfvars enable_actions_runner)
-EXPECT_APIM_SIMULATOR=$(expected_from_tfvars enable_apim_simulator)
-EXPECT_SUBNETCALC_APIM_GATEWAY=$(tfvar_or_default enable_subnetcalc_apim_gateway true)
-EXPECT_AGENTGATEWAY_AI_GATEWAY=$(expected_from_tfvars enable_agentgateway_ai_gateway)
 EXPECT_APP_REPO_SUBNET_CALC=$(expected_from_tfvars enable_app_repo_subnetcalc)
 EXPECT_APP_REPO_SENTIMENT=$(expected_from_tfvars enable_app_repo_sentiment)
 EXPECT_UAT_APPS=$(expected_from_tfvars enable_uat_apps)
 # Cilium serves the Gateway from a generated Service.
 PLATFORM_GATEWAY_SERVICE="cilium-gateway-platform-gateway"
 EXPECT_PREFER_EXTERNAL_WORKLOAD_IMAGES=$(expected_from_tfvars prefer_external_workload_images)
+# shellcheck disable=SC2034  # expected_toggle reads these by name
+{
+  EXPECT_APP_OF_APPS=$(expected_from_tfvars enable_app_of_apps)
+  EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)
+  EXPECT_OTEL_GATEWAY=$(expected_from_tfvars enable_otel_gateway)
+  EXPECT_OBSERVABILITY_AGENT=$(expected_from_tfvars enable_observability_agent)
+  EXPECT_APIM_SIMULATOR=$(expected_from_tfvars enable_apim_simulator)
+  EXPECT_SUBNETCALC_APIM_GATEWAY=$(tfvar_or_default enable_subnetcalc_apim_gateway true)
+  EXPECT_AGENTGATEWAY_AI_GATEWAY=$(expected_from_tfvars enable_agentgateway_ai_gateway)
+}
 if [[ -z "${EXPECT_CILIUM_POLICIES}" || "${EXPECT_CILIUM_POLICIES}" == "not reported" ]]; then
   EXPECT_CILIUM_POLICIES="${EXPECT_POLICIES}"
 fi
 [[ -n "${EXPECT_CILIUM_POLICY_AUDIT_MODE}" ]] || EXPECT_CILIUM_POLICY_AUDIT_MODE="false"
-EXPECT_APIM_EFFECTIVE="$(apim_simulator_effective "${EXPECT_APIM_SIMULATOR}" "${EXPECT_APP_REPO_SUBNET_CALC}" "${EXPECT_SUBNETCALC_APIM_GATEWAY}")"
-EXPECT_MCP_EFFECTIVE="$(mcp_platform_effective "${EXPECT_SSO}" "${EXPECT_APIM_EFFECTIVE}" "${EXPECT_AGENTGATEWAY_AI_GATEWAY}")"
+EXPECT_APIM_EFFECTIVE="$(component_needed apim_simulator expected_toggle)"
+EXPECT_MCP_EFFECTIVE="$(component_needed mcp expected_toggle)"
+EXPECT_OBSERVABILITY_EFFECTIVE="$(component_needed observability expected_toggle)"
 CURRENT_STAGE=$(detect_stage_from_tfvars)
 
 ARGOCD_SERVER_NODE_PORT=$(tfvar_or_default argocd_server_node_port 30080)
@@ -1976,7 +1948,7 @@ elif kubectl get ns observability >/dev/null 2>&1; then
     check_launchpad_tiles
   fi
 else
-  if [[ "$(observability_effective "${EXPECT_OTEL_GATEWAY}" "${EXPECT_PROMETHEUS}" "${EXPECT_GRAFANA}" "${EXPECT_VICTORIA_LOGS}" "${EXPECT_OBSERVABILITY_AGENT}")" == "true" ]]; then
+  if [[ "${EXPECT_OBSERVABILITY_EFFECTIVE}" == "true" ]]; then
     fail_soft "observability namespace not found (observability components enabled${tfvars_hint})"
   else
     ok "Observability namespace not detected"

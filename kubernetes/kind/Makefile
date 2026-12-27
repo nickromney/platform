@@ -220,7 +220,7 @@ CONFLICTING_CLUSTER_CHECK = check-lima-stopped
 GITEA_SYNC_KUBECONFIG_TARGET = ensure-kind-kubeconfig
 GITEA_SYNC_ASSERT_TARGET = assert-kind-active
 GITEA_LOCAL_ACCESS_MODE_DEFAULT = nodeport
-GITEA_SYNC_EXTRA_ENV = GITEA_SYNC_TARGET_TFVARS_FILE="$${GITEA_SYNC_TARGET_TFVARS_FILE:-$(KIND_OPERATOR_OVERRIDES_FILE)}"
+GITEA_SYNC_IMAGE_TFVARS = $(KIND_OPERATOR_OVERRIDES_FILE)
 stage_var_file = $(abspath $(stage_file))
 target_var_file = $(abspath $(target_profile_file))
 preload_images_file = $(abspath $(MAKEFILE_DIR)preload-images.txt)
@@ -239,7 +239,7 @@ export TF_VAR_kind_profile_tfvars_file := $(if $(strip $(KIND_PROFILE_TFVARS)),$
 # answer depend on remembering KIND_PROFILE_TFVARS on each check command:
 # `make check-gateway-urls` without it asserted the NGINX gateway against a
 # Cilium cluster and reported two failures on a healthy stack.
-export OPERATOR_FACTS_FILE := $(abspath $(STACK_DIR)/.run/kind/operator-facts.json)
+export OPERATOR_FACTS_FILE := $(STACK_RUNTIME_DIR)/operator-facts.json
 .PHONY: help
 help:
 	@echo "kind demo (Docker + kind + Cilium + Argo CD + Gitea + Grafana/Prometheus/VictoriaLogs)"

@@ -77,6 +77,10 @@ contract_default() {
   local current=""
   eval "current=\"\${${env_name}:-}\""
   if [[ -n "${current}" ]]; then
+    # The value may be a secret, so only the name is printed.
+    if contract_has_key "${contract_key}" && [[ "${current}" != "$(contract_value "${contract_key}")" ]]; then
+      warn "${env_name} in the environment replaces ${contract_key} of the render contract"
+    fi
     return 0
   fi
 
@@ -121,6 +125,7 @@ string|GITEA_REPO_OWNER|repo_owner|$GITEA_REPO_OWNER
 bool|GITEA_REPO_OWNER_IS_ORG|repo_is_org|false
 bool|ENABLE_HUBBLE|enable_hubble|true
 bool|ENABLE_POLICIES|enable_policies|true
+bool|ENABLE_CILIUM_POLICIES|enable_cilium_policies|true
 bool|ENABLE_IMAGE_SIGNING|enable_image_signing|false
 string|IMAGE_SIGNING_PUBLIC_KEY|image_signing_public_key|
 bool|ENABLE_GATEWAY_TLS|enable_gateway_tls|true
@@ -227,6 +232,24 @@ load_gitops_render_input_contract_defaults() {
   done < <(render_gitops_render_inputs)
 }
 
+RENDER_CONTRACT_SCHEMA_VERSION=2
+
+# require_complete_contract FILE: refuse a contract Terraform did not write for
+# this renderer. Falling back for a missing key would render hosts and versions
+# the cluster does not have. A host may not be empty either.
+require_complete_contract() {
+  local file="$1" version missing
+  version="$(jq -r '.schema_version // "none"' "${file}")"
+  [[ "${version}" == "${RENDER_CONTRACT_SCHEMA_VERSION}" ]] ||
+    fail "the render contract has schema_version ${version}, not ${RENDER_CONTRACT_SCHEMA_VERSION}; run an apply to write a new one: ${file}"
+
+  missing="$({ render_gitops_render_inputs; render_external_image_inputs; } | cut -d '|' -f 3 | jq -Rrn --slurpfile contract "${file}" '
+    [inputs | select(. as $key | $contract[0][$key] == null
+      or ($contract[0][$key] == "" and ($key | test("_public_(host|url)$|_base_domain$|_chart_version$|^policies_repo_url_cluster$|^repo_owner$|^keycloak_realm$") and . != "platform_admin_base_domain")))]
+    | join(" ")')"
+  [[ -z "${missing}" ]] || fail "the render contract does not give: ${missing}. Run an apply to write a new one: ${file}"
+}
+
 load_gitops_render_contract_defaults() {
   local file="${GITOPS_RENDER_CONTRACT_FILE:-}"
 
@@ -235,9 +258,8 @@ load_gitops_render_contract_defaults() {
   fi
   [[ -f "${file}" ]] || fail "GITOPS_RENDER_CONTRACT_FILE not found: ${file}"
   command -v jq >/dev/null 2>&1 || fail "jq not found"
-  # contract_value reads a failure as "not in the contract", so an unreadable
-  # file would otherwise render, and prune, from defaults.
   jq -e 'type == "object"' "${file}" >/dev/null || fail "GITOPS_RENDER_CONTRACT_FILE is not a JSON object: ${file}"
+  require_complete_contract "${file}"
 
   load_gitops_render_input_contract_defaults
   load_external_image_contract_defaults
@@ -245,11 +267,24 @@ load_gitops_render_contract_defaults() {
 
 load_gitops_render_contract_defaults
 
+# render_toggle enable_x prints this run's ENABLE_X, for the rules in
+# component-rules.json. The renderer only ever runs against a Gitea that exists,
+# for an app-of-apps cluster, so those two are not inputs.
+render_toggle() {
+  local env_name
+  case "$1" in
+    enable_gitea|enable_app_of_apps) printf 'true\n'; return 0 ;;
+  esac
+  env_name="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  printf '%s\n' "${!env_name?}"
+}
+
 POLICIES_REPO_URL_CLUSTER="${POLICIES_REPO_URL_CLUSTER:-ssh://${GITEA_SSH_USERNAME}@gitea-ssh.gitea.svc.cluster.local:22/${GITEA_REPO_OWNER}/${GITEA_REPO_NAME}.git}"
 GITEA_REPO_OWNER_IS_ORG="${GITEA_REPO_OWNER_IS_ORG:-false}"
 GITEA_REPO_OWNER_FALLBACK="${GITEA_REPO_OWNER_FALLBACK:-}"
 ENABLE_HUBBLE="${ENABLE_HUBBLE:-true}"
 ENABLE_POLICIES="${ENABLE_POLICIES:-true}"
+ENABLE_CILIUM_POLICIES="${ENABLE_CILIUM_POLICIES:-true}"
 ENABLE_IMAGE_SIGNING="${ENABLE_IMAGE_SIGNING:-false}"
 IMAGE_SIGNING_PUBLIC_KEY="${IMAGE_SIGNING_PUBLIC_KEY:-}"
 ENABLE_GATEWAY_TLS="${ENABLE_GATEWAY_TLS:-true}"
@@ -285,7 +320,8 @@ ADMIN_ROUTE_ALLOWLIST_CIDRS="${ADMIN_ROUTE_ALLOWLIST_CIDRS:-}"
 GATEWAY_TRUSTED_PROXY_CIDRS="${GATEWAY_TRUSTED_PROXY_CIDRS:-}"
 # Whatever supplied the toggle (environment, contract or default), what matters
 # from here on is whether cert-manager is needed.
-ENABLE_CERT_MANAGER="$(cert_manager_effective "${ENABLE_CERT_MANAGER:-true}" "${ENABLE_GATEWAY_TLS}")"
+ENABLE_CERT_MANAGER="${ENABLE_CERT_MANAGER:-true}"
+ENABLE_CERT_MANAGER="$(component_needed cert_manager render_toggle)" || fail "cannot work out whether cert-manager is needed"
 ENABLE_ACTIONS_RUNNER="${ENABLE_ACTIONS_RUNNER:-true}"
 ENABLE_APP_REPO_SENTIMENT="${ENABLE_APP_REPO_SENTIMENT:-false}"
 ENABLE_APP_REPO_SUBNETCALC="${ENABLE_APP_REPO_SUBNETCALC:-false}"
@@ -400,15 +436,18 @@ refresh_gitea_git_access() {
   wait_for_gitea
 }
 
-# These ask the shared rules in operator-facts.sh about this run's toggles.
+# These ask the shared rules about this run's toggles. A rule that cannot be
+# read stops the run: "off" would prune what the cluster is using.
 apim_effective() {
-  is_true "$(apim_simulator_effective "${ENABLE_APIM_SIMULATOR}" "${ENABLE_APP_REPO_SUBNETCALC}" "${ENABLE_SUBNETCALC_APIM_GATEWAY}")"
+  local needed
+  needed="$(component_needed apim_simulator render_toggle)" || fail "cannot work out whether APIM is needed"
+  is_true "${needed}"
 }
 
 mcp_effective() {
-  local apim=false
-  apim_effective && apim=true
-  is_true "$(mcp_platform_effective "${ENABLE_SSO}" "${apim}" "${ENABLE_AGENTGATEWAY_AI_GATEWAY}")"
+  local needed
+  needed="$(component_needed mcp render_toggle)" || fail "cannot work out whether the MCP apps are needed"
+  is_true "${needed}"
 }
 
 IMAGE_REPO_OWNER="${GITEA_REPO_OWNER}"
@@ -1356,7 +1395,7 @@ render_otel_gateway_manifest() {
   local metrics_exporters_csv=""
   local logs_exporters_csv=""
 
-  gateway_enabled="$(otel_gateway_effective "${ENABLE_OTEL_GATEWAY}" "${ENABLE_PROMETHEUS}" "${ENABLE_GRAFANA}" "${ENABLE_VICTORIA_LOGS}")"
+  gateway_enabled="$(component_needed otel_gateway render_toggle)" || fail "cannot work out whether the collector is needed"
 
   if is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}"; then
     prom_fanout="true"
@@ -1945,111 +1984,57 @@ render_gateway_routes_for_cilium() {
   done
 }
 
+# Remove the manifest of every app the toggles do not call for. A manifest is
+# named NN-APP.application.yaml; tests/component-rules.bats holds each file name
+# to the app inside it and to a rule.
+prune_unneeded_argocd_apps() {
+  local apps_dir="$1" needed known app manifest
+  needed="$(argocd_apps_needed render_toggle)" || fail "cannot work out which Argo CD apps are needed"
+  known="$(argocd_apps_known)" || fail "cannot read the Argo CD app list"
+
+  while IFS= read -r app; do
+    for manifest in "${apps_dir}"/[0-9]*-"${app}".application.yaml; do
+      # The glob for "mcp" would also take 80-chat-mcp; the app's name starts
+      # straight after the number.
+      [[ "${manifest##*/}" =~ ^[0-9]+-"${app}"\.application\.yaml$ ]] || continue
+      remove_if_present "${manifest}"
+    done
+  done < <(grep -Fxv -f <(printf '%s\n' "${needed}") <<<"${known}")
+}
+
 prune_argocd_app_manifests() {
   local apps_dir="$1"
   local observability_enabled
-  observability_enabled="$(observability_effective "${ENABLE_OTEL_GATEWAY}" "${ENABLE_PROMETHEUS}" "${ENABLE_GRAFANA}" "${ENABLE_VICTORIA_LOGS}" "${ENABLE_OBSERVABILITY_AGENT}")"
+  observability_enabled="$(component_needed observability render_toggle)" || fail "cannot work out whether the observability namespace is needed"
 
   render_otel_gateway_manifest "${apps_dir}"
   render_headlamp_application_manifest "${apps_dir}"
   render_platform_gateway_routes_application_manifest "${apps_dir}"
 
-  if ! is_true "${ENABLE_POLICIES}"; then
-    remove_if_present "${apps_dir}/31-policy-reporter.application.yaml"
-    remove_if_present "${apps_dir}/20-kyverno.application.yaml"
-    remove_if_present "${apps_dir}/30-kyverno-policies.application.yaml"
-    remove_if_present "${apps_dir}/40-cilium-policies.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_CERT_MANAGER}"; then
-    remove_if_present "${apps_dir}/001-cert-manager.application.yaml"
-  fi
-
   # Cilium owns Gateway API; NGF is intentionally absent from every render.
-  # Unconditional, so the ENABLE_GATEWAY_TLS branch below does not repeat it.
   remove_if_present "${apps_dir}/002-nginx-gateway-fabric.application.yaml"
 
-  if ! is_true "${ENABLE_GATEWAY_TLS}"; then
-    remove_if_present "${apps_dir}/003-platform-gateway.application.yaml"
-    remove_if_present "${apps_dir}/10-cert-manager-config.application.yaml"
-    remove_if_present "${apps_dir}/50-platform-gateway-routes.application.yaml"
-  fi
+  # The uat workspace itself -- namespace, SSO proxies, gateway routes, OIDC
+  # redirect URIs, resource bounds -- is Terraform-owned, so it survives when
+  # enable_uat_apps drops the uat app and stays ready to deploy into. Argo's
+  # resources-finalizer prunes the workloads it synced, not the namespace.
+  prune_unneeded_argocd_apps "${apps_dir}"
 
-  if ! is_true "${ENABLE_ACTIONS_RUNNER}"; then
-    remove_if_present "${apps_dir}/60-gitea-actions-runner.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_SSO}"; then
-    remove_if_present "${apps_dir}/78-idp.application.yaml"
-  fi
-
-  if ! mcp_effective; then
-    remove_if_present "${apps_dir}/79-mcp.application.yaml"
-    remove_if_present "${apps_dir}/80-auth-chat.application.yaml"
-    remove_if_present "${apps_dir}/80-chatgpt-sim.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_APP_REPO_SENTIMENT}" && ! is_true "${ENABLE_APP_REPO_SUBNETCALC}"; then
-    remove_if_present "${apps_dir}/74-dev.application.yaml"
-    remove_if_present "${apps_dir}/76-uat.application.yaml"
-  elif ! is_true "${ENABLE_UAT_APPS}"; then
-    # Drop only the uat workload sync. The uat workspace itself -- namespace,
-    # SSO proxies, gateway routes, OIDC redirect URIs, resource bounds -- is
-    # Terraform-owned, so it survives and stays ready to deploy into. Argo's
-    # resources-finalizer prunes the workloads it synced, not the namespace.
-    remove_if_present "${apps_dir}/76-uat.application.yaml"
-  fi
-
-  if ! apim_effective; then
-    remove_if_present "${apps_dir}/72-apim.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_AGENTGATEWAY_AI_GATEWAY}"; then
-    remove_if_present "${apps_dir}/68-agentgateway-crds.application.yaml"
-    remove_if_present "${apps_dir}/69-agentgateway.application.yaml"
-    remove_if_present "${apps_dir}/73-agentgateway-ai-gateway.application.yaml"
-  fi
-
-  # Each app below has its own toggle, and render_otel_gateway_manifest has
-  # already dropped the gateway collector; only the shared namespace is left.
+  # What is left are the files that go with an app without being one.
   if ! is_true "${observability_enabled}"; then
     remove_if_present "${apps_dir}/80-observability.namespace.yaml"
   fi
 
-  if ! is_true "${ENABLE_PROMETHEUS}"; then
-    remove_if_present "${apps_dir}/90-prometheus.application.yaml"
-  fi
-
   if ! is_true "${ENABLE_GRAFANA}"; then
-    remove_if_present "${apps_dir}/95-grafana.application.yaml"
     remove_if_present "${apps_dir}/110-grafana-ui-nodeport.service.yaml"
   fi
 
-  if ! is_true "${ENABLE_VICTORIA_LOGS}"; then
-    remove_if_present "${apps_dir}/92-victoria-logs.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_OBSERVABILITY_AGENT}"; then
-    remove_if_present "${apps_dir}/100-otel-collector-agent.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_HEADLAMP}"; then
-    remove_if_present "${apps_dir}/85-headlamp.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_METRICS_SERVER}"; then
-    remove_if_present "${apps_dir}/88-metrics-server.application.yaml"
-  fi
-
   if ! is_true "${ENABLE_EXTERNAL_SECRETS}"; then
-    remove_if_present "${apps_dir}/86-external-secrets.application.yaml"
-    remove_if_present "${apps_dir}/87-eso-demo.application.yaml"
     rm -rf "$(dirname "${apps_dir}")/eso-demo"
   fi
 
   if ! is_true "${ENABLE_PROGRESSIVE_DELIVERY}"; then
     remove_if_present "${apps_dir}/86-argo-rollouts.namespace.yaml"
-    remove_if_present "${apps_dir}/87-argo-rollouts.application.yaml"
   fi
 }
 
@@ -2454,6 +2439,8 @@ main() {
   local rendered_dir=""
 
   parse_args "$@"
+  # Sourcing this file without a contract is for tests; a push has one to follow.
+  : "${GITOPS_RENDER_CONTRACT_FILE:?GITOPS_RENDER_CONTRACT_FILE is required: the contract file an apply writes}"
   require_gitea_runtime_env
   load_gitea_local_access
   gitea_local_access_setup both

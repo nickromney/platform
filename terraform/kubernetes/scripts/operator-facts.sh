@@ -196,61 +196,80 @@ operator_facts_list() {
   fi
 }
 
-# Optional components that another toggle brings with it.
+# Optional components that another toggle brings with it, and the Argo CD apps
+# each toggle calls for.
 #
-# Each function takes toggle values and prints true or false: true when the
-# component is needed, by its own toggle or by one that depends on it. They
-# mirror the *_effective locals in locals.tf, and are the only shell copy of
-# those rules: ask these, never a raw enable_* value.
-toggle_any() {
-  local value
-  for value in "$@"; do
-    case "${value}" in
-      true|TRUE|1|yes|YES|y|Y)
-        printf 'true\n'
-        return 0
-        ;;
-    esac
+# The rules are data, in ../component-rules.json, which component-rules.tf reads
+# too. Ask the functions below, never a raw enable_* value. The caller names a
+# READER: a function that prints the value of the toggle it is given, from
+# wherever that script keeps them.
+COMPONENT_RULES_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/component-rules.json"
+
+# component_rules_answer QUESTION: for each JSON object of toggles on stdin,
+# print one line of JSON. QUESTION is a component name, for true or false, or
+# "apps" for the list of Argo CD app names. A toggle the rules name but the
+# object lacks is an error, never "off".
+component_rules_answer() {
+  jq -c --arg question "$1" --slurpfile rules "${COMPONENT_RULES_FILE}" '
+    def value($on): . as $name
+      | if ($on | has($name)) then $on[$name] else error("no value for \($name)") end;
+    def holds($on): ([.[][] | value($on)] | length) as $all_known | any(.[]; all(.[]; value($on)));
+    . as $toggles | $rules[0] as $r
+    | if $question == "apps" then
+        ($toggles + ($r.components | map_values(.any_of | holds($toggles)))) as $on
+        | [$r.argocd_apps[] | select(.any_of | holds($on)) | .name]
+      elif ($r.components | has($question)) then
+        $r.components[$question].any_of | holds($toggles)
+      else error("no component called \($question)") end
+  '
+}
+
+# component_rules_toggles QUESTION: the toggles needed to answer it.
+component_rules_toggles() {
+  jq -r --arg question "$1" '
+    .components as $components
+    | [ if $question == "apps" then (.argocd_apps[], $components[]) else $components[$question] // error("no component called \($question)") end
+        | .any_of[][] ]
+    | unique[] | select(in($components) | not)
+  ' "${COMPONENT_RULES_FILE}"
+}
+
+# toggle_is_on VALUE: how every shell script spells "on".
+toggle_is_on() {
+  case "$1" in
+    true|TRUE|1|yes|YES|y|Y) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+component_rules_ask() {
+  local question="$1" reader="$2" names toggle value on given=""
+  names="$(component_rules_toggles "${question}")" || return 1
+  for toggle in ${names}; do
+    value="$("${reader}" "${toggle}")" || { echo "component rules: cannot read ${toggle}" >&2; return 1; }
+    on=false
+    toggle_is_on "${value}" && on=true
+    given="${given}${given:+,}\"${toggle}\":${on}"
   done
-  printf 'false\n'
+  component_rules_answer "${question}" <<<"{${given}}"
 }
 
-toggle_all() {
-  local value
-  for value in "$@"; do
-    [[ "$(toggle_any "${value}")" == "true" ]] || { printf 'false\n'; return 0; }
-  done
-  printf 'true\n'
+# component_needed COMPONENT READER: true when COMPONENT has to be installed, by
+# its own toggle or by one that depends on it.
+component_needed() {
+  component_rules_ask "$1" "$2"
 }
 
-# The gateway's certificates come from cert-manager.
-cert_manager_effective() {
-  local cert_manager="$1" gateway_tls="$2"
-  toggle_any "${cert_manager}" "${gateway_tls}"
+# argocd_apps_needed READER: the Argo CD apps the toggles call for, one per line.
+argocd_apps_needed() {
+  local answer
+  answer="$(component_rules_ask apps "$1")" || return 1
+  jq -r '.[]' <<<"${answer}"
 }
 
-# Prometheus, Grafana and VictoriaLogs are fed by the gateway collector.
-otel_gateway_effective() {
-  local otel_gateway="$1" prometheus="$2" grafana="$3" victoria_logs="$4"
-  toggle_any "${otel_gateway}" "${prometheus}" "${grafana}" "${victoria_logs}"
-}
-
-# The observability namespace holds the gateway collector and the node agent.
-observability_effective() {
-  local otel_gateway="$1" prometheus="$2" grafana="$3" victoria_logs="$4" agent="$5"
-  toggle_any "$(otel_gateway_effective "${otel_gateway}" "${prometheus}" "${grafana}" "${victoria_logs}")" "${agent}"
-}
-
-# subnetcalc routes through APIM unless its gateway is off.
-apim_simulator_effective() {
-  local apim="$1" subnetcalc="$2" subnetcalc_gateway="$3"
-  toggle_any "${apim}" "$(toggle_all "${subnetcalc}" "${subnetcalc_gateway}")"
-}
-
-# The MCP apps need sign-in and a gateway to talk to. Pass the effective APIM value.
-mcp_platform_effective() {
-  local sso="$1" apim_effective="$2" ai_gateway="$3"
-  toggle_all "${sso}" "$(toggle_any "${apim_effective}" "${ai_gateway}")"
+# argocd_apps_known: every app the rules cover.
+argocd_apps_known() {
+  jq -r '.argocd_apps[].name' "${COMPONENT_RULES_FILE}"
 }
 
 # Admin hosts.

@@ -29,6 +29,8 @@ resource "null_resource" "sync_gitea_policies_repo" {
     script_sha       = filesha256("${local.stack_dir}/scripts/sync-gitea-policies.sh")
     access_lib_sha   = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
     repo_lib_sha     = filesha256("${local.stack_dir}/scripts/gitea-repo-lib.sh")
+    facts_lib_sha    = filesha256("${local.stack_dir}/scripts/operator-facts.sh")
+    rules_sha        = filesha256("${local.stack_dir}/component-rules.json")
     gitea_http       = tostring(var.gitea_http_node_port)
     gitea_ssh        = tostring(var.gitea_ssh_node_port)
     gitea_access     = local.gitea_local_access_mode_effective

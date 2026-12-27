@@ -240,3 +240,23 @@ EOF_BUN
     }
   done < <(harness_toggle_names)
 }
+
+@test "SSO E2E runner expects MCP exactly when the last apply installed it" {
+  unset SSO_E2E_ENABLE_MCP
+  write_all_toggles_off_tfvars
+  export OPERATOR_FACTS_FILE="${BATS_TEST_TMPDIR}/facts.json"
+
+  local gateway wanted
+  while read -r gateway wanted; do
+    : >"${DOCKER_CALLS}"
+    # The MCP apps need sign-in and one of the two gateways, not sign-in alone.
+    jq -n --arg gateway "${gateway}" '{enable_sso: true, enable_apim_simulator: false, enable_agentgateway_ai_gateway: false} | .[$gateway] = ($gateway != "none")' >"${OPERATOR_FACTS_FILE}"
+    run "${SCRIPT}" --execute
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+    grep -Fq -- "-e SSO_E2E_ENABLE_MCP=${wanted}" "${DOCKER_CALLS}" || { echo "${gateway}: wanted ${wanted}"; cat "${DOCKER_CALLS}"; return 1; }
+  done <<'CASES'
+none false
+enable_apim_simulator true
+enable_agentgateway_ai_gateway true
+CASES
+}

@@ -1,6 +1,7 @@
 locals {
   operator_facts = {
-    schema_version                  = "0.1"
+    schema_version                  = "0.2"
+    target                          = local.runtime_artifact_scope
     cni_provider                    = var.cni_provider
     enable_cilium                   = local.enable_cilium_effective
     provision_kind_cluster          = var.provision_kind_cluster
@@ -16,7 +17,7 @@ locals {
     enable_headlamp                 = var.enable_headlamp
     enable_gateway_tls              = var.enable_gateway_tls
     # Components another toggle can bring in are published as installed, not as
-    # asked for: sync-gitea.sh prunes what this file says is off.
+    # asked for: the health checks expect what this file says is on.
     enable_cert_manager             = local.enable_cert_manager_effective
     enable_sso                      = var.enable_sso
     sso_provider                    = var.sso_provider

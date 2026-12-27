@@ -75,7 +75,9 @@ tfvar_value() {
 # .run/operator/<profile>.tfvars are not on STAGE_TFVARS_FILES, so a profile that
 # disables an app is invisible to tfvar_value and the suite tries to exercise a
 # workload that was never deployed.
-OPERATOR_FACTS_FILE="${OPERATOR_FACTS_FILE:-${REPO_ROOT}/terraform/kubernetes/.run/${SSO_E2E_TARGET:-kind}/operator-facts.json}"
+# The Makefile of each cluster names the file; there is no default, because
+# another cluster's facts would be worse than none.
+OPERATOR_FACTS_FILE="${OPERATOR_FACTS_FILE:-}"
 
 operator_fact_value() {
   local key="$1"
@@ -103,6 +105,15 @@ tfvar_bool() {
   fi
 
   tfvar_value "${key}" "${default_value}"
+}
+
+# sso_toggle enable_x prints a toggle for the rules in component-rules.json. The
+# defaults are those of the stage this suite is for, where sign-in is on.
+sso_toggle() {
+  case "$1" in
+    enable_sso|enable_app_repo_subnetcalc|enable_subnetcalc_apim_gateway) tfvar_bool "$1" true ;;
+    *) tfvar_bool "$1" false ;;
+  esac
 }
 
 require_tool() {
@@ -267,12 +278,13 @@ run_playwright_in_docker() {
 
 SSO_E2E_ENABLE_HEADLAMP="${SSO_E2E_ENABLE_HEADLAMP:-$(tfvar_bool enable_headlamp false)}"
 SSO_E2E_ENABLE_VICTORIA_LOGS="${SSO_E2E_ENABLE_VICTORIA_LOGS:-$(tfvar_bool enable_victoria_logs false)}"
-SSO_E2E_ENABLE_MCP="${SSO_E2E_ENABLE_MCP:-true}"
+# Another toggle can bring APIM and the MCP apps, so their own toggles alone do
+# not say whether they are there.
+SSO_E2E_ENABLE_MCP="${SSO_E2E_ENABLE_MCP:-$(component_needed mcp sso_toggle)}"
+SSO_E2E_ENABLE_APIM="${SSO_E2E_ENABLE_APIM:-$(component_needed apim_simulator sso_toggle)}"
 SSO_E2E_ENABLE_SENTIMENT="${SSO_E2E_ENABLE_SENTIMENT:-$(tfvar_bool enable_app_repo_sentiment true)}"
 SSO_E2E_ENABLE_SUBNETCALC="${SSO_E2E_ENABLE_SUBNETCALC:-$(tfvar_bool enable_app_repo_subnetcalc true)}"
 SSO_E2E_ENABLE_UAT_APPS="${SSO_E2E_ENABLE_UAT_APPS:-$(tfvar_bool enable_uat_apps true)}"
-# subnetcalc brings APIM with it, so the toggle alone does not say it is there.
-SSO_E2E_ENABLE_APIM="${SSO_E2E_ENABLE_APIM:-$(apim_simulator_effective "$(tfvar_bool enable_apim_simulator false)" "$(tfvar_bool enable_app_repo_subnetcalc true)" "$(tfvar_bool enable_subnetcalc_apim_gateway true)")}"
 SSO_E2E_ENABLE_GRAFANA="${SSO_E2E_ENABLE_GRAFANA:-$(tfvar_bool enable_grafana true)}"
 SSO_E2E_ENABLE_HUBBLE="${SSO_E2E_ENABLE_HUBBLE:-$(tfvar_bool enable_hubble true)}"
 # Exported so the native Playwright run sees every derived toggle. The native

@@ -3590,8 +3590,7 @@ def local_platform_image_sync_contract_violations(repo_root: Path) -> tuple[str,
             "EXTERNAL_PLATFORM_IMAGE_IDP_CORE",
             "EXTERNAL_PLATFORM_IMAGE_PLATFORM_MCP",
             "EXTERNAL_PLATFORM_IMAGE_ARGO_ROLLOUTS_GATEWAYAPI_PLUGIN",
-            "export_resolved_bool_target_or_stage PREFER_EXTERNAL_WORKLOAD_IMAGES prefer_external_workload_images false",
-            "resolve_external_workload_image()",
+            "export_newer_image_refs",
         ),
         "policies sync script": (
             "EXTERNAL_PLATFORM_IMAGE_IDP_CORE",
@@ -3616,7 +3615,7 @@ def local_platform_image_sync_contract_violations(repo_root: Path) -> tuple[str,
             "external_platform_argo_rollouts_gatewayapi_plugin",
         ),
         "kind Makefile": (
-            'GITEA_SYNC_TARGET_TFVARS_FILE="$${GITEA_SYNC_TARGET_TFVARS_FILE:-$(KIND_OPERATOR_OVERRIDES_FILE)}"',
+            "GITEA_SYNC_IMAGE_TFVARS = $(KIND_OPERATOR_OVERRIDES_FILE)",
         ),
     }
     for label, fragments in required_fragments.items():

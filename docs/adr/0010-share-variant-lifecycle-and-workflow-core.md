@@ -40,7 +40,7 @@ absent.
 local variants share, parameterised by variables the adapters set
 (`KUBECONFIG_STACK_LABEL`, `CONFLICTING_CLUSTER_CHECK`,
 `GITEA_SYNC_KUBECONFIG_TARGET`, `GITEA_SYNC_ASSERT_TARGET`,
-`GITEA_SYNC_EXTRA_ENV`). `mk/k8s-terragrunt.mk` owns the tfvar resolution order
+`GITEA_SYNC_IMAGE_TFVARS`). `mk/k8s-terragrunt.mk` owns the tfvar resolution order
 once, as `stack_tfvar_common` / `stack_tfvar_args` / `stack_tfvar_args_full`.
 
 **Go layer.** `tools/platform-workflow-core` is an exported module both guided

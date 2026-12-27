@@ -39,9 +39,14 @@ image_selection_true() {
   [ "$(image_selection_value "$1")" = true ]
 }
 
-image_selection_apim() {
-  apim_simulator_effective "$(image_selection_value enable_apim_simulator)" \
-    "$(image_selection_value enable_app_repo_subnetcalc)" "$(image_selection_value enable_subnetcalc_apim_gateway)"
+# Whether COMPONENT is installed, by the shared rules in component-rules.json.
+image_selection_needed() {
+  local needed
+  needed="$(component_needed "$1" image_selection_value)" || {
+    echo "Cannot work out whether $1 is needed" >&2
+    exit 1
+  }
+  [ "${needed}" = true ]
 }
 
 image_selection_enabled() {
@@ -54,7 +59,7 @@ image_selection_enabled() {
     # shellcheck source=/dev/null
     source "${REPO_ROOT}/terraform/kubernetes/scripts/tf-defaults.sh"
   fi
-  if ! declare -F apim_simulator_effective >/dev/null 2>&1; then
+  if ! declare -F component_needed >/dev/null 2>&1; then
     # shellcheck source=/dev/null
     source "${REPO_ROOT}/terraform/kubernetes/scripts/operator-facts.sh"
   fi
@@ -68,9 +73,9 @@ image_selection_enabled() {
     platform:argo-rollouts-gatewayapi-plugin) image_selection_true enable_progressive_delivery ;;
     platform:idp-core) image_selection_true enable_sso ;;
     platform:platform-mcp|platform:auth-chat|platform:chatgpt-sim)
-      [ "$(mcp_platform_effective "$(image_selection_value enable_sso)" "$(image_selection_apim)" "$(image_selection_value enable_agentgateway_ai_gateway)")" = true ] ;;
+      image_selection_needed mcp ;;
     workload:subnetcalc-apim-simulator)
-      [ "$(image_selection_apim)" = true ] ;;
+      image_selection_needed apim_simulator ;;
     workload:sentiment-*) image_selection_true enable_app_repo_sentiment ;;
     workload:subnetcalc-*) image_selection_true enable_app_repo_subnetcalc ;;
     *) echo "Unknown image selection: ${category}:${image_id}" >&2; return 1 ;;

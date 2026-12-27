@@ -334,8 +334,6 @@ locals {
   enable_prometheus_effective           = var.enable_prometheus
   enable_grafana_effective              = var.enable_grafana
   enable_victoria_logs_effective        = var.enable_victoria_logs
-  enable_otel_gateway_effective         = var.enable_otel_gateway || local.enable_prometheus_effective || local.enable_grafana_effective || local.enable_victoria_logs_effective
-  enable_observability_effective        = local.enable_otel_gateway_effective || var.enable_observability_agent
   gitea_admin_promote_users_effective = var.enable_gitea ? distinct(compact(concat(
     [var.gitea_admin_username],
     var.gitea_admin_promote_users,
@@ -565,9 +563,7 @@ locals {
   # source of truth for when these workloads are introduced.
   enable_sentiment_workloads_effective  = var.enable_app_repo_sentiment
   enable_subnetcalc_workloads_effective = var.enable_app_repo_subnetcalc
-  enable_apim_simulator_effective       = var.enable_apim_simulator || (local.enable_subnetcalc_workloads_effective && var.enable_subnetcalc_apim_gateway)
   cilium_k8s_service_host_effective     = trimspace(var.cilium_k8s_service_host) != "" ? trimspace(var.cilium_k8s_service_host) : local.kind_control_plane_container_name
-  enable_mcp_effective                  = var.enable_sso && (local.enable_apim_simulator_effective || var.enable_agentgateway_ai_gateway)
 
   policies_repo_name        = "policies"
   policies_repo_url_cluster = "ssh://${var.gitea_ssh_username}@${local.gitea_ssh_host_cluster}:${local.gitea_ssh_port_cluster}/${local.gitea_repo_owner}/${local.policies_repo_name}.git"
@@ -590,10 +586,6 @@ locals {
   gitea_known_hosts_cluster_path = "${local.run_dir}/gitea_known_hosts_cluster"
   image_signing_public_key_path  = "${local.repo_root}/.run/image-signing/local-platform-cosign.pub"
 
-  # The gateway's certificates come from cert-manager, so gateway TLS brings it.
-  # Shell twin: cert_manager_effective in scripts/operator-facts.sh.
-  enable_cert_manager_effective = var.enable_cert_manager || var.enable_gateway_tls
-
   enable_gitops_repo_requested = (
     var.enable_policies ||
     local.enable_cert_manager_effective ||
@@ -614,36 +606,9 @@ locals {
     var.enable_app_of_apps
   )
   enable_gitops_repo = var.enable_gitea && var.enable_argocd && local.enable_gitops_repo_requested
-  argocd_gitops_repo_app_names = compact(concat(
-    var.enable_app_of_apps && local.enable_gitops_repo ? ["app-of-apps"] : [],
-    var.enable_policies && var.enable_argocd ? ["kyverno", "kyverno-policies"] : [],
-    var.enable_policies && var.enable_cilium_policies && var.enable_argocd ? ["cilium-policies"] : [],
-    var.enable_policies && var.enable_argocd ? ["policy-reporter"] : [],
-    local.enable_cert_manager_effective && var.enable_argocd ? ["cert-manager"] : [],
-    var.enable_gateway_tls && var.enable_argocd ? ["cert-manager-config", "platform-gateway", "platform-gateway-routes"] : [],
-    var.enable_actions_runner && var.enable_gitea && var.enable_argocd ? ["gitea-actions-runner"] : [],
-    local.enable_prometheus_effective && var.enable_argocd ? ["prometheus"] : [],
-    local.enable_grafana_effective && var.enable_argocd ? ["grafana"] : [],
-    local.enable_victoria_logs_effective && var.enable_argocd ? ["victoria-logs"] : [],
-    local.enable_otel_gateway_effective && var.enable_argocd ? ["otel-collector-prometheus"] : [],
-    var.enable_metrics_server && var.enable_argocd ? ["metrics-server"] : [],
-    var.enable_external_secrets && var.enable_argocd ? ["external-secrets", "eso-demo"] : [],
-    var.enable_progressive_delivery && var.enable_argocd ? ["argo-rollouts"] : [],
-    local.enable_apim_simulator_effective && var.enable_argocd ? ["apim"] : [],
-    var.enable_agentgateway_ai_gateway && var.enable_argocd ? ["agentgateway-ai-gateway"] : [],
-    (local.enable_sentiment_workloads_effective || local.enable_subnetcalc_workloads_effective) && var.enable_argocd ? ["dev", "uat"] : [],
-    var.enable_sso && var.enable_argocd ? ["idp"] : [],
-    local.enable_mcp_effective && var.enable_argocd ? ["mcp", "auth-chat", "chatgpt-sim"] : [],
-    var.enable_headlamp && var.enable_argocd ? ["headlamp"] : [],
-    var.enable_sso && var.enable_argocd ? ["oauth2-proxy-argocd", "oauth2-proxy-gitea"] : [],
-    var.enable_sso && var.enable_hubble && var.enable_argocd ? ["oauth2-proxy-hubble"] : [],
-    var.enable_sso && var.enable_argocd && var.enable_grafana ? ["oauth2-proxy-grafana"] : [],
-    var.enable_sso && local.enable_sentiment_workloads_effective && var.enable_argocd ? ["oauth2-proxy-sentiment-dev", "oauth2-proxy-sentiment-uat"] : [],
-    var.enable_sso && local.enable_subnetcalc_workloads_effective && var.enable_argocd ? ["oauth2-proxy-subnetcalc-dev", "oauth2-proxy-subnetcalc-uat"] : [],
-    var.enable_sso && local.enable_apim_simulator_effective && var.enable_argocd ? ["oauth2-proxy-apim"] : [],
-    var.enable_sso && var.enable_argocd ? ["oauth2-proxy-idp-core"] : [],
-    local.enable_mcp_effective && var.enable_argocd ? ["oauth2-proxy-mcp-console", "oauth2-proxy-auth-chat", "oauth2-proxy-chatgpt-sim"] : [],
-  ))
+  # Read only when enable_gitops_repo is on. The app list itself is data, in
+  # component-rules.json.
+  argocd_gitops_repo_app_names = var.enable_argocd ? [for app in local.argocd_apps_needed : app.name if app.refresh] : []
 
   registry_secret_namespaces_effective = toset(distinct(concat(
     var.registry_secret_namespaces,
@@ -659,13 +624,19 @@ locals {
     [for f in sort(fileset(local.stack_dir, "cluster-policies/**")) : filesha256("${local.stack_dir}/${f}")],
     [for f in sort(fileset(local.stack_dir, "templates/otel-gateway/**")) : filesha256("${local.stack_dir}/${f}")]
   )))
+  # Everything the policies repository is rendered from. sync-gitea-policies.sh
+  # refuses a contract with another schema_version or a key missing, so raise the
+  # version when a key changes meaning.
   policies_repo_render_contract = {
+    schema_version                       = 2
+    target                               = local.runtime_artifact_scope
+    cluster_name                         = var.cluster_name
     content_hash                         = local.policies_repo_content_hash
     repo_owner                           = local.gitea_repo_owner
     repo_is_org                          = local.gitea_repo_owner_is_org
     policies_repo_url_cluster            = local.policies_repo_url_cluster
     platform_base_domain                 = local.platform_base_domain_effective
-    platform_admin_base_domain           = local.platform_admin_base_domain_effective
+    platform_admin_base_domain           = lower(trimspace(var.platform_admin_base_domain)) # as configured: empty when none is
     argocd_public_host                   = local.argocd_public_host
     apim_public_host                     = local.apim_public_host
     keycloak_public_host                 = local.keycloak_public_host
@@ -682,6 +653,7 @@ locals {
     keycloak_realm                       = local.keycloak_realm
     enable_hubble                        = var.enable_hubble
     enable_policies                      = var.enable_policies
+    enable_cilium_policies               = var.enable_cilium_policies
     enable_image_signing                 = var.enable_image_signing
     image_signing_public_key             = fileexists(local.image_signing_public_key_path) ? file(local.image_signing_public_key_path) : ""
     enable_gateway_tls                   = var.enable_gateway_tls

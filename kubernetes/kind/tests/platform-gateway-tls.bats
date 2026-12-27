@@ -247,7 +247,7 @@ PY
 expected_apps_with() {
   env -i PATH="${PATH}" "$@" bash --norc -c '
     source "${1%/*}/operator-facts.sh"
-    eval "$(sed -n "/^apps_when() {/,/^# --- Argo CD Application snapshot/p" "$1")"
+    eval "$(sed -n "/^expected_toggle() {/,/^# --- Argo CD Application snapshot/p" "$1")"
     expected_argocd_apps
   ' _ "${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 }
@@ -319,8 +319,8 @@ expected_apps_with() {
 @test "cluster health expected inventory includes APIM SSO proxy app when APIM is enabled" {
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
-  [ "$(expected_apps_with EXPECT_APIM_EFFECTIVE=true)" = "apim" ]
-  expected_apps_with EXPECT_APIM_EFFECTIVE=true EXPECT_SSO=true | grep -Fxq oauth2-proxy-apim
+  [ "$(expected_apps_with EXPECT_APIM_SIMULATOR=true)" = "apim" ]
+  expected_apps_with EXPECT_APIM_SIMULATOR=true EXPECT_SSO=true | grep -Fxq oauth2-proxy-apim
   grep -Fq 'sso_apps+=(oauth2-proxy-apim)' "${script}"
 }
 
