@@ -43,7 +43,61 @@ setup() {
 
 @test "docs site names only repo paths, targets, links, and pins that exist" {
   run node "${REPO_ROOT}/sites/docs/scripts/check-repo-references.mjs"
-  [ "${status}" -eq 0 ]
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  # A run that checked nothing is silent.
+  [[ "${output}" == *"repo references are current in "* ]]
+}
+
+@test "the docs reference check reports each kind of mistake" {
+  local site="${BATS_TEST_TMPDIR}/repo" page
+  git clone --quiet --no-hardlinks --shared "${REPO_ROOT}" "${site}"
+  # The files as they are here, which may not be committed yet.
+  cp "${REPO_ROOT}"/sites/docs/scripts/*.mjs "${site}/sites/docs/scripts/"
+  page="${site}/sites/docs/content/operations/footguns.mdx"
+  cat >>"${page}" <<'PAGE'
+
+See `sd-wan/lima/README.md`, `sd-wan/`, and `gone-script.sh`.
+Argo CD 3.6.1 runs here.
+Run `scripts/audit-docker-builds.sh --execute --gone-flag`.
+
+```bash
+scripts/audit-docker-builds.sh
+```
+
+```console
+$ make -C kubernetes/kind gone-target
+```
+
+<<<<<<< HEAD
+PAGE
+
+  run node "${site}/sites/docs/scripts/check-repo-references.mjs"
+
+  [ "${status}" -ne 0 ]
+  local expected
+  for expected in \
+    "path is not in the repo: sd-wan/lima/README.md" \
+    "nothing in the repo is named sd-wan" \
+    "nothing in the repo is named gone-script.sh" \
+    "argocd is not pinned to 3.6.1" \
+    "scripts/audit-docker-builds.sh has no --gone-flag" \
+    "scripts/audit-docker-builds.sh only previews without --execute" \
+    'no target "gone-target"' \
+    "conflict marker"; do
+    [[ "${output}" == *"${expected}"* ]] || { echo "missing: ${expected}"; echo "${output}"; return 1; }
+  done
+}
+
+@test "docs site passes its reference rule tests and TypeScript version guard" {
+  cd "${REPO_ROOT}/sites/docs"
+  run node --test tests/repo-references.test.mjs tests/toolchain.test.mjs
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+}
+
+@test "docs site passes its diagram and navigation integrity check" {
+  cd "${REPO_ROOT}/sites/docs"
+  run node scripts/check-docs-integrity.mjs
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
 }
 
 @test "docs site has no references to removed generated media" {

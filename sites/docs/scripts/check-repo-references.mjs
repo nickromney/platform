@@ -1,11 +1,28 @@
 // Checks that what the pages tell a reader to run, open or edit still exists in
-// this repository: Make targets, repo paths, GitHub links to this repo, page
-// links and anchors, workflow options, the navigation, and the version pins
-// quoted for the minimal cluster.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+// this repository: Make targets and variables, script flags, repo paths, GitHub
+// links to this repo, page links and anchors, workflow options, the navigation,
+// and versions. Conflict markers left in a page are reported too.
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join, normalize, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import {
+  acceptedFlags,
+  bareNamesIn,
+  conflictMarkers,
+  endsSomePath,
+  onlyPreviews,
+  pinnedVersions,
+  previewsByDefault,
+  programIn,
+  promptLines,
+  prosePathsIn,
+  relativePathsIn,
+  simpleCommands,
+  staleVersions,
+  unknownFlags,
+} from './reference-rules.mjs'
 
 const site = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(site, '../..')
@@ -160,6 +177,11 @@ export function checkMake(command, cwd, report) {
     for (const goal of make.goals) {
       if (!isPlaceholder(goal) && !hasTarget(surface, goal)) report(`no target "${goal}" in ${make.dir}/Makefile`)
     }
+    for (const name of make.variables) {
+      // Terragrunt reads its own TG_ settings from the environment.
+      if (name.startsWith('TG_')) continue
+      if (!new RegExp(`\\b${name}\\b`).test(surface.text) && !usedInRepo(name)) report(`nothing reads ${name}: ${part}`)
+    }
   }
 }
 
@@ -202,7 +224,54 @@ function usedInRepo(pin) {
   }
 }
 
+// A script's own text and that of the shell files it sources or hands over to.
+const sources = new Map()
+function sourceOf(path, paths, seen = new Set()) {
+  if (sources.has(path)) return sources.get(path)
+  if (seen.has(path)) return ''
+  seen.add(path)
+  const own = readFileSync(join(repo, path), 'utf8')
+  let text = own
+  for (const [, name] of own.matchAll(/^\s*(?:source|\.|exec)\s+.*?([\w./-]+\.sh)\b/gm)) {
+    const clean = name.replace(/^[./]*/, '')
+    const sibling = join(dirname(path), clean)
+    const found = paths.has(sibling) ? sibling : [...paths].find(candidate => candidate === clean || candidate.endsWith(`/${clean}`))
+    if (found) text += `\n${sourceOf(found, paths, seen)}`
+  }
+  sources.set(path, text)
+  return text
+}
+
+// CWD is where the block has changed to; MENTION is code quoted in a sentence,
+// where leaving out --execute is not an instruction to run it that way.
+export function checkScripts(command, cwd, paths, report, mention = false) {
+  for (const part of simpleCommands(command)) {
+    const { program, words } = programIn(part)
+    if (!program.includes('/') && !/\.(sh|py|mjs)$/.test(program)) continue
+    const path = [normalize(join(cwd, program)), program].find(candidate => paths.has(candidate) && statSync(join(repo, candidate)).isFile())
+    if (!path || !/\.(sh|py|mjs)$/.test(path)) continue
+    const source = sourceOf(path, paths)
+    const flags = acceptedFlags(source)
+    if (/shell_cli_/.test(source)) for (const flag of ['--execute', '--dry-run', '--help', '-h']) flags.add(flag)
+    for (const flag of unknownFlags(words, flags)) report(`${path} has no ${flag}`)
+    if (!mention && previewsByDefault(source) && onlyPreviews(words)) report(`${path} only previews without --execute`)
+  }
+}
+
+// The files that decide which version of something runs here.
+function readPins(paths) {
+  const holders = /(^|\/)(Dockerfile|[\w.-]+\.Dockerfile|compose[\w.-]*\.ya?ml|preload-images\.txt|hardened\.txt|toolchain-versions\.sh|mise\.toml)$|^terraform\/kubernetes\/variables\.tf$|^minimal\/(Makefile|apps\/charts\.yaml)$|^\.github\/workflows\/|^kubernetes\/kind\/targets\/kind\.tfvars$/
+  return pinnedVersions([...paths].filter(path => holders.test(path) && !path.startsWith('experiments/') && statSync(join(repo, path)).isFile()).map(path => readFileSync(join(repo, path), 'utf8')))
+}
+
 function checkPages(paths, problems) {
+  const pins = readPins(paths)
+  const checkRelative = (code, cwd, say) => {
+    for (const path of relativePathsIn(code, topLevel)) {
+      if (generated.test(path) || readerCreates.test(path)) continue
+      if (!expandBraces(path).every(option => paths.has(normalize(join(cwd, option))) || endsSomePath(option, paths))) say(`path is not in the repo: ${path}`)
+    }
+  }
   const pages = new Map()
   for (const file of walk(contentRoot).filter(file => file.endsWith('.mdx'))) {
     const text = readFileSync(file, 'utf8')
@@ -215,6 +284,13 @@ function checkPages(paths, problems) {
     const name = relative(repo, file)
     const report = number => message => problems.push(`${name}:${number}: ${message}`)
     const { fences, prose } = splitPage(text)
+
+    for (const number of conflictMarkers(text)) report(number)('conflict marker')
+    text.split('\n').forEach((line, index) => {
+      for (const { version, owner } of staleVersions(line, pins)) {
+        report(index + 1)(owner ? `${owner} is not pinned to ${version} here; it is ${[...pins.get(owner)].join(' or ')}` : `nothing here is pinned to ${version}`)
+      }
+    })
 
     prose.forEach(({ line, number }) => {
       const say = report(number)
@@ -231,17 +307,26 @@ function checkPages(paths, problems) {
           else if (anchor && !page.anchors.has(anchor)) say(`no heading for ${target}`)
         }
       }
+      for (const path of prosePathsIn(line, topLevel)) {
+        if (!generated.test(path) && !readerCreates.test(path) && !paths.has(path) && !endsSomePath(path, paths)) say(`path is not in the repo: ${path}`)
+      }
       for (const [, code] of line.matchAll(/`([^`]+)`/g)) {
         checkMake(code, '.', say)
         for (const pin of quotedPins(code)) if (!usedInRepo(pin)) say(`nothing in the repo uses ${pin}`)
         if (!isPlaceholder(code)) {
           for (const path of repoPathsIn(code)) if (!pathExists(path, paths)) say(`path is not in the repo: ${path}`)
+          checkRelative(code, '.', say)
+          for (const name of bareNamesIn(code)) {
+            if (!generated.test(name) && !readerCreates.test(name) && !endsSomePath(name, paths)) say(`nothing in the repo is named ${name}`)
+          }
         }
+        checkScripts(code, '.', paths, say, true)
       }
     })
 
-    for (const fence of fences) {
-      if (!/^(bash|sh|shell|text|make|hcl|yaml)?$/.test(fence.language)) continue
+    for (const block of fences) {
+      if (!/^(bash|sh|shell|zsh|console|shell-session|text|make|hcl|yaml)?$/.test(block.language)) continue
+      const fence = /^(console|shell-session)$/.test(block.language) ? promptLines(block) : block
       let cwd = '.'
       let cloned = false
       for (const { text: command, number } of commandsIn(fence)) {
@@ -257,9 +342,11 @@ function checkPages(paths, problems) {
           if (cd) cwd = cloned && cd === 'platform' ? '.' : /^[~/$]/.test(cd) ? '\0' : normalize(join(cwd, cd))
           if (cd && cwd !== '\0' && cwd !== '.' && !pathExists(cwd, paths)) say(`directory is not in the repo: ${cwd}`)
           if (cwd !== '\0') checkMake(part, cwd, say)
+          if (cwd !== '\0' && /^(bash|sh|shell|zsh|console|shell-session)$/.test(fence.language)) checkScripts(part, cwd, paths, say)
         }
+        if (cwd !== '\0' && !isPlaceholder(command)) checkRelative(command, cwd, say)
         if (subshell) cwd = outer
-        if (/^(bash|sh|shell)$/.test(fence.language) || fence.language === 'text') {
+        if (/^(bash|sh|shell|zsh|console|shell-session|text)$/.test(fence.language)) {
           for (const path of repoPathsIn(command)) {
             if (!isPlaceholder(path) && !pathExists(path, paths)) {
               // A path may be relative to where the block has changed to.
@@ -347,4 +434,5 @@ function main() {
   console.log(`repo references are current in ${pages.size} pages`)
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main()
+// The real path, or a run through a symlinked directory would check nothing.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) main()
