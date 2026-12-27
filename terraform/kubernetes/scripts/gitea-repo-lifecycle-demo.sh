@@ -11,6 +11,8 @@ REPO_NAME="${REPO_NAME:-chatgpt-sim}"
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/platform-env.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/gitea-repo-lib.sh"
 platform_load_env
 
 GITEA_ADMIN_USERNAME="${GITEA_ADMIN_USERNAME:-gitea-admin}"
@@ -54,8 +56,7 @@ command -v curl >/dev/null 2>&1 || fail "curl not found in PATH"
 [[ -n "${GITEA_ADMIN_PWD}" ]] || fail "GITEA_ADMIN_PWD or PLATFORM_ADMIN_PASSWORD must be set"
 
 api_url="${GITEA_URL%/}/api/v1/repos/${GITEA_OWNER}/${REPO_NAME}"
-# curl reads the credentials from stdin so the password stays out of argv.
-code="$(printf 'user = "%s:%s"\n' "${GITEA_ADMIN_USERNAME}" "${GITEA_ADMIN_PWD}" |
+code="$(curl_config_user "${GITEA_ADMIN_USERNAME}" "${GITEA_ADMIN_PWD}" |
   curl -sS -K - -o /dev/null -w '%{http_code}' "${api_url}" || true)"
 
 case "${code}" in

@@ -137,6 +137,7 @@ describe('repo reference checks', () => {
       'make \\\n  up',
       'make up # not this',
       'make up >out 2>&1',
+      'find . -name x -exec make up \\;',
     ]) {
       assert.ok(words(text).includes('make up'), text)
     }

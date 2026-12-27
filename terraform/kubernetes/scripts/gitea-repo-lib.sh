@@ -10,6 +10,15 @@
 #   GITEA_REPO_OWNER  GITEA_REPO_OWNER_IS_ORG  GITEA_REPO_OWNER_FALLBACK
 #   GITEA_REPO_NAME  DEPLOY_KEY_TITLE  DEPLOY_PUBLIC_KEY
 
+# curl_config_user USER PASSWORD: the line that signs curl in from a -K config,
+# which keeps the password out of argv. In that syntax a backslash and a double
+# quote each need a backslash.
+curl_config_user() {
+  local credentials="$1:$2"
+  credentials="${credentials//\\/\\\\}"
+  printf 'user = "%s"\n' "${credentials//\"/\\\"}"
+}
+
 is_true() {
   case "${1}" in
     true|TRUE|1|yes|YES|y|Y) return 0 ;;

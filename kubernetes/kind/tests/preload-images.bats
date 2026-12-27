@@ -501,6 +501,13 @@ EOF
   [ "${status}" -eq 1 ]
   [[ "${output}" == *"registry.example/app:1: timeout: the pull did not finish in 1 seconds"* ]]
   [[ "${output}" == *"next: PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS=3"* ]]
+
+  local limit
+  for limit in 10m 0 -5 1.5 abc; do
+    run pull_app ok PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS="${limit}"
+    [ "${status}" -eq 2 ] || { echo "${limit}: ${output}"; return 1; }
+    [[ "${output}" == *"must be a whole number of seconds, not '${limit}'"* ]]
+  done
 }
 
 @test "preload-images never pulls a tag, nor uses a cached one that is not locked" {

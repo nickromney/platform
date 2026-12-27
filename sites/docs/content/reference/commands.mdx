@@ -44,8 +44,8 @@ serves the local browser chooser. `scripts/platform-workflow.sh` is the shared
 non-interactive core used by both wrappers.
 
 `make tui` and `make workflow-ui` require Go because the guided interfaces are
-source-built with `go run`. Go is not required for the platform Make workflows
-themselves. Use `make build-tui` to build a local TUI binary under
+source-built with `go run`. An `apply` of stage `700` or later also needs Go when
+it builds the app images on the host; earlier stages do not. Use `make build-tui` to build a local TUI binary under
 `tools/platform-tui/bin/`; release builds can attach that binary as an artifact
 rather than committing compiled output.
 

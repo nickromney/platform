@@ -118,10 +118,15 @@ locked_image_may_be_missing() {
   [[ ",${allowed//[[:space:]]/}," == *",$1,"* ]]
 }
 
-# locked_image_check_allowed IMAGES: every name in PRELOAD_ALLOW_MISSING is a
-# line of IMAGES, so a misspelt one cannot pass for permission.
-locked_image_check_allowed() {
+# locked_image_check_settings IMAGES: the time limit is a number, and every name
+# in PRELOAD_ALLOW_MISSING is a line of IMAGES, so a misspelt one cannot pass for
+# permission.
+locked_image_check_settings() {
   local allowed="${PRELOAD_ALLOW_MISSING:-}" name unknown=""
+  if [[ ! "${PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS:-600}" =~ ^[1-9][0-9]*$ ]]; then
+    echo "PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS must be a whole number of seconds, not '${PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS}'" >&2
+    return 1
+  fi
   while IFS= read -r name; do
     [[ -z "$name" ]] || grep -Fxq -- "$name" <<<"$1" || unknown="${unknown} ${name}"
   done <<<"$(tr ',' '\n' <<<"${allowed//[[:space:]]/}")"

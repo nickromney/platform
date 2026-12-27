@@ -136,6 +136,13 @@ EOF
   grep -qF "${GITEA_ADMIN_PWD}" "${CURL_LOG}.config"
 }
 
+@test "scaffold-service signs in with a password that holds quotes and backslashes" {
+  write_fake_curl
+  GITEA_ADMIN_PWD='pa"ss\word' run "${SCRIPT}" --execute --name orders
+  [ "${status}" -eq 0 ]
+  grep -Fxq 'user = "gitea-admin:pa\"ss\\word"' "${CURL_LOG}.config"
+}
+
 @test "scaffold-service refuses to overwrite an existing repository" {
   write_fake_curl
 

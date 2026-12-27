@@ -211,6 +211,8 @@ export function shellCommands(source, firstLine = 1, depth = 0) {
       if (script && given.some(({ text: word }) => /^-[a-z]*c$/.test(word))) {
         commands.push(...shellCommands(script.text.replace(/\0/g, '$'), firstLine + script.line, level + 1))
       }
+      const run = program?.text === 'find' ? given.findIndex(({ text: word }) => /^-(exec|ok)(dir)?$/.test(word)) : -1
+      if (run >= 0) commands.push({ ...commandFrom(given.slice(run + 1).filter(({ text: word }) => !/^[;+]$/.test(word))), line: command.line, depth: level + 1 })
     }
     words = []
   }

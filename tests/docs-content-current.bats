@@ -125,6 +125,10 @@ result="$(make -C kubernetes/lima gone-substitution)"
 make -C kubernetes/lima \
   gone-continued
 (cd kubernetes/lima && make gone-subshell)
+pushd kubernetes/lima && make gone-pushd; popd
+make -C kubernetes/lima gone-popd
+find . -name x -exec make -C kubernetes/lima gone-exec \;
+export KIND_PRELOAD_IMAGES_MODE=on
 $REPO_ROOT/scripts/gone-variable.sh
 make -C kubernetes/lima apply STAGE=950
 TG_GONE=1 make -C kubernetes/lima 900 plan
@@ -146,11 +150,13 @@ Indented:
   ```
 
 Set `KIND_WORKER_COUNT=1`, or run `make -C kubernetes/lima gone-inline`.
+Without code marks, make -C kubernetes/lima gone-prose is still a command.
+Stages from 100 to 960 use port number 4777.
 PAGE
 
   local goal
   local -a expected=()
-  for goal in prompt tilde-sudo time then inner substitution continued subshell untagged indented list inline; do
+  for goal in prompt tilde-sudo time then inner substitution continued subshell pushd popd exec prose untagged indented list inline; do
     expected+=("no target \"gone-${goal}\" in kubernetes/lima/Makefile")
   done
   expect_reports "${expected[@]}" \
@@ -158,6 +164,9 @@ PAGE
     "there is no stage 950" \
     "kubernetes/lima/Makefile does not read TG_GONE" \
     "kubernetes/lima/Makefile does not read KIND_WORKER_COUNT" \
+    "there is no stage 960" \
+    "nothing this page describes uses port 4777" \
+    "KIND_PRELOAD_IMAGES_MODE is read by" \
     "KIND_WORKER_COUNT is read by"
 }
 

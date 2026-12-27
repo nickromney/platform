@@ -23,6 +23,8 @@ RENDER_ONLY_DIR=""
 
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/gitea-repo-lib.sh"
 
 fail() { echo "FAIL $*" >&2; exit 1; }
 ok() { echo "OK   $*"; }
@@ -135,7 +137,7 @@ trap 'rm -rf "${work_dir}"' EXIT
 
 # curl reads the credentials from a file so the password stays out of argv.
 curl_config="${work_dir}/curl.config"
-(umask 077 && printf 'user = "%s:%s"\n' "${GITEA_ADMIN_USERNAME}" "${GITEA_ADMIN_PWD}" >"${curl_config}")
+(umask 077 && curl_config_user "${GITEA_ADMIN_USERNAME}" "${GITEA_ADMIN_PWD}" >"${curl_config}")
 
 gitea_api() {
   local method="$1"

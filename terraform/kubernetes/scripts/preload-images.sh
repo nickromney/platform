@@ -681,7 +681,7 @@ if [[ -n "${required_workflow_images}" ]]; then
   fi
 fi
 
-locked_image_check_allowed "$images" || exit 2
+locked_image_check_settings "$images" || exit 2
 images="$(images_in_use "$images")"
 
 if [[ -z "$images" ]]; then

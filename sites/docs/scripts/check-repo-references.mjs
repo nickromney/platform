@@ -158,7 +158,7 @@ export function quotedPins(code) {
 
 function usedInRepo(pin) {
   try {
-    execFileSync('git', ['grep', '--quiet', '--fixed-strings', '-e', pin, '--', ':!sites/docs'], { cwd: repo })
+    execFileSync('git', ['grep', '--quiet', '--fixed-strings', '-e', pin, '--', ':!sites/docs', ':!tests', ':!*.bats'], { cwd: repo })
     return true
   } catch {
     return false
@@ -251,7 +251,7 @@ function parsePages(files) {
 // Stage numbers, whether in a sentence, a list or a command.
 export function stagesNamedIn(text) {
   const named = []
-  for (const [, list] of text.matchAll(/\bstages?[\s`*]+((?:\d{3,4}(?:-[a-z][\w-]*)?(?!\d)(?:[`*+,/]|\s|–|-|(?:and|or|to|through|then)\b)*)+)/gi)) named.push(...list.matchAll(/\d{3,4}(?:-[a-z][\w-]*)?/g))
+  for (const [, list] of text.matchAll(/\bstages?[\s`*]+(?:(?:from|between|number)[\s`*]+)?((?:\d{3,4}(?:-[a-z][\w-]*)?(?!\d)(?:[`*+,/]|\s|–|-|(?:and|or|to|through|then)\b)*)+)/gi)) named.push(...list.matchAll(/\d{3,4}(?:-[a-z][\w-]*)?/g))
   for (const match of text.matchAll(/\bSTAGE=(\d+)\b|--stage[ =](\d[\w-]*)/g)) named.push([match[1] ?? match[2]])
   return [...new Set(named.map(([name]) => name))]
 }
@@ -273,7 +273,7 @@ export function portsNamedIn(text) {
   const named = []
   for (const pattern of [
     new RegExp(`(?<![\\w.])${localHost}:(\\d{2,5})(?![\\d:])`, 'g'),
-    /\bports?[\s`:]+(\d{2,5})\b/gi,
+    /\bports?[\s`:]+(?:number[\s`]+)?(\d{2,5})\b/gi,
     /--port[ =](\d{2,5})\b/g,
     /(?:^|[\s`(]):(\d{2,5})\b/g,
     /\bPORT=(\d{2,5})\b/g,
@@ -389,10 +389,27 @@ function checkPages(paths, problems) {
           else if (anchor && !page.anchors.has(anchor)) say(`no heading for ${target}`)
         }
       }
+      // A command written without code marks. What follows its target is prose.
+      for (const [bare] of line.replace(/`[^`]*`/g, ' ').matchAll(/\bmake -C [\w./-]*\w(?=[\s.,;:)]|$)(?: [\w-]*\w)?/g)) checkMake(commandsOf({ text: bare, line: number })[0], home, say)
       for (const path of prosePathsIn(line, topLevel)) {
         if (!generated.test(path) && !readerCreates.test(path) && !paths.has(path) && !endsSomePath(path, paths)) say(`path is not in the repo: ${path}`)
       }
     })
+
+    // A variable the page names or exports, without the command that reads it.
+    const checkVariable = (word, line, say) => {
+      // Lower case is a label or a setting of some other program.
+      const variable = word.match(/^\$?([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])(=.*)?$/s)?.[1]
+      if (!variable || outsideVariables.has(variable) || readByPrograms.has(variable)) return
+      // Under a heading about one cluster, that cluster's Makefile has to read
+      // it. Elsewhere, one that the page uses does.
+      const cluster = clusterOf(headings, line)
+      const dirs = cluster ? [cluster] : [...makeDirs, ...makefileDirs(paths).filter(dir => text.includes(`${dir}/Makefile`)), '.']
+      if (dirs.some(dir => facts.makeReads(dir, variable))) return
+      const other = makefileDirs(paths).find(dir => facts.makeReads(dir, variable))
+      if (other && (cluster || makeDirs.size)) say(`${variable} is read by ${other}/Makefile, not by ${cluster ? `${cluster}/Makefile` : 'one this page uses'}`)
+      else if (!other && !readSomewhere(variable, paths)) say(`nothing reads ${variable}`)
+    }
 
     for (const { text: code, line } of codes) {
       const say = report(line)
@@ -402,19 +419,7 @@ function checkPages(paths, problems) {
         checkPackageTool(command, home, paths, say)
         checkWorkflowCommand(command, workflowOptions, workflowScript, say)
         const quoted = command.words.length === 1 ? command.words : command.words.length ? [] : command.assignments
-        for (const { text: word } of quoted) {
-          // Lower case is a label or a setting of some other program.
-          const variable = word.match(/^\$?([A-Z][A-Z0-9]*_[A-Z0-9_]*[A-Z0-9])(=.*)?$/)?.[1]
-          if (!variable || outsideVariables.has(variable) || readByPrograms.has(variable)) continue
-          // Under a heading about one cluster, that cluster's Makefile has to
-          // read it. Elsewhere, one that the page uses does.
-          const cluster = clusterOf(headings, line)
-          const dirs = cluster ? [cluster] : [...makeDirs, ...makefileDirs(paths).filter(dir => text.includes(`${dir}/Makefile`)), '.']
-          if (dirs.some(dir => facts.makeReads(dir, variable))) continue
-          const other = makefileDirs(paths).find(dir => facts.makeReads(dir, variable))
-          if (other && (cluster || makeDirs.size)) say(`${variable} is read by ${other}/Makefile, not by ${cluster ? `${cluster}/Makefile` : 'one this page uses'}`)
-          else if (!other && !readSomewhere(variable, paths)) say(`nothing reads ${variable}`)
-        }
+        for (const { text: word } of quoted) checkVariable(word, line, say)
       }
       for (const pin of quotedPins(code)) if (!usedInRepo(pin)) say(`nothing in the repo uses ${pin}`)
       if (isPlaceholder(code)) continue
@@ -432,6 +437,8 @@ function checkPages(paths, problems) {
       }
       let cwd = home
       let cloned = false
+      const pushed = []
+      let last = home
       const before = []
       for (const command of commandsOf(block)) {
         const say = report(command.line)
@@ -440,7 +447,13 @@ function checkPages(paths, problems) {
         const [program, target] = command.words.map(({ text: word }) => word)
         if (data && program !== 'make') continue
         if (program === 'git' && target === 'clone' && command.words.some(({ text: word }) => /\/platform(\.git)?$/.test(word))) cloned = true
+        if (program === 'popd' || (program === 'cd' && target === '-')) {
+          cwd = program === 'popd' ? pushed.pop() ?? null : last
+          continue
+        }
         if (/^(cd|pushd)$/.test(program) && target) {
+          last = cwd
+          if (program === 'pushd') pushed.push(cwd)
           const inRepo = repoPathOf(target, cwd ?? home)
           cwd = cloned && target === 'platform' ? '.' : /show-toplevel/.test(command.words[1].raw) ? '.' : inRepo ?? (/^[~/$<]|\$\(/.test(target) ? null : normalize(join(cwd ?? '.', target)))
           cwd = !cwd || cwd.startsWith('..') ? null : cwd.replace(/(.)\/$/, '$1')
@@ -448,6 +461,7 @@ function checkPages(paths, problems) {
           continue
         }
         checkWorkflowCommand(command, workflowOptions, workflowScript, say)
+        if (program === 'export') for (const { text: word } of command.words.slice(1)) checkVariable(word, command.line, say)
         for (const { text: word } of command.words) {
           if (/jsonpath/.test(word) && /\\\\/.test(word)) say('a doubled backslash in a jsonpath matches nothing')
           const path = cwd === null ? null : repoPathOf(word, cwd)
