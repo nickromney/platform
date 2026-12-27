@@ -5,7 +5,7 @@ quay.io/cilium/hubble-ui-backend:v0.13.7	quay.io/cilium/hubble-ui-backend@sha256
 quay.io/cilium/hubble-ui:v0.13.7	quay.io/cilium/hubble-ui@sha256:d63804d735c6d8dd2281fceca4da6b2912188d8639dcec39d64a35e03d0cc530
 dhi.io/argocd:3.6.7-debian13	dhi.io/argocd@sha256:7c1184504bf82088d2b0c6104ebd000b7f1639748509c09f4ba3dae24793eecc
 quay.io/argoproj/argocd:v3.6.7	quay.io/argoproj/argocd@sha256:c98105d4e094448ae00ecc7f0309ee9a16886e15201a3ca4c4ffd12f05899af7
-ecr-public.aws.com/docker/library/redis:8.6.4-alpine	ecr-public.aws.com/docker/library/redis@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763
+ecr-public.aws.com/docker/library/redis:8.6.4-alpine	ecr-public.aws.com/docker/library/redis@sha256:8767d84b0adc89c37a352a17372a5e97bf21bb723890e244c212bb44b9f11177
 ecr-public.aws.com/docker/library/redis:8.12.2-alpine	ecr-public.aws.com/docker/library/redis@sha256:7477cffdefe5e4f27fc5ed5856e1a67c0e8748c31b0913c91d5012184c7acbb6
 docker.gitea.com/gitea:28.5.0-rootless	docker.gitea.com/gitea@sha256:7d066961a9a3571a5615aa749bce46abdb2322f0509588da0ef71f0c04ac836e
 dhi.io/kyverno:1.18.2-debian13	dhi.io/kyverno@sha256:e862b6ac034b4739470bdd592a78e7efa5249b0878f56ac6e1950af7eb538c8b
@@ -26,8 +26,8 @@ dhi.io/node-exporter:1.10.2-debian13	dhi.io/node-exporter@sha256:33f1b8a72523154
 docker.io/victoriametrics/victoria-logs:v1.56.0	docker.io/victoriametrics/victoria-logs@sha256:f23fd3752b3c1e6ddac916ded98c9e5b08ad41808345c95e41283b36b846030e
 quay.io/kiwigrid/k8s-sidecar:2.18.0	quay.io/kiwigrid/k8s-sidecar@sha256:314850c825607bb0eb4d14b360b87e34c5683d696c658fed06a654d929c93bf7
 docker.io/grafana/grafana:12.4.18	docker.io/grafana/grafana@sha256:ab4c1a1375963eae7fecb18ad973c7aefde75626d9d3ee5b81bdb3bae924bb8a
-ghcr.io/headlamp-k8s/headlamp:v0.46.0	ghcr.io/headlamp-k8s/headlamp@sha256:8a0ef97527544baa2b35825940ddf4db6e2d09c30cd5aa31fd269ff604cc8b75
-node:lts-alpine	node@sha256:0e6f1567e269207c28295276928277a030139cbc5a0fb7d5bd2674f0401a9082
+ghcr.io/headlamp-k8s/headlamp:v0.46.0	ghcr.io/headlamp-k8s/headlamp@sha256:79a66608ee1d7d25adde0203c19099f5855f66cf9b60bcfd510fbd88f1c92fe5
+node:26.15.1-alpine3.25	node@sha256:594ed0eb08e26afb11484d9bf06e068fe221f2f64e8c0249d8fb9d1da504a216
 registry.k8s.io/metrics-server/metrics-server:v0.9.0	registry.k8s.io/metrics-server/metrics-server@sha256:d0341e07a1cf2b751e684cba68e2a0c62d3c5d2d23501fd67dc384d517ec65de
 ghcr.io/external-secrets/external-secrets:v2.15.0	ghcr.io/external-secrets/external-secrets@sha256:7375aa00157d98e079050d32dc0b8d563589a18fc5cecb451e56259fe49371af
 quay.io/argoproj/argo-rollouts:v1.11.0	quay.io/argoproj/argo-rollouts@sha256:5f103e08bafc243057bde54f674bebcf4d6c41b7ca28792637fe46bc475e305a
@@ -45,7 +45,7 @@ dhi.io/static:20261020-alpine3.23	dhi.io/static@sha256:d711b80e427b6455290babcc1
 dhi.io/node:22.23.4-debian13	dhi.io/node@sha256:1facd2063516cabc3ce60e53bb6d73b883be14709ec980264a6f85de95d2c0ad
 dhi.io/python:3.13-debian13	dhi.io/python@sha256:22f91f216bf66293dd8678f3e04041dd8847fb6781f093c653e3787edc055cea
 dhi.io/python:3.13-debian13-dev	dhi.io/python@sha256:7da542a1bb18a4bbbf63b1aa2212804cf6c4bc8527a6b3f0fd5a40063a50252b
-python:3.13-slim	python@sha256:8c5de2243cba89f49a93e05cacb78e27058bcaa69c148baac127005da03af39e
+python:3.13.18-slim-trixie	python@sha256:fef1bf0551bb3484ded65b80d46c43ac63aad610c92c162baccf0350554ece72
 dhi.io/nginx:1.31.11-debian13	dhi.io/nginx@sha256:1a9c945cd0a64ac52cadb12bddc4208dba0b7f6e6b0376840c7fd35d6c7fac70
 docker.io/curlimages/curl:8.24.0	docker.io/curlimages/curl@sha256:6ab52666d9ec2bf44b2606df38f6fc07004004211c1bb2fa337665ae84582564
 curlimages/curl:8.24.0	curlimages/curl@sha256:6ab52666d9ec2bf44b2606df38f6fc07004004211c1bb2fa337665ae84582564

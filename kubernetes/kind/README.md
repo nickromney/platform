@@ -189,6 +189,18 @@ Image preloading is explicit. The preload helper still stays opt-in:
 - `KIND_PRELOAD_IMAGES_MODE=auto|on` tells `apply` to run the existing
   `preload-images` step before Terraform.
 
+Every image in the preload list is locked to a digest in
+`terraform/kubernetes/scripts/preload-images.linux-arm64.lock`. If a locked
+digest cannot be pulled, the preload stops before loading anything, and so does
+an `apply` that runs it: carrying on would leave the nodes to pull the tag, which
+nothing checks. The `dhi.io` images need `docker login dhi.io`. To refresh the
+lock, sign in, run the command below, and read the diff before you commit it. An
+image it cannot look up keeps its old digest and prints a warning.
+
+```bash
+terraform/kubernetes/scripts/preload-images.sh --execute --pull-only --refresh-lock
+```
+
 Kind now also has an operator-facing image distribution knob. The default is the faster Docker Desktop path:
 
 - `KIND_IMAGE_DISTRIBUTION_MODE=registry` is the default. It disables `kind load`, disables the in-cluster Actions runner path, mirrors the hot image set into the shared host registry on `127.0.0.1:5002`, and points workload manifests at `host.docker.internal:5002/...`.

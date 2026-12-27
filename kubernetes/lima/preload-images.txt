@@ -50,7 +50,7 @@ docker.io/grafana/grafana:12.4.18
 
 # --- Headlamp (chart 0.46.0) ---
 ghcr.io/headlamp-k8s/headlamp:v0.46.0
-node:lts-alpine
+node:26.15.1-alpine3.25
 
 quay.io/keycloak/keycloak:26.8.3
 docker.io/postgres:17.12
@@ -76,7 +76,7 @@ dhi.io/static:20261020-alpine3.23
 dhi.io/node:22.23.4-debian13
 dhi.io/python:3.13-debian13
 dhi.io/python:3.13-debian13-dev
-python:3.13-slim
+python:3.13.18-slim-trixie
 
 # --- Platform support images ---
 dhi.io/nginx:1.31.11-debian13

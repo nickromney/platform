@@ -435,3 +435,61 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"quay.io/cilium/hubble-relay:v1.20.1"* ]]
 }
+
+# pull_locked CACHED: preloads one locked and one unlocked image. Docker cannot
+# pull the locked digest; CACHED=yes gives the daemon another image by that tag.
+pull_locked() {
+  local dir="${BATS_TEST_TMPDIR}/locked"
+  mkdir -p "${dir}"
+  cat >"${dir}/docker" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "image inspect registry.example/app:1"*) [ "${CACHED}" = yes ] ;;
+  image\ inspect*) exit 1 ;;
+  "pull registry.example/app@"*) echo "manifest unknown" >&2; exit 1 ;;
+  pull\ *|info*) ;;
+  *) echo "unexpected docker command: $*" >&2; exit 2 ;;
+esac
+EOF
+  chmod +x "${dir}/docker"
+  printf 'registry.example/app:1\nregistry.example/loose:1\n' >"${dir}/images.txt"
+  printf 'registry.example/app:1\tregistry.example/app@sha256:%064d\nregistry.example/loose:1\t-\n' 1 >"${dir}/lock"
+  CACHED="$1" PATH="${dir}:${PATH}" "${SCRIPT}" --execute --pull-only --platform linux/arm64 \
+    --image-list "${dir}/images.txt" --lock-file "${dir}/lock" --parallelism 1
+}
+
+@test "preload-images stops when a locked digest cannot be pulled" {
+  run pull_locked no
+
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"could not pull the locked digest of registry.example/app:1"* ]]
+  [[ "${output}" == *"docker login dhi.io"* ]]
+  [[ "${output}" == *"--refresh-lock"* ]]
+  [[ "${output}" != *"Done"* ]]
+}
+
+@test "preload-images does not accept a cached tag in place of its locked digest" {
+  run pull_locked yes
+
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"cached registry.example/app:1 is not the locked digest"* ]]
+  [[ "${output}" != *"Done"* ]]
+}
+
+@test "every listed preload image is an exact version locked to a digest" {
+  local lock="${REPO_ROOT}/terraform/kubernetes/scripts/preload-images.linux-arm64.lock" image row
+  local listed="${BATS_TEST_TMPDIR}/listed"
+
+  cat "${REPO_ROOT}"/kubernetes/*/preload-images.txt | sed -E '/^[[:space:]]*(#|$)/d' | sort -u >"${listed}"
+  [ -s "${listed}" ]
+  while IFS= read -r image; do
+    row="$(awk -F '\t' -v image="${image}" '$1 == image {print $2}' "${lock}")"
+    [[ "${row}" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "not locked to one digest: ${image}"; return 1; }
+    # dhi.io publishes its language bases by minor version, and postgres has no
+    # third number. Anything else that moves would drift from its digest.
+    case "${image}" in
+      dhi.io/golang:*|dhi.io/python:*|dhi.io/static:*|docker.io/postgres:*) continue ;;
+    esac
+    [[ "${image##*:}" =~ [0-9]+\.[0-9]+\.[0-9]+ || "${image}" == *@sha256:* ]] || { echo "moving tag: ${image}"; return 1; }
+  done <"${listed}"
+}

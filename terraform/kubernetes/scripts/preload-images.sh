@@ -239,7 +239,7 @@ is_victoria_logs_image() {
 is_headlamp_image() {
   local img="$1"
   case "${img}" in
-    ghcr.io/headlamp-k8s/headlamp:*|node:lts-alpine) return 0 ;;
+    ghcr.io/headlamp-k8s/headlamp:*|node:*-alpine*) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -845,7 +845,7 @@ ensure_pinned_tag() {
       return 0
     fi
     if ! docker_image_exists "$pinned_ref"; then
-      docker_pull_safe "$pinned_ref" >/dev/null
+      docker_pull_safe "$pinned_ref" >/dev/null || return 1
     fi
     return 0
   fi
@@ -858,7 +858,7 @@ ensure_pinned_tag() {
 
   # Prefer local availability of the pinned ref to avoid hitting registries.
   if ! docker_image_exists "$pinned_ref"; then
-    docker_pull_safe "$pinned_ref" >/dev/null
+    docker_pull_safe "$pinned_ref" >/dev/null || return 1
   fi
   docker tag "$pinned_ref" "$img"
 }
@@ -1015,6 +1015,10 @@ pull_image() {
         printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
         return 0
       fi
+      # The cached tag holds some other image, so it is not a stand-in.
+      result="  FAIL    [$prefix] cached $img is not the locked digest, which could not be pulled"
+      printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
+      return 0
     fi
     result="  [$prefix] cached  $img"
     printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
@@ -1023,7 +1027,7 @@ pull_image() {
 
   if [[ -n "$pinned_ref" ]]; then
     if ! ensure_pinned_tag "$img" "$pinned_ref"; then
-      result="  WARN    [$prefix] failed to pull/pin $img (continuing)"
+      result="  FAIL    [$prefix] could not pull the locked digest of $img"
       printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
       return 0
     fi
@@ -1062,12 +1066,15 @@ xargs -P "$PARALLELISM" -n 3 <"$pairs_file" bash -c 'pull_image "$@"' _
 echo "Pull results (ordered):"
 pull_results_missing=0
 pull_cached=0
+pin_failures=0
 while IFS=$'\t' read -r idx img pinned_ref; do
   if [[ -f "${PULL_RESULTS_DIR}/${idx}.log" ]]; then
     result_line="$(cat "${PULL_RESULTS_DIR}/${idx}.log")"
     echo "$result_line"
     if [[ "$result_line" == *" cached  "* ]]; then
       pull_cached=$((pull_cached + 1))
+    elif [[ "$result_line" == "  FAIL "* ]]; then
+      pin_failures=$((pin_failures + 1))
     fi
   else
     echo "  WARN    [$prefix] no pull result recorded for $img"
@@ -1077,6 +1084,19 @@ done < "$pairs_file"
 
 if [[ "$pull_results_missing" -gt 0 ]]; then
   echo "WARN: missing pull results for ${pull_results_missing} image(s)" >&2
+fi
+
+# Going on would leave the nodes to pull these by tag, which nothing checks.
+if [[ "$pin_failures" -gt 0 ]]; then
+  cat >&2 <<EOF
+ERROR: ${pin_failures} image(s) could not be pulled at the digest in ${LOCK_FILE}
+Nothing was loaded. Check, in this order:
+  1. Signed in? dhi.io needs: docker login dhi.io
+  2. Registry reachable? Try: docker pull <image>@<digest from the lock file>
+  3. Digest gone or wrong? While signed in, refresh the lock and read the diff:
+     ${SCRIPT_DIR}/preload-images.sh --execute --pull-only --refresh-lock
+EOF
+  exit 1
 fi
 
 if [[ "$MODE" == "pull-only" ]]; then
