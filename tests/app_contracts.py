@@ -5770,6 +5770,74 @@ def preload_image_lock_refs() -> tuple[str, ...]:
     )
 
 
+PRELOAD_IMAGE_LOCK_FILE = "terraform/kubernetes/scripts/preload-images.linux-arm64.lock"
+
+# Repositories (no tag) a variant's list may hold that the other lists do not.
+# A version bump never edits this; adding or dropping a variant-only image does.
+PRELOAD_IMAGE_VARIANT_ONLY: dict[str, frozenset[str]] = {
+    "kubernetes/kind/preload-images.txt": frozenset(
+        {
+            "dhi.io/argocd",
+            "registry.k8s.io/metrics-server/metrics-server",
+            "ghcr.io/external-secrets/external-secrets",
+            "quay.io/argoproj/argo-rollouts",
+        }
+    ),
+    "kubernetes/lima/preload-images.txt": frozenset({"quay.io/argoproj/argocd"}),
+    "kubernetes/docker-desktop/preload-images.txt": frozenset({"quay.io/argoproj/argocd", "dhi.io/prometheus"}),
+}
+
+# Drift that exists today and needs a registry to fix (a digest for the lock).
+# Each line is held to still being true, so it has to be deleted in the change
+# that fixes it.
+PRELOAD_IMAGE_KNOWN_DRIFT: frozenset[str] = frozenset(
+    {
+        "preload-images.linux-arm64.lock has no row for dhi.io/prometheus:3.12.0-debian13",
+    }
+)
+
+
+def preload_image_refs(repo_root: Path, relative_path: str) -> frozenset[str]:
+    text = (repo_root / relative_path).read_text(encoding="utf-8")
+    return frozenset(line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
+
+
+def preload_image_repository(image_ref: str) -> str:
+    return re.sub(r"(@.*|:[^/:]*)$", "", image_ref)
+
+
+def preload_image_drift(repo_root: Path) -> frozenset[str]:
+    """Where the three lists, the digest lock and the Playwright pin disagree."""
+    lists = {path: preload_image_refs(repo_root, path) for path in preload_image_snapshot_files()}
+    shared = frozenset.intersection(*lists.values())
+    listed = frozenset.union(*lists.values())
+    found: set[str] = set()
+
+    for path, refs in lists.items():
+        own = {preload_image_repository(ref) for ref in refs - shared}
+        for repository in sorted(own ^ PRELOAD_IMAGE_VARIANT_ONLY[path]):
+            found.add(f"{path} differs from the other lists in {repository}, which PRELOAD_IMAGE_VARIANT_ONLY does not say")
+
+    lock_text = (repo_root / PRELOAD_IMAGE_LOCK_FILE).read_text(encoding="utf-8")
+    locked = frozenset(line.split("\t")[0] for line in lock_text.splitlines() if line.strip())
+    found.update(f"preload-images.linux-arm64.lock has no row for {ref}" for ref in listed - locked)
+    found.update(f"preload-images.linux-arm64.lock has a row for {ref}, which no list holds" for ref in locked - listed)
+
+    package = json.loads((repo_root / "tests/kubernetes/sso/package.json").read_text(encoding="utf-8"))
+    pin = {**package.get("dependencies", {}), **package.get("devDependencies", {})}["playwright-core"]
+    playwright = f"mcr.microsoft.com/playwright:v{pin}-noble"
+    if playwright not in listed:
+        found.add(f"preload lists do not hold {playwright}, the playwright-core pin of tests/kubernetes/sso")
+    return frozenset(found)
+
+
+def preload_image_drift_violations(repo_root: Path) -> tuple[str, ...]:
+    """Drift that is not known, and known drift that is no longer there."""
+    drift = preload_image_drift(repo_root)
+    fixed = [f"PRELOAD_IMAGE_KNOWN_DRIFT still lists: {line}" for line in PRELOAD_IMAGE_KNOWN_DRIFT - drift]
+    return tuple(sorted(drift - PRELOAD_IMAGE_KNOWN_DRIFT) + sorted(fixed))
+
+
 def preload_image_artifact_contract_violations(repo_root: Path) -> tuple[str, ...]:
     violations: list[str] = []
 
@@ -5793,6 +5861,7 @@ def preload_image_artifact_contract_violations(repo_root: Path) -> tuple[str, ..
         if f"{image_ref}\t" in lock_file:
             violations.append(f"preload-images.linux-arm64.lock should not include retired {image_ref}")
 
+    violations.extend(preload_image_drift_violations(repo_root))
     return tuple(violations)
 
 

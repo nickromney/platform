@@ -1407,6 +1407,63 @@ PY
   [[ "${output}" == *"validated 3 preload image snapshot(s) and 6 lock entry(ies)"* ]]
 }
 
+# preload_drift_after EDIT...: the drift the contract reports for a copy of the
+# lists and lock after each sed EDIT ("FILE:EXPRESSION") is applied to it.
+preload_drift_after() {
+  local copy="${BATS_TEST_TMPDIR}/preload-copy-${BATS_TEST_NUMBER}-${RANDOM}" edit file
+  mkdir -p "${copy}/terraform/kubernetes/scripts" "${copy}/tests/kubernetes/sso"
+  for file in kind lima docker-desktop; do
+    mkdir -p "${copy}/kubernetes/${file}"
+    cp "${REPO_ROOT}/kubernetes/${file}/preload-images.txt" "${copy}/kubernetes/${file}/"
+  done
+  cp "${REPO_ROOT}/terraform/kubernetes/scripts/preload-images.linux-arm64.lock" "${copy}/terraform/kubernetes/scripts/"
+  cp "${REPO_ROOT}/tests/kubernetes/sso/package.json" "${copy}/tests/kubernetes/sso/"
+  for edit in "$@"; do
+    sed -i.bak -e "${edit#*:}" "${copy}/${edit%%:*}"
+  done
+  PRELOAD_COPY="${copy}" uv run --locked --project "${REPO_ROOT}" python - <<'PY'
+import os
+from pathlib import Path
+
+from tests.app_contracts import preload_image_drift_violations
+
+print("\n".join(preload_image_drift_violations(Path(os.environ["PRELOAD_COPY"]))) or "none")
+PY
+}
+
+@test "preload image lists, the digest lock and the Playwright pin agree, bar the known drift" {
+  run preload_drift_after
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "none" ]
+}
+
+@test "preload image drift is reported: a bump in one list, a lost lock row, a variant-only image" {
+  run preload_drift_after 'kubernetes/lima/preload-images.txt:s|^docker:.*-cli$|docker:99.0.0-cli|'
+  [[ "${output}" == *"preload-images.linux-arm64.lock has no row for docker:99.0.0-cli"* ]]
+  [[ "${output}" == *"kubernetes/lima/preload-images.txt differs from the other lists in docker,"* ]]
+
+  run preload_drift_after 'terraform/kubernetes/scripts/preload-images.linux-arm64.lock:/^gitea\/act_runner:/d'
+  [[ "${output}" == *"preload-images.linux-arm64.lock has no row for gitea/act_runner:"* ]]
+
+  run preload_drift_after 'kubernetes/kind/preload-images.txt:/^gitea\/act_runner:/d'
+  [[ "${output}" == *"kubernetes/lima/preload-images.txt differs from the other lists in gitea/act_runner,"* ]]
+
+  run preload_drift_after 'kubernetes/kind/preload-images.txt:/^quay.io\/argoproj\/argo-rollouts:/d'
+  [[ "${output}" == *"kubernetes/kind/preload-images.txt differs from the other lists in quay.io/argoproj/argo-rollouts,"* ]]
+  [[ "${output}" == *"has a row for quay.io/argoproj/argo-rollouts:"*", which no list holds"* ]]
+
+  run preload_drift_after 'tests/kubernetes/sso/package.json:s|"playwright-core": ".*"|"playwright-core": "99.0.0"|'
+  [ "${output}" = "preload lists do not hold mcr.microsoft.com/playwright:v99.0.0-noble, the playwright-core pin of tests/kubernetes/sso" ]
+}
+
+@test "known preload image drift has to be deleted once it is fixed" {
+  run preload_drift_after \
+    'terraform/kubernetes/scripts/preload-images.linux-arm64.lock:s|^dhi.io/prometheus-config-reloader:.*|&\
+dhi.io/prometheus:3.12.0-debian13	-|'
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "PRELOAD_IMAGE_KNOWN_DRIFT still lists: preload-images.linux-arm64.lock has no row for dhi.io/prometheus:3.12.0-debian13" ]
+}
+
 @test "app runtime tests share preload image artifact helpers" {
   run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
 from __future__ import annotations
