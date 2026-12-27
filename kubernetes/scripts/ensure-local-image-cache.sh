@@ -86,21 +86,24 @@ command -v curl >/dev/null 2>&1 || fail "curl not found in PATH"
 command -v docker >/dev/null 2>&1 || fail "docker not found in PATH"
 
 validate_addresses() {
-  local push_name="${cache_push_host%:*}"
-
   [[ "${cache_push_host}" == *:* && "${port}" =~ ^[0-9]{1,5}$ ]] ||
     fail "CACHE_PUSH_HOST must be host:port, got '${cache_push_host}'"
-  is_wildcard "${cache_bind_address}" && return 0
+  [[ -n "${cache_bind_address}" ]] || return 0
   [[ "${cache_bind_address}" =~ ^[0-9]+(\.[0-9]+){3}$ || "${cache_bind_address}" =~ ^[0-9a-fA-F:.]*:[0-9a-fA-F.]*:[0-9a-fA-F:.]*$ ]] ||
     fail "CACHE_BIND_ADDRESS must be an IP address, got '${cache_bind_address}'"
+}
 
-  # A name can resolve to anything, so only an address can be told apart.
+# A registry published on other addresses would never answer the check below.
+require_reachable_push_host() {
+  local push_name="${cache_push_host%:*}"
+
   push_name="${push_name#\[}"
   push_name="${push_name%\]}"
   [[ "${push_name}" == "localhost" ]] && push_name="127.0.0.1"
-  if [[ "${push_name}" =~ ^[0-9.]+$ || "${push_name}" == *:* ]] && [[ "${push_name}" != "${cache_bind_address}" ]]; then
-    fail "CACHE_PUSH_HOST ${cache_push_host} is not reachable when the registry is published on ${cache_bind_address} only; set CACHE_PUSH_HOST=$(default_push_host) or leave it unset"
-  fi
+  # Another name can resolve to anything, so only an address can be told apart.
+  [[ "${push_name}" =~ ^[0-9.]+$ || "${push_name}" == *:* ]] || return 0
+  grep -Fqx -e "${push_name}" -e 0.0.0.0 -e :: <<<"${wanted}" ||
+    fail "CACHE_PUSH_HOST ${cache_push_host} would not answer: the registry is published on $(paste -sd ' ' - <<<"${wanted}"); set CACHE_PUSH_HOST=$(default_push_host) or leave it unset"
 }
 
 registry_answers() { curl -fsS "http://${cache_push_host}/v2/" >/dev/null 2>&1; }
@@ -165,6 +168,7 @@ if registry_answers && published_as_wanted; then
   exit 0
 fi
 
+require_reachable_push_host
 docker rm -f "${cache_container_name}" >/dev/null 2>&1 || true
 if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
   fail "port ${port} is already in use and is not responding as a registry cache at http://${cache_push_host}/v2/"

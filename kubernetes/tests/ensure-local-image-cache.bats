@@ -163,19 +163,22 @@ fd00::5 [fd00::5]:5002
 CASES
 }
 
-@test "CACHE_PUSH_HOST that the published address cannot answer is refused before docker runs" {
+@test "CACHE_PUSH_HOST that no published address answers is refused, and nothing is replaced" {
   local bind push
   while read -r bind push; do
+    [ "${bind}" != default ] || bind=""
     CACHE_BIND_ADDRESS="${bind}" CACHE_PUSH_HOST="${push}" run "${SCRIPT}" --execute
     [ "${status}" -ne 0 ] || fail "${bind} ${push} was accepted"
-    [[ "${output}" == *"is not reachable when the registry is published on ${bind} only"* ]] || fail "${output}"
+    [[ "${output}" == *"${push} would not answer: the registry is published on ${bind:-127.0.0.1};"* ]] || fail "${output}"
   done <<'CASES'
 172.18.0.1 127.0.0.1:5002
 172.18.0.1 localhost:5002
 127.0.0.1 172.18.0.1:5002
 fd00::5 [::1]:5002
+default 192.168.64.1:5002
 CASES
-  [ ! -e "${STATE}/log" ]
+  run grep -E '^(run|rm) ' "${STATE}/log"
+  [ "${status}" -ne 0 ]
 }
 
 @test "malformed addresses are refused before docker runs" {
