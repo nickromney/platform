@@ -36,3 +36,16 @@ EOF
   [ "${status}" -eq 0 ]
   [[ -z "${output}" ]]
 }
+
+@test "a missing image list is an error, not a shorter mirror file" {
+  run bash -lc "source '${SCRIPT}'; k3s_registries_render --image-list '${BATS_TEST_TMPDIR}/absent.txt' --cache-host 'host.lima.internal:5002'"
+
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"image list not found or not readable: ${BATS_TEST_TMPDIR}/absent.txt"* ]]
+  [[ "${output}" != *"mirrors"* ]]
+
+  # Not naming a list is still allowed.
+  run bash -lc "source '${SCRIPT}'; k3s_registries_render --cache-host 'host.lima.internal:5002'"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *'"host.lima.internal:5002":'* ]]
+}
