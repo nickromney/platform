@@ -269,6 +269,19 @@ expected_apps_with() {
   grep -Fq 'EXPECT_CILIUM_POLICIES="${EXPECT_POLICIES}"' "${script}"
 }
 
+@test "cluster health expects cert-manager for either toggle that installs it" {
+  # cert-manager.tf: count = (var.enable_cert_manager || var.enable_gateway_tls) && ...
+  # Stages 600 and 700 turn cert-manager on with gateway TLS still off.
+  script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
+
+  grep -Fq '(var.enable_cert_manager || var.enable_gateway_tls) && var.enable_argocd' "${REPO_ROOT}/terraform/kubernetes/cert-manager.tf"
+  grep -Fq 'EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)' "${script}"
+  [ "$(expected_apps_with EXPECT_CERT_MANAGER=true EXPECT_GATEWAY_TLS=false)" = "cert-manager" ]
+  [ "$(expected_apps_with EXPECT_CERT_MANAGER=false EXPECT_GATEWAY_TLS=true | xargs)" = "cert-manager cert-manager-config platform-gateway platform-gateway-routes" ]
+  [ "$(expected_apps_with EXPECT_GATEWAY_TLS=true | xargs)" = "cert-manager cert-manager-config platform-gateway platform-gateway-routes" ]
+  [ -z "$(expected_apps_with EXPECT_CERT_MANAGER=false EXPECT_GATEWAY_TLS=false)" ]
+}
+
 @test "cluster health expected inventory includes metrics-server when enabled" {
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 

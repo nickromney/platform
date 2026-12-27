@@ -75,7 +75,9 @@ expected_argocd_apps() {
     apps_when "${EXPECT_GITEA}" gitea
     apps_when "${EXPECT_POLICIES}" kyverno kyverno-policies policy-reporter
     [[ "${EXPECT_POLICIES}" != "true" ]] || apps_when "${EXPECT_CILIUM_POLICIES}" cilium-policies
-    apps_when "${EXPECT_GATEWAY_TLS}" cert-manager cert-manager-config platform-gateway platform-gateway-routes
+    # cert-manager.tf installs cert-manager for either toggle; the rest need gateway TLS.
+    apps_when "$(any_true "${EXPECT_CERT_MANAGER:-}" "${EXPECT_GATEWAY_TLS}")" cert-manager
+    apps_when "${EXPECT_GATEWAY_TLS}" cert-manager-config platform-gateway platform-gateway-routes
     apps_when "${EXPECT_ACTIONS_RUNNER}" gitea-actions-runner
     apps_when "${EXPECT_PROMETHEUS}" prometheus
     apps_when "${EXPECT_METRICS_SERVER}" metrics-server
@@ -946,6 +948,7 @@ EXPECT_CILIUM_POLICY_AUDIT_MODE=$(expected_from_tfvars enable_cilium_policy_audi
 EXPECT_VICTORIA_LOGS=$(expected_from_tfvars enable_victoria_logs)
 EXPECT_HEADLAMP=$(expected_from_tfvars enable_headlamp)
 EXPECT_GATEWAY_TLS=$(expected_from_tfvars enable_gateway_tls)
+EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)
 EXPECT_SSO=$(expected_from_tfvars enable_sso)
 SSO_PROVIDER=$(tfvar_get sso_provider)
 [[ -n "${SSO_PROVIDER}" ]] || SSO_PROVIDER="keycloak"

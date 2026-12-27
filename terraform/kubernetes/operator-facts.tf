@@ -15,6 +15,7 @@ locals {
     enable_victoria_logs            = var.enable_victoria_logs
     enable_headlamp                 = var.enable_headlamp
     enable_gateway_tls              = var.enable_gateway_tls
+    enable_cert_manager             = var.enable_cert_manager
     enable_sso                      = var.enable_sso
     sso_provider                    = var.sso_provider
     enable_prometheus               = var.enable_prometheus
