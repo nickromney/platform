@@ -99,13 +99,15 @@ fi
 
 # shellcheck source=/dev/null
 source "${TOOLCHAIN_VERSIONS_FILE}"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/toolchain-downloads.sh"
 
 usage() {
   cat <<EOF
 Usage: install-toolchain.sh [--username NAME] [--dry-run] [--execute]
 
-Installs the devcontainer toolchain using Linux-native package sources plus
-upstream installers for the tools not carried by apt.
+Installs the devcontainer tools that apt does not carry from their projects'
+releases. Each download has to match the checksum in toolchain-checksums.tsv.
 
 Positional compatibility:
   install-toolchain.sh [username]
@@ -159,320 +161,80 @@ if [[ "${#positional[@]}" -gt 1 ]]; then
 fi
 
 OPENTOFU_INSTALL_DIR="${OPENTOFU_INSTALL_DIR:-/usr/local/lib/opentofu/${OPENTOFU_VERSION}}"
-OPENTOFU_INSTALLER_URL="${OPENTOFU_INSTALLER_URL:-https://get.opentofu.org/install-opentofu.sh}"
 VIM_SENSIBLE_INSTALL_DIR="${VIM_SENSIBLE_INSTALL_DIR:-/usr/local/share/platform-devcontainer/vendor/vim-sensible}"
 
 shell_cli_maybe_execute_or_preview_summary usage \
   "would install the devcontainer toolchain for ${username}"
 
-install_arkade_tool() {
-  local tool="$1"
-  local version="$2"
+arch="$(toolchain_arch)"
+work_dir="$(mktemp -d)"
+trap 'rm -rf "${work_dir}"' EXIT
 
-  arkade get "${tool}" --version "${version}" --path /usr/local/bin
+# Downloads a tool to work_dir and prints the path. Nothing is unpacked or
+# installed before its checksum has matched.
+download() {
+  toolchain_fetch "$1" linux "${arch}" "${work_dir}/$1" || return 1
+  printf '%s\n' "${work_dir}/$1"
 }
 
-arch_for_kyverno() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'x86_64\n'
-      ;;
-    aarch64|arm64)
-      printf 'arm64\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
+# A release that is the program itself.
+install_program() {
+  local file
+
+  file="$(download "$1")"
+  install "${file}" "/usr/local/bin/$1"
 }
 
-linux_arch_for_bun() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'x64\n'
-      ;;
-    aarch64|arm64)
-      printf 'aarch64\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
+# install_from_tar TOOL MEMBER [COMMAND]: one program out of a tar archive.
+install_from_tar() {
+  local file unpacked="${work_dir}/$1.unpacked"
 
-linux_arch_for_lima() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'x86_64\n'
-      ;;
-    aarch64|arm64)
-      printf 'aarch64\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
-linux_arch_for_mkcert() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'amd64\n'
-      ;;
-    aarch64|arm64)
-      printf 'arm64\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
-# ripgrep publishes Rust target triples rather than amd64/arm64. musl on x86_64
-# so the binary does not depend on the image's glibc; there is no aarch64 musl
-# build with the same guarantees, so arm64 takes the gnu one.
-linux_target_for_ripgrep() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'x86_64-unknown-linux-musl\n'
-      ;;
-    aarch64|arm64)
-      printf 'aarch64-unknown-linux-gnu\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
-linux_arch_for_lefthook() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'x86_64\n'
-      ;;
-    aarch64|arm64)
-      printf 'arm64\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
-starship_release_asset() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'starship-x86_64-unknown-linux-gnu.tar.gz\n'
-      ;;
-    aarch64|arm64)
-      printf 'starship-aarch64-unknown-linux-musl.tar.gz\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
-arkade_release_asset() {
-  case "$(uname -m)" in
-    x86_64|amd64)
-      printf 'arkade\n'
-      ;;
-    aarch64|arm64)
-      printf 'arkade-arm64\n'
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-}
-
-sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum "$1" | cut -d' ' -f1
-  else
-    LC_ALL=C shasum -a 256 "$1" | cut -d' ' -f1
-  fi
-}
-
-require_sha256() {
-  local file="$1" name="$2" expected="$3" actual
-
-  actual="$(sha256_of "${file}")"
-  if [[ "${actual}" != "${expected}" ]]; then
-    printf 'checksum mismatch for %s: expected %s, got %s\n' "${name}" "${expected}" "${actual}" >&2
-    exit 1
-  fi
-}
-
-# Downloads url to dest and compares it with the checksum its project publishes.
-# Checksum files either list "<digest>  <name>", sometimes with a directory in
-# front of the name, or hold a single bare digest.
-download_verified() {
-  local url="$1" checksums_url="$2" dest="$3"
-  local name checksums expected
-
-  name="${url##*/}"
-  curl -fsSL "${url}" -o "${dest}"
-  checksums="$(curl -fsSL "${checksums_url}")"
-  expected="$(awk -v name="${name}" '
-    NF == 1 && NR == 1 { bare = $1 }
-    NF == 2 { sub(/^\*/, "", $2); sub(/^.*\//, "", $2); if ($2 == name) { print $1; found = 1; exit } }
-    END { if (!found && NR == 1 && bare != "") print bare }
-  ' <<<"${checksums}")"
-  if [[ -z "${expected}" ]]; then
-    printf 'no published checksum for %s in %s\n' "${name}" "${checksums_url}" >&2
-    exit 1
-  fi
-  require_sha256 "${dest}" "${name}" "${expected}"
-}
-
-install_arkade() {
-  local asset release tmp_dir
-
-  asset="$(arkade_release_asset)"
-  release="https://github.com/alexellis/arkade/releases/download/${ARKADE_VERSION}"
-  tmp_dir="$(mktemp -d)"
-  download_verified "${release}/${asset}" "${release}/${asset}.sha256" "${tmp_dir}/arkade"
-  install "${tmp_dir}/arkade" /usr/local/bin/arkade
-  rm -rf "${tmp_dir}"
+  file="$(download "$1")"
+  mkdir -p "${unpacked}"
+  tar -xf "${file}" -C "${unpacked}" "$2"
+  install "${unpacked}/$2" "/usr/local/bin/${3:-$1}"
 }
 
 install_bun() {
-  local arch_name tmp_dir
+  local file
 
-  arch_name="$(linux_arch_for_bun)"
-  tmp_dir="$(mktemp -d)"
-  download_verified \
-    "https://github.com/oven-sh/bun/releases/download/${BUN_VERSION}/bun-linux-${arch_name}.zip" \
-    "https://github.com/oven-sh/bun/releases/download/${BUN_VERSION}/SHASUMS256.txt" \
-    "${tmp_dir}/bun.zip"
-  unzip -q "${tmp_dir}/bun.zip" -d "${tmp_dir}"
-  install "${tmp_dir}/bun-linux-${arch_name}/bun" /usr/local/bin/bun
+  file="$(download bun)"
+  unzip -q -j "${file}" '*/bun' -d "${work_dir}/bun.unpacked"
+  install "${work_dir}/bun.unpacked/bun" /usr/local/bin/bun
   ln -sf /usr/local/bin/bun /usr/local/bin/bunx
   mkdir -p "/home/${username}/.bun/bin"
   ln -sf /usr/local/bin/bun "/home/${username}/.bun/bin/bun"
   ln -sf /usr/local/bin/bunx "/home/${username}/.bun/bin/bunx"
   chown -R "${username}:${username}" "/home/${username}/.bun"
-  rm -rf "${tmp_dir}"
 }
 
 install_lima() {
-  local arch_name archive release tmp_dir
+  local tool file
 
-  arch_name="$(linux_arch_for_lima)"
-  release="https://github.com/lima-vm/lima/releases/download/${LIMA_VERSION}"
-  tmp_dir="$(mktemp -d)"
-  for archive in \
-    "lima-${LIMA_VERSION#v}-Linux-${arch_name}.tar.gz" \
-    "lima-additional-guestagents-${LIMA_VERSION#v}-Linux-${arch_name}.tar.gz"; do
-    download_verified "${release}/${archive}" "${release}/SHA256SUMS" "${tmp_dir}/${archive}"
-    tar -C /usr/local -xzf "${tmp_dir}/${archive}"
+  for tool in lima lima-guestagents; do
+    file="$(download "${tool}")"
+    tar -C /usr/local -xzf "${file}"
   done
-  rm -rf "${tmp_dir}"
-}
-
-install_starship() {
-  local asset tmp_dir
-
-  asset="$(starship_release_asset)"
-  tmp_dir="$(mktemp -d)"
-  download_verified \
-    "https://github.com/starship/starship/releases/download/${STARSHIP_VERSION}/${asset}" \
-    "https://github.com/starship/starship/releases/download/${STARSHIP_VERSION}/${asset}.sha256" \
-    "${tmp_dir}/starship.tgz"
-  tar -xzf "${tmp_dir}/starship.tgz" -C "${tmp_dir}"
-  install "${tmp_dir}/starship" /usr/local/bin/starship
-  rm -rf "${tmp_dir}"
-}
-
-install_step() {
-  local arch_name tmp_dir archive version
-
-  version="${STEP_VERSION#v}"
-  arch_name="$(linux_arch_for_mkcert)"
-  archive="step_linux_${version}_${arch_name}.tar.gz"
-  tmp_dir="$(mktemp -d)"
-  download_verified \
-    "https://github.com/smallstep/cli/releases/download/v${version}/${archive}" \
-    "https://github.com/smallstep/cli/releases/download/v${version}/checksums.txt" \
-    "${tmp_dir}/${archive}"
-  tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}"
-  install "${tmp_dir}/step_${version}/bin/step" /usr/local/bin/step
-  rm -rf "${tmp_dir}"
-}
-
-install_kyverno() {
-  local os_name arch_name archive tmp_dir
-
-  os_name="$(uname -s | tr '[:upper:]' '[:lower:]')"
-  arch_name="$(arch_for_kyverno)"
-  archive="kyverno-cli_${KYVERNO_VERSION}_${os_name}_${arch_name}.tar.gz"
-  tmp_dir="$(mktemp -d)"
-  download_verified \
-    "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/${archive}" \
-    "https://github.com/kyverno/kyverno/releases/download/${KYVERNO_VERSION}/checksums.txt" \
-    "${tmp_dir}/${archive}"
-  tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}" kyverno
-  install "${tmp_dir}/kyverno" /usr/local/bin/kyverno
-  rm -rf "${tmp_dir}"
 }
 
 install_lefthook() {
-  local arch_name asset tmp_dir
+  local file
 
-  arch_name="$(linux_arch_for_lefthook)"
-  asset="lefthook_${LEFTHOOK_VERSION#v}_Linux_${arch_name}.gz"
-  tmp_dir="$(mktemp -d)"
-  download_verified \
-    "https://github.com/evilmartians/lefthook/releases/download/${LEFTHOOK_VERSION}/${asset}" \
-    "https://github.com/evilmartians/lefthook/releases/download/${LEFTHOOK_VERSION}/lefthook_checksums.txt" \
-    "${tmp_dir}/lefthook.gz"
-  gunzip -c "${tmp_dir}/lefthook.gz" >"${tmp_dir}/lefthook"
-  install "${tmp_dir}/lefthook" /usr/local/bin/lefthook
-  rm -rf "${tmp_dir}"
-}
-
-# mkcert publishes no checksums, so these are recorded here for v1.4.4. Update
-# them with MKCERT_VERSION.
-install_mkcert() {
-  local arch_name expected tmp_dir
-
-  arch_name="$(linux_arch_for_mkcert)"
-  case "${arch_name}" in
-    amd64) expected="6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52" ;;
-    arm64) expected="b98f2cc69fd9147fe4d405d859c57504571adec0d3611c3eefd04107c7ac00d0" ;;
-  esac
-  tmp_dir="$(mktemp -d)"
-  curl -fsSL -o "${tmp_dir}/mkcert" \
-    "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-linux-${arch_name}"
-  require_sha256 "${tmp_dir}/mkcert" "mkcert ${MKCERT_VERSION}" "${expected}"
-  install "${tmp_dir}/mkcert" /usr/local/bin/mkcert
-  rm -rf "${tmp_dir}"
+  file="$(download lefthook)"
+  gunzip -c <"${file}" >"${work_dir}/lefthook.unpacked"
+  install "${work_dir}/lefthook.unpacked" /usr/local/bin/lefthook
 }
 
 # Pinned rather than apt-installed so every host -- devcontainer, Ubuntu on
 # slicer-mac, Arch on omarchy, and CI -- runs the same ripgrep. Ten gated Bats
 # files call rg, and distro packages drift by years between them.
 install_ripgrep() {
-  local archive release target tmp_dir
+  local file
 
-  target="$(linux_target_for_ripgrep)"
-  archive="ripgrep-${RIPGREP_VERSION}-${target}.tar.gz"
-  release="https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}"
-  tmp_dir="$(mktemp -d)"
-  download_verified "${release}/${archive}" "${release}/${archive}.sha256" "${tmp_dir}/${archive}"
-  tar -xzf "${tmp_dir}/${archive}" -C "${tmp_dir}" --strip-components=1 "ripgrep-${RIPGREP_VERSION}-${target}/rg"
-  install "${tmp_dir}/rg" /usr/local/bin/rg
-  rm -rf "${tmp_dir}"
+  file="$(download ripgrep)"
+  mkdir -p "${work_dir}/ripgrep.unpacked"
+  tar -xzf "${file}" -C "${work_dir}/ripgrep.unpacked" --strip-components=1
+  install "${work_dir}/ripgrep.unpacked/rg" /usr/local/bin/rg
 }
 
 # Go was absent entirely, so tests/go-tests.bats -- 17 modules, ~9.5k lines --
@@ -480,55 +242,20 @@ install_ripgrep() {
 # GO_VERSION restates the modules' `go` directive because the image build sees
 # only .devcontainer/ and cannot read go.mod; a test holds the two equal.
 install_go() {
-  local arch_name tmp_dir go_version
+  local file
 
-  # shellcheck disable=SC2153 # GO_VERSION comes from toolchain-versions.sh
-  go_version="${GO_VERSION}"
-
-  arch_name="$(linux_arch_for_mkcert)"
-  tmp_dir="$(mktemp -d)"
-  download_verified \
-    "https://go.dev/dl/go${go_version}.linux-${arch_name}.tar.gz" \
-    "https://dl.google.com/go/go${go_version}.linux-${arch_name}.tar.gz.sha256" \
-    "${tmp_dir}/go.tar.gz"
+  file="$(download go)"
   rm -rf /usr/local/go
-  tar -C /usr/local -xzf "${tmp_dir}/go.tar.gz"
+  tar -C /usr/local -xzf "${file}"
   ln -sf /usr/local/go/bin/go /usr/local/bin/go
   ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
-  rm -rf "${tmp_dir}"
 }
 
 # Was apt's 0.9.0, which emits SC2317 ("Command appears to be unreachable")
 # where 0.11.0 does not. #202 pinned CI away from exactly this and left the
 # devcontainer on it, so `make lint` disagreed between the two.
-#
-# Its releases carry no checksums either, so these are recorded here for
-# v0.11.0. Update them with SHELLCHECK_VERSION.
 install_shellcheck() {
-  local arch_name expected tmp_dir
-
-  case "$(uname -m)" in
-    x86_64 | amd64)
-      arch_name="x86_64"
-      expected="8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
-      ;;
-    aarch64 | arm64)
-      arch_name="aarch64"
-      expected="12b331c1d2db6b9eb13cfca64306b1b157a86eb69db83023e261eaa7e7c14588"
-      ;;
-    *)
-      echo "unsupported architecture: $(uname -m)" >&2
-      exit 1
-      ;;
-  esac
-
-  tmp_dir="$(mktemp -d)"
-  curl -fsSL -o "${tmp_dir}/shellcheck.tar.xz" \
-    "https://github.com/koalaman/shellcheck/releases/download/${SHELLCHECK_VERSION}/shellcheck-${SHELLCHECK_VERSION}.linux.${arch_name}.tar.xz"
-  require_sha256 "${tmp_dir}/shellcheck.tar.xz" "shellcheck ${SHELLCHECK_VERSION}" "${expected}"
-  tar -xJf "${tmp_dir}/shellcheck.tar.xz" -C "${tmp_dir}" --strip-components=1 "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
-  install "${tmp_dir}/shellcheck" /usr/local/bin/shellcheck
-  rm -rf "${tmp_dir}"
+  install_from_tar shellcheck "shellcheck-${SHELLCHECK_VERSION}/shellcheck"
 }
 
 # Was apt's 1.33.0 against CI's 1.38.0. uv is already in the image.
@@ -544,31 +271,30 @@ install_yamllint() {
 }
 
 install_opentofu() {
-  local tmp_dir installer
+  local file
 
-  tmp_dir="$(mktemp -d)"
-  installer="${tmp_dir}/install-opentofu.sh"
-  curl -fsSL "${OPENTOFU_INSTALLER_URL}" -o "${installer}"
-  chmod +x "${installer}"
-  "${installer}" \
-    --install-method standalone \
-    --opentofu-version "${OPENTOFU_VERSION}" \
-    --install-path "${OPENTOFU_INSTALL_DIR}" \
-    --symlink-path /usr/local/bin
-  rm -rf "${tmp_dir}"
+  file="$(download opentofu)"
+  mkdir -p "${OPENTOFU_INSTALL_DIR}"
+  unzip -q -o "${file}" -d "${OPENTOFU_INSTALL_DIR}"
+  ln -sf "${OPENTOFU_INSTALL_DIR}/tofu" /usr/local/bin/tofu
 }
 
 install_vim_sensible_source() {
-  local tmp_dir archive_path
+  local file
 
-  tmp_dir="$(mktemp -d)"
-  archive_path="${tmp_dir}/vim-sensible.tar.gz"
-  curl -fsSL "https://github.com/tpope/vim-sensible/archive/${VIM_SENSIBLE_REF}.tar.gz" -o "${archive_path}"
+  file="$(download vim-sensible)"
   rm -rf "${VIM_SENSIBLE_INSTALL_DIR}"
   mkdir -p "${VIM_SENSIBLE_INSTALL_DIR}"
-  tar -xzf "${archive_path}" --strip-components=1 -C "${VIM_SENSIBLE_INSTALL_DIR}"
+  tar -xzf "${file}" --strip-components=1 -C "${VIM_SENSIBLE_INSTALL_DIR}"
   chmod -R a+rX "${VIM_SENSIBLE_INSTALL_DIR}"
-  rm -rf "${tmp_dir}"
+}
+
+install_listed_tool() {
+  case "$1" in
+    cilium | hubble) install_from_tar "$1" "$1" ;;
+    helm) install_from_tar helm "linux-${arch}/helm" ;;
+    *) install_program "$1" ;;
+  esac
 }
 
 install_playwright_runtime_deps() {
@@ -590,14 +316,14 @@ cleanup_toolchain_caches() {
     /root/.npm
 }
 
-install_arkade
+install_program arkade
 install_bun
-install_starship
-install_step
-install_kyverno
+install_from_tar starship starship
+install_from_tar step "step_${STEP_VERSION#v}/bin/step"
+install_from_tar kyverno kyverno
 install_lefthook
 install_lima
-install_mkcert
+install_program mkcert
 install_ripgrep
 install_go
 install_shellcheck
@@ -605,7 +331,7 @@ install_yamllint
 install_vim_sensible_source
 
 for entry in "${DEVCONTAINER_ARKADE_TOOLS[@]}"; do
-  install_arkade_tool "${entry%%=*}" "${entry#*=}"
+  install_listed_tool "${entry%%=*}"
 done
 
 install_opentofu

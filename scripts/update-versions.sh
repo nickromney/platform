@@ -25,6 +25,7 @@ UPDATE_VERSIONS_ALLOW_UNKNOWN_COOLDOWN="${UPDATE_VERSIONS_ALLOW_UNKNOWN_COOLDOWN
 MISE_CONFIG_FILE="${MISE_CONFIG_FILE:-${REPO_ROOT}/mise.toml}"
 PRELOAD_IMAGE_LISTS="${PRELOAD_IMAGE_LISTS:-${REPO_ROOT}/kubernetes/kind/preload-images.txt ${REPO_ROOT}/kubernetes/lima/preload-images.txt ${REPO_ROOT}/kubernetes/docker-desktop/preload-images.txt}"
 UPDATE_VERSIONS_MISE_CMD="${UPDATE_VERSIONS_MISE_CMD:-mise}"
+UPDATE_VERSIONS_CHECKSUMS_CMD="${UPDATE_VERSIONS_CHECKSUMS_CMD:-${REPO_ROOT}/.devcontainer/refresh-toolchain-checksums.sh --execute}"
 UPDATE_VERSIONS_VERIFY_MISE_INSTALL="${UPDATE_VERSIONS_VERIFY_MISE_INSTALL:-1}"
 
 COMPONENT_REPORT_FILE=""
@@ -598,6 +599,10 @@ apply_tools() {
   fi
   if [[ "${failed}" -gt 0 ]]; then
     printf 'Skipped %s toolchain update(s) that failed mise install verification.\n' "${failed}"
+  fi
+  # A moved pin has no recorded checksum yet, and the installers refuse it.
+  if [[ "${applied}" -gt 0 ]]; then
+    run_applier "toolchain checksums" "${UPDATE_VERSIONS_CHECKSUMS_CMD}" || return 1
   fi
 }
 

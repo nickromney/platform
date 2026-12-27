@@ -11,6 +11,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV PATH=/usr/local/bin:${PATH}
 
 COPY toolchain-versions.sh /tmp/devcontainer/toolchain-versions.sh
+COPY toolchain-downloads.sh /tmp/devcontainer/toolchain-downloads.sh
+COPY toolchain-checksums.tsv /tmp/devcontainer/toolchain-checksums.tsv
 COPY install-toolchain.sh /tmp/devcontainer/install-toolchain.sh
 
 # Ubuntu security updates rotate package versions; pin the distro tag, not each deb.

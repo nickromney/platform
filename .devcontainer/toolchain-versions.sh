@@ -9,7 +9,11 @@ DEVCONTAINER_NODE_VERSION="${DEVCONTAINER_NODE_VERSION:-24.24.0}"
 DEVCONTAINER_NODE_PNPM_VERSION="${DEVCONTAINER_NODE_PNPM_VERSION:-none}"
 DEVCONTAINER_NODE_NVM_VERSION="${DEVCONTAINER_NODE_NVM_VERSION:-0.42.0}"
 
+# After changing a version here, run refresh-toolchain-checksums.sh --execute.
 ARKADE_VERSION="${ARKADE_VERSION:-0.12.3}"
+# CI only: the devcontainer takes bats from apt. Not BATS_VERSION, which bats
+# itself exports, so a run inside a test would pick up the wrong version.
+CI_BATS_VERSION="${CI_BATS_VERSION:-1.13.0}"
 BUN_VERSION="${BUN_VERSION:-bun-v1.5.0}"
 KYVERNO_VERSION="${KYVERNO_VERSION:-v1.19.2}"
 LEFTHOOK_VERSION="${LEFTHOOK_VERSION:-v2.3.3}"
@@ -49,7 +53,7 @@ VIM_SENSIBLE_REF="${VIM_SENSIBLE_REF:-0ce2d843d6f588bb0c8c7eec6449171615dc56d9}"
 
 # Host lint/format toolchain. These are resolved per platform by
 # scripts/install-tool-hints.sh (mise/brew/pacman/...), not by this
-# devcontainer's arkade sweep, so they need explicit pins to land the whole
+# devcontainer, so they need explicit pins to land the whole
 # support matrix (macOS, Ubuntu, Arch, and the cloud VM host) on the same
 # cooldown-cleared version rather than "@latest". ruff and deno resolve their
 # newest cooldown-eligible release through the github source in
@@ -61,6 +65,8 @@ DENO_VERSION="${DENO_VERSION:-v2.9.9}"
 BIOME_VERSION="${BIOME_VERSION:-2.6.11}"
 MARKDOWNLINT_CLI2_VERSION="${MARKDOWNLINT_CLI2_VERSION:-0.25.0}"
 
+# Tools arkade also carries, which scripts/install-tool-hints.sh suggests on a
+# host. The devcontainer downloads them itself, to check them first.
 # shellcheck disable=SC2034 # sourced by install/check scripts that consume the version matrix
 DEVCONTAINER_ARKADE_TOOLS=(
   "cilium=v0.20.3"

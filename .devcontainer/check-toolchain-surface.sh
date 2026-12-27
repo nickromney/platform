@@ -219,7 +219,7 @@ check_dockerfile_base_packages() {
   # 0.9.0 and yamllint 1.33.0 against CI's 0.11.0 and 1.38.0, so `make lint`
   # disagreed between the two. check_mise_pin_drift keeps the host pins in step.
   #
-  # bats is the one the Dockerfile still owns, because it has no pin anywhere.
+  # bats is the one the Dockerfile still owns; CI_BATS_VERSION is only for CI.
   for package in "${DOCKERFILE_REQUIRED_PACKAGES[@]}"; do
     if grep -Eq "^[[:space:]]*${package}[[:space:]]*\\\\" "${DOCKERFILE_PATH}"; then
       ok "Dockerfile installs ${package}"

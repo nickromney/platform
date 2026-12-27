@@ -4,6 +4,7 @@
 # ecosystem "none" and give the reason in the package column.
 # tool	ecosystem	package	pin
 arkade	Go	github.com/alexellis/arkade	ARKADE_VERSION
+bats	GIT	https://github.com/bats-core/bats-core	CI_BATS_VERSION
 biome	npm	@biomejs/biome	BIOME_VERSION
 bun	npm	bun	BUN_VERSION
 cilium	Go	github.com/cilium/cilium-cli	ARKADE:cilium

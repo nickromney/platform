@@ -1,5 +1,6 @@
 # tool	source	pin
 arkade	github:alexellis/arkade	ARKADE_VERSION
+bats	github:bats-core/bats-core	CI_BATS_VERSION
 biome	audit-only	BIOME_VERSION
 bun	github:oven-sh/bun	BUN_VERSION
 cilium	github:cilium/cilium-cli	ARKADE:cilium

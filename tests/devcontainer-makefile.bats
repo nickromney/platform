@@ -389,8 +389,11 @@ EOF
 @test ".devcontainer install-toolchain supports dry-run from a copied temp directory" {
   local temp_dir="${BATS_TEST_TMPDIR}/copied-devcontainer"
   mkdir -p "${temp_dir}"
-  cp "${REPO_ROOT}/.devcontainer/install-toolchain.sh" "${temp_dir}/install-toolchain.sh"
-  cp "${REPO_ROOT}/.devcontainer/toolchain-versions.sh" "${temp_dir}/toolchain-versions.sh"
+  # Exactly the files the image build copies.
+  while read -r name; do
+    cp "${REPO_ROOT}/.devcontainer/${name}" "${temp_dir}/${name}"
+  done < <(sed -nE 's#^COPY ([^ ]+) /tmp/devcontainer/.*#\1#p' "${REPO_ROOT}/.devcontainer/Dockerfile")
+  [ -f "${temp_dir}/toolchain-checksums.tsv" ]
   chmod +x "${temp_dir}/install-toolchain.sh"
 
   run "${temp_dir}/install-toolchain.sh" --dry-run
