@@ -1192,14 +1192,28 @@ save_image_archive() {
   wait "$pid"
 }
 
+# pull_on_every_node IMG REF: has each node fetch REF, the locked digest when
+# there is one, and gives it the name IMG that the pods ask for.
+pull_on_every_node() {
+  local node nodes node_ref pull_ref
+  # containerd only takes full names, so docker.io/library/node, not node.
+  node_ref="$(canonicalize_image_ref "$1")"
+  pull_ref="$(canonicalize_image_ref "$2")"
+
+  nodes="$(kind_get_nodes_safe)" || return 1
+  [[ -n "$nodes" ]] || return 1
+  while IFS= read -r node; do
+    docker exec --privileged "$node" ctr --namespace=k8s.io images pull --platform "$TARGET_PLATFORM" "$pull_ref" </dev/null >/dev/null 2>&1 || return 1
+    [[ "$pull_ref" != "$node_ref" ]] || continue
+    docker exec --privileged "$node" ctr --namespace=k8s.io images tag --force "$pull_ref" "$node_ref" </dev/null >/dev/null 2>&1 || return 1
+  done <<<"$nodes"
+}
+
 load_image_with_fallback() {
   local img="$1"
   local archive="$2"
   local prefix="$3"
-  # containerd only takes full names, so docker.io/library/node, not node.
-  local node_ref pull_ref tmp_log
-  node_ref="$(canonicalize_image_ref "$img")"
-  pull_ref="$(canonicalize_image_ref "${4:-$img}")"
+  local tmp_log
   local tmp_fallback_log
 
   tmp_log="$(mktemp)"
@@ -1217,28 +1231,11 @@ load_image_with_fallback() {
       return 0
     fi
 
-    if kind_get_nodes_safe >/dev/null 2>&1; then
-      local node
-      local all_ok=1
-      while IFS= read -r node; do
-        [[ -z "$node" ]] && continue
-        if ! docker exec --privileged "$node" ctr --namespace=k8s.io images pull --platform "$TARGET_PLATFORM" "$pull_ref" >/dev/null 2>&1; then
-          all_ok=0
-          break
-        fi
-        # Pulled by digest, so give it the name the pods ask for.
-        if [[ "$pull_ref" != "$node_ref" ]] && ! docker exec --privileged "$node" ctr --namespace=k8s.io images tag --force "$pull_ref" "$node_ref" >/dev/null 2>&1; then
-          all_ok=0
-          break
-        fi
-      done < <(kind_get_nodes_safe || true)
-
-      if [[ "$all_ok" -eq 1 ]]; then
-        echo "  INFO    [$prefix] loaded $img via node pull fallback" >&2
-        rm -f "$tmp_fallback_log"
-        rm -f "$tmp_log"
-        return 0
-      fi
+    if pull_on_every_node "$img" "${4:-$img}"; then
+      echo "  INFO    [$prefix] loaded $img via node pull fallback" >&2
+      rm -f "$tmp_fallback_log"
+      rm -f "$tmp_log"
+      return 0
     fi
 
     rm -f "$tmp_fallback_log"
