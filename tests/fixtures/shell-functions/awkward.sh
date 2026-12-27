@@ -55,6 +55,12 @@ function kw_3 {
   echo if for { }
   [[ $a == x* && ! $b =~ ^(if|fi)$ ]]
 }
+function kw_parens_3() {
+  { a || b; } | { c && (d); }
+}
+function kw_subshell_2 () (
+  a || b
+)
 brace_next_3()
 {
   while read -r l; do :; done < <(a && b)

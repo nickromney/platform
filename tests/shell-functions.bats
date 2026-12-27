@@ -11,6 +11,8 @@ setup() {
   export FIXTURE="${REPO_ROOT}/tests/fixtures/shell-functions/awkward.sh"
 }
 
+fail() { echo "$*" >&2; return 1; }
+
 functions_in() { awk -v mode=functions -f "${LEXER}" "$1"; }
 
 # Print a line for every reported range that bash does not read as that function,
@@ -37,6 +39,36 @@ bad_ranges() {
     [ "${name##*_}" = "${score}" ] || fail "${name} scored ${score}"
   done <<<"${output}"
   [ "${#lines[@]}" -eq "$(grep -cE '^(function )?[a-z_]+_[0-9]+' "${FIXTURE}")" ]
+}
+
+@test "every way to declare a function scores the same body the same" {
+  local declaration body probe="${BATS_TEST_TMPDIR}/probe.sh"
+  body='  if true; then :; fi
+  for i in 1 2; do [ "$i" = 1 ] && echo x || echo y; done'
+  for declaration in 'f()' 'f ()' 'f( )' 'function f' 'function f()' 'function f ()' 'function  f  (  )' $'function\tf()'; do
+    printf '%s {\n%s\n}\n' "${declaration}" "${body}" >"${probe}"
+    bash -n "${probe}"
+    run functions_in "${probe}"
+    [ "${output}" = $'f\t5\t1\t4' ] || fail "'${declaration} {' gave ${output}"
+
+    printf '%s # why\n{\n%s\n}\n' "${declaration}" "${body}" >"${probe}"
+    run functions_in "${probe}"
+    [ "${output}" = $'f\t5\t1\t5' ] || fail "'${declaration}' with the brace below gave ${output}"
+
+    printf '%s (\n%s\n)\n' "${declaration}" "${body}" >"${probe}"
+    run functions_in "${probe}"
+    [ "${output}" = $'f\t5\t1\t4' ] || fail "'${declaration} (' gave ${output}"
+  done
+}
+
+@test "a function whose body is a bare compound command does not swallow the next one" {
+  local first probe="${BATS_TEST_TMPDIR}/probe.sh"
+  for first in 'f() if a; then b; fi' 'function f() for i in 1; do a; done' 'f() [[ a && b ]]' 'f() (( 1 && 2 ))'; do
+    printf '%s\ng() {\n  a && b\n}\n' "${first}" >"${probe}"
+    bash -n "${probe}"
+    run functions_in "${probe}"
+    [ "${output}" = $'g\t2\t2\t4' ] || fail "after '${first}': ${output}"
+  done
 }
 
 @test "bash agrees with every range in the fixture and in scripts/lib" {
