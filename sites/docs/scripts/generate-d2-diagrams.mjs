@@ -75,6 +75,22 @@ function postProcessSvg(svg, mode) {
   return svg.replace('<svg ', `<svg style="${style}" `).trim() + '\n'
 }
 
+// Homebrew's D2 stamps 0.7.1 where the release binary stamps v0.7.1.
+function splitVersion(svg) {
+  const stamp = /data-d2-version="v?([^"]*)"/
+  return [svg.match(stamp)?.[1], svg.replace(stamp, '')]
+}
+
+function checkCurrent(output, existing, rendered) {
+  const [existingVersion, existingSvg] = splitVersion(existing)
+  const [version, svg] = splitVersion(rendered)
+  if (existingSvg === svg) return
+  if (existingVersion !== version) {
+    throw new Error(`${output} was rendered by D2 ${existingVersion} and this is D2 ${version}, which draws differently. Check with D2 ${existingVersion}, or re-render everything with \`bun run media:d2\`.`)
+  }
+  throw new Error(`${output} is stale. Run \`bun run media:d2\`.`)
+}
+
 requireD2()
 
 const diagrams = []
@@ -102,10 +118,7 @@ for (const diagram of diagrams) {
 
     const svg = postProcessSvg(renderD2(diagram, themes[mode]), mode)
     if (checkOnly) {
-      const existing = await readFile(outputPath, 'utf8')
-      if (existing !== svg) {
-        throw new Error(`${output} is stale. Run \`bun run media:d2\`.`)
-      }
+      checkCurrent(output, await readFile(outputPath, 'utf8'), svg)
       console.log(`checked ${output}`)
       continue
     }

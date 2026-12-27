@@ -352,3 +352,41 @@ PY
   [[ "${output}" == *"Route And Auth Gotchas"* ]]
   [[ "${output}" == *"Docs Gotchas"* ]]
 }
+
+@test "docs pages pass the site's own content lint" {
+  # Part of make -C sites/docs test, which no gate runs: it installs packages.
+  command -v node >/dev/null || skip "node is not installed"
+  cd "${REPO_ROOT}/sites/docs"
+  run node scripts/content-lint.mjs
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+}
+
+@test "the diagram check ignores how D2 spells its version, but not a change" {
+  command -v node >/dev/null || skip "node is not installed"
+  local site="${BATS_TEST_TMPDIR}/site" bin="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${site}/diagrams/d2" "${site}/public" "${bin}"
+  printf '# @light public/a-light.svg\n# @dark public/a-dark.svg\n# @layout elk\n# @pad 64\nx\n' >"${site}/diagrams/d2/a.d2"
+  cat >"${bin}/d2" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  version | validate) ;;
+  *) printf '<svg data-d2-version="%s">%s</svg>\n' "${FAKE_D2_VERSION}" "${FAKE_D2_BODY}" ;;
+esac
+STUB
+  chmod +x "${bin}/d2"
+  export PATH="${bin}:${PATH}" FAKE_D2_VERSION=0.7.1 FAKE_D2_BODY=drawing
+  local script="${REPO_ROOT}/sites/docs/scripts/generate-d2-diagrams.mjs"
+  cd "${site}"
+  node "${script}"
+
+  FAKE_D2_VERSION=v0.7.1 run node "${script}" --check
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+
+  FAKE_D2_BODY=other run node "${script}" --check
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"public/a-light.svg is stale"* ]]
+
+  FAKE_D2_VERSION=0.12.0 FAKE_D2_BODY=other run node "${script}" --check
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"was rendered by D2 0.7.1 and this is D2 0.12.0"* ]]
+}

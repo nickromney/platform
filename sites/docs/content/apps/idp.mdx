@@ -56,6 +56,12 @@ seed, and Gitea workflows for image builds and branch review environments. Use
 `terraform/kubernetes/scripts/scaffold-platform-service.sh --render-only DIR`
 to render the files without touching Gitea.
 
+<Callout type="warning">
+  The first commit follows your own Git settings. If they sign commits, unlock
+  the signer first: when it refuses, the script stops before it creates
+  anything in Gitea.
+</Callout>
+
 ## Review Environments
 
 The service template's Gitea Actions workflow creates a branch preview whenever
