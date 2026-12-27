@@ -587,8 +587,59 @@ check_version_fixture() {
   [ -z "${missing}" ] || { echo "missing or wrong:${missing}"; return 1; }
 }
 
-@test "no Dockerfile installs packages past the cooldown files" {
-  # If one starts to, it must copy the package root's cooldown file first.
-  run bash -c 'cd "${REPO_ROOT}" && git ls-files | grep -i dockerfile | xargs grep -nE "(npm (ci|i|install)|bun (install|add)|uv (sync|pip install)|pip install)"'
-  [ "${status}" -ne 0 ] || { echo "${output}"; return 1; }
+# image_build_sources: every Dockerfile, and every script one of them copies in.
+image_build_sources() {
+  local dockerfile context script
+  while IFS= read -r dockerfile; do
+    printf '%s\n' "${dockerfile}"
+    context="$(dirname "${dockerfile}")"
+    while IFS= read -r script; do
+      for script in "${context}/${script}" "${script}"; do
+        [ ! -f "${REPO_ROOT}/${script}" ] || { printf '%s\n' "${script}"; break; }
+      done
+    done < <(grep -E '^(COPY|ADD|RUN) ' "${REPO_ROOT}/${dockerfile}" | grep -oE '[A-Za-z0-9_./-]+\.sh' || true)
+  done < <(git -C "${REPO_ROOT}" ls-files | grep -iE '(^|[/.])(Dockerfile|Containerfile)$') | sort -u
+}
+
+# ungated_installs FILE...: npm, Bun, uv and pip installs with no age limit.
+ungated_installs() {
+  perl -0777 -ne '
+    s/\\\n/ /g;
+    for (split /\n/) {
+      next if /^\s*#/;
+      next unless m{(?<![\w/-])(npm (ci|i|install|exec)|npx|pnpm|yarn|bun (install|i|add|x)|bunx|uv (sync|add|run|pip|tool (install|run))|uvx|pip3? install|pipx)\b};
+      next if /--exclude-newer/ or /HOME="\$\{cooldown_home\}"/;
+      print "$ARGV: $_\n";
+    }' "$@"
+}
+
+@test "every package an image build installs is held to the cooldown" {
+  local -a sources=()
+  while IFS= read -r file; do sources+=("${REPO_ROOT}/${file}"); done < <(image_build_sources)
+
+  [[ " ${sources[*]} " == *"/.devcontainer/install-toolchain.sh "* ]]
+  run ungated_installs "${sources[@]}"
+  [ "${status}" -eq 0 ]
+  [ -z "${output}" ] || { echo "${output}"; return 1; }
+  # The home that the check above accepts has to carry the limit.
+  grep -Fq "'[install]\nminimumReleaseAge = 604800\n' >\"\${cooldown_home}/.bunfig.toml\"" \
+    "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
+}
+
+@test "the image install check sees each installer, split lines included" {
+  local file="${BATS_TEST_TMPDIR}/install.sh"
+
+  while IFS= read -r line; do
+    printf "%b\n" "${line}" >"${file}"
+    [ -n "$(ungated_installs "${file}")" ] || { echo "missed: ${line}"; return 1; }
+  done <<'CASES'
+npm ci
+RUN bun install --frozen-lockfile
+HOME=/x bun x playwright@1.66.1 install-deps
+UV_TOOL_DIR=/x \\\n  uv tool install yamllint==1
+uv sync --locked
+pip install yamllint
+CASES
+  printf 'uv tool install \\\n  --exclude-newer "7 days" yamllint==1\n# npm ci\n' >"${file}"
+  [ -z "$(ungated_installs "${file}")" ]
 }

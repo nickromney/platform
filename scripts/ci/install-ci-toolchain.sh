@@ -166,7 +166,7 @@ download kyverno
 unpack kyverno
 install_binary "${tmp_dir}/kyverno/kyverno" kyverno
 
-uv tool install "yamllint==${YAMLLINT_VERSION}"
+uv tool install --exclude-newer "7 days" "yamllint==${YAMLLINT_VERSION}"
 # make lint runs ruff over tests/app_contracts.py. Pinned rather than tracking
 # latest so the rule set cannot change under a PR, the same reason ruff.toml
 # states its selection explicitly.

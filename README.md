@@ -189,5 +189,8 @@ floor applies on every machine and to a subtree copied out of the repo.
 - Bun roots use local `bunfig.toml` with `minimumReleaseAge = 604800`
 - npm roots use local `.npmrc` with `min-release-age=7`
 - `uv`-managed Python roots use `[tool.uv].exclude-newer = "7 days"`
-- `tests/check-version.bats` fails when a package root has none of these; no
-  Dockerfile in this repo installs npm, Bun or uv packages
+- `tests/check-version.bats` fails when a package root has none of these
+- The devcontainer image is the only one whose build installs npm, Bun or uv
+  packages: yamllint and Playwright, at exact versions. It sets the same seven
+  days for both, and the same test file checks every Dockerfile and the scripts
+  it copies in

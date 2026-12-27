@@ -266,7 +266,7 @@ install_yamllint() {
   # `command -v yamllint` fail. Put both the venv and the shim on system paths.
   UV_TOOL_DIR=/usr/local/share/uv/tools \
     UV_TOOL_BIN_DIR=/usr/local/bin \
-    uv tool install --force "yamllint==${YAMLLINT_VERSION}"
+    uv tool install --force --exclude-newer "7 days" "yamllint==${YAMLLINT_VERSION}"
   chmod -R a+rX /usr/local/share/uv
 }
 
@@ -299,7 +299,12 @@ install_listed_tool() {
 
 install_playwright_runtime_deps() {
   # Bake the Linux runtime packages only; tests still install the browser binary on demand.
-  HOME="/home/${username}" XDG_CACHE_HOME="/home/${username}/.cache" bun x playwright@1.66.1 install-deps chromium
+  # The image has no package root, so bun x takes the cooldown from this home.
+  local cooldown_home="${work_dir}/cooldown-home"
+
+  mkdir -p "${cooldown_home}"
+  printf '[install]\nminimumReleaseAge = 604800\n' >"${cooldown_home}/.bunfig.toml"
+  HOME="${cooldown_home}" XDG_CACHE_HOME="${cooldown_home}/.cache" bun x playwright@1.66.1 install-deps chromium
 }
 
 cleanup_toolchain_caches() {
