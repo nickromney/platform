@@ -133,16 +133,26 @@ printf '%s\n' "\$*" >>"${log_file}"
 EOF
   chmod +x "${TEST_BIN}/kyverno"
 
+  local live_tmp="${BATS_TEST_TMPDIR}/live-tmp"
+  mkdir -p "${live_tmp}"
+
   run env \
     PATH="${TEST_BIN}:/usr/bin:/bin" \
     KYVERNO_POLICY_ROOT="${policy_root}" \
     KUBECTL_BIN=kubectl \
     KYVERNO_BIN=kyverno \
     KUBECONFIG="${BATS_TEST_TMPDIR}/config" \
+    TMPDIR="${live_tmp}" \
     /bin/bash "${SCRIPT}" --execute live
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"OK   kyverno live policy validation"* ]]
+  # The kubeconfig copy holds credentials, so nothing may be left behind.
+  [ -z "$(ls -A "${live_tmp}")" ]
+  # The policies' file name is different on every run.
+  grep -Eq "^apply ${live_tmp}/kyverno-live\.[A-Za-z0-9]{6}/policies\.yaml " "${log_file}"
+  run grep -F XXXXXX "${log_file}"
+  [ "${status}" -ne 0 ]
 
   run cat "${log_file}"
 
