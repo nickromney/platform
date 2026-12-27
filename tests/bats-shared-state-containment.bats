@@ -175,3 +175,19 @@ PY
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"detector reports writes and ignores reads"* ]]
 }
+
+@test "the suite runner keeps the caller's stdin away from the tests" {
+  # A socket on stdin makes `bash -c` read ~/.bashrc, whose output then lands in
+  # whatever the test captured. This is what failed a health test at random.
+  cat >"${BATS_TEST_TMPDIR}/bats-stub" <<'STUB'
+#!/usr/bin/env bash
+printf 'stdin=[%s]\n' "$(cat)"
+STUB
+  chmod +x "${BATS_TEST_TMPDIR}/bats-stub"
+
+  run bash -c 'printf caller | BATS_JOBS=1 BATS_BIN="$1" "$2" --execute -- tests/makefile.bats' _ \
+    "${BATS_TEST_TMPDIR}/bats-stub" "${REPO_ROOT}/scripts/run-bats-suite.sh"
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"stdin=[]"* ]]
+}
