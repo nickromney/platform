@@ -8,7 +8,7 @@ setup() {
 # compare_tables CONTRACTS README: compares the variable tables in two pages with
 # the usage text and the code of the scripts they name.
 compare_tables() {
-  run python3 - "${REPO_ROOT}" "$1" "$2" <<'PY'
+  run uv run --locked --project "${REPO_ROOT}" python - "${REPO_ROOT}" "$1" "$2" <<'PY'
 import re
 import subprocess
 import sys

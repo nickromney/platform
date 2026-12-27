@@ -66,10 +66,10 @@ MAKE
   [[ "${output}" != *'env_file=""'* ]]
 }
 
-@test "subnetcalc compose teardown is not profile-gated" {
+@test "subnetcalc compose teardown covers the sign-in profile and the services in none" {
   run make -n -C "${REPO_ROOT}/apps/subnetcalc" down
 
   [ "${status}" -eq 0 ]
-  [[ "${output}" == *"down --remove-orphans"* ]]
-  [[ "${output}" != *"--profile"* ]]
+  # A profile adds its services to those without one; naming it narrows nothing.
+  [[ "${output}" == *"--profile sso down --remove-orphans"* ]]
 }

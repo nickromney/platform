@@ -445,7 +445,7 @@ curl_hint() {
   [[ -n "${digest}" ]] || return 1
 
   file="${url##*/}"
-  [[ "${system}" == linux ]] || check="shasum -a 256"
+  [[ "${system}" == linux ]] || check="LC_ALL=C shasum -a 256"
   printf 'curl -fsSLO %s && echo "%s  %s" | %s -c - && ' "${url}" "${digest}" "${file}" "${check}"
   unpack_hint "${tool}" "${file}"
 }

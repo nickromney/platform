@@ -47,15 +47,17 @@ write_truth() {
 }
 
 # Evaluate component-rules.tf itself, once per case, in one run. The file reads
-# only its data and the toggles, so it can be lifted out of the stack.
+# only its data, the toggles and the repo path, so it can be lifted out of the stack.
 evaluate_hcl() {
   local dir="$1" toggle
-  mkdir -p "${dir}/rules"
-  cp "${STACK}/component-rules.tf" "${STACK}/component-rules.json" "${dir}/rules/"
+  mkdir -p "${dir}/rules/repo/terraform/kubernetes"
+  cp "${STACK}/component-rules.tf" "${dir}/rules/"
+  cp "${STACK}/component-rules.json" "${dir}/rules/repo/terraform/kubernetes/"
   jq -cs 'to_entries | map({key: (.key | tostring), value}) | from_entries' "${BATS_FILE_TMPDIR}/cases.jsonl" >"${dir}/cases.json"
   {
     grep -oE 'var\.[a-z_]+' "${dir}/rules/component-rules.tf" | sort -u | sed -E 's/^var\.(.*)$/variable "\1" { type = bool }/'
     cat <<'HCL'
+locals { repo_root = "${path.module}/repo" }
 output "answer" {
   value = {
     components = {

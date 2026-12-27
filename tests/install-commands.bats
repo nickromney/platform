@@ -56,7 +56,7 @@ bare/run.sh|UV_TOOL_DIR=/x \\\\\n  uv tool install yamllint==1
 bare/run.sh|uv sync --locked
 bare/run.sh|uvx ruff@0.1.0 check
 bare/run.sh|pip install yamllint==1
-bare/run.sh|python3 -m pip install yamllint==1
+bare/run.sh|python -m pip install yamllint==1
 bare/run.sh|pipx run yamllint==1
 bare/run.sh|corepack enable
 bare/run.sh|pnpm install --frozen-lockfile

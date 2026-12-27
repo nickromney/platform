@@ -203,7 +203,7 @@ def blocks(path):
         found.append(chunk)
     return found
 
-for path, expected in ((sys.argv[1], 11), (sys.argv[2], 12)):
+for path, expected in ((sys.argv[1], 13), (sys.argv[2], 12)):
     found = blocks(path)
     if len(found) != expected:
         raise SystemExit(f"{path}: expected {expected} BUILD_TFVAR_ARGS sites, found {len(found)}")

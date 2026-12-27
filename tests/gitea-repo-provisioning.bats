@@ -15,6 +15,8 @@ setup() {
   export WORK_TMP="${BATS_TEST_TMPDIR}/work"
   mkdir -p "${STUB_BIN}" "${WORK_TMP}" "${BATS_TEST_TMPDIR}/source"
   printf 'content\n' >"${BATS_TEST_TMPDIR}/source/README.md"
+  source "${REPO_ROOT}/kubernetes/kind/tests/render-contract-fixture.bash"
+  full_render_contract >"${BATS_TEST_TMPDIR}/render-contract.json"
   write_curl_stub
   write_git_stub
 
@@ -110,10 +112,11 @@ run_sync() {
     if [[ "$1" == repo ]]; then
       exec bash "${STACK_DIR}/scripts/sync-gitea-repo.sh" --execute
     fi
+    export GITOPS_RENDER_CONTRACT_FILE="$2"
     source "${STACK_DIR}/scripts/sync-gitea-policies.sh"
     render_repo() { mkdir -p "$1/repo"; echo x >"$1/repo/file"; printf "%s\n" "$1/repo"; }
     main
-  ' _ "$1"
+  ' _ "$1" "${BATS_TEST_TMPDIR}/render-contract.json"
 }
 
 show_run() {

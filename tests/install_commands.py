@@ -53,7 +53,7 @@ INSTALL = re.compile(
     START + r"(?:(?P<uv>uv (?:tool (?:install|run|upgrade)|pip install|sync|add|run|lock)|uvx)"
     r"|(?P<npm>npm (?:ci|i|install|add|update|exec|x|create|init)|npx(?= (?!--(?:optional|recommended|required) )[\w@-]))"
     r"|(?P<bun>bun (?:install|i|add|update|x|create)|bunx)"
-    r"|(?P<never>(?:pnpm|yarn) (?:i|install|add|dlx|exec|create|up)|corepack (?:enable|install|use|prepare)|pip3? install|(?:python3? -m )pip install|pipx (?:install|run)|brew (?:install|upgrade|bundle))"
+    r"|(?P<never>(?:pnpm|yarn) (?:i|install|add|dlx|exec|create|up)|corepack (?:enable|install|use|prepare)|pip3? install|(?:python[0-9.]* -m )pip install|pipx (?:install|run)|brew (?:install|upgrade|bundle))"
     r"|(?P<pinned>go (?:install|get|run)|cargo (?:install|binstall)|gem install)"
     r"|(?P<mise>mise (?:use|install|x|exec))"
     r"|(?P<deno>deno (?:install|run|x)))(?![\w-])"

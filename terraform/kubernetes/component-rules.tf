@@ -2,10 +2,10 @@
 #
 # The rules are data, in component-rules.json, because shell scripts need the
 # same answers: scripts/operator-facts.sh reads the same file. This file reads
-# nothing but that data and the toggles, so tests/component-rules.bats can lift
+# nothing but that data, the toggles and local.repo_root, so tests/component-rules.bats can lift
 # it out whole and evaluate it for every combination of toggles.
 locals {
-  component_rules = jsondecode(file("${path.module}/component-rules.json"))
+  component_rules = jsondecode(file("${local.repo_root}/terraform/kubernetes/component-rules.json"))
 
   component_toggles = {
     enable_actions_runner          = var.enable_actions_runner
