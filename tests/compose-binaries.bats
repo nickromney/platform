@@ -7,7 +7,9 @@ setup() {
 
 @test "docker compose up and build targets build the compose binaries before compose up" {
   for target in build up up-dev up-uat up-all; do
-    run make -C "${REPO_ROOT}/docker/compose" -n "${target}"
+    # Naming the backend keeps this dry run off the Docker daemon, which
+    # compose-backend.sh would otherwise need running to print anything.
+    run make -C "${REPO_ROOT}/docker/compose" -n COMPOSE_CMD="docker compose" "${target}"
     [ "${status}" -eq 0 ]
     [[ "${output}" == *"GOARCH=amd64"*"-C ../../apps/apim-simulator/app build-linux"* ]]
     [[ "${output}" == *"GOARCH=amd64"*"-C ../../apps/subnetcalc/app build-linux"* ]]
