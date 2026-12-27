@@ -104,6 +104,28 @@ PY
   [[ "${output}" == *"the two pages differ on \`PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS\`"* ]]
 }
 
+@test "every other variable table in the docs has a check of its own" {
+  local page name values makefile="${REPO_ROOT}/kubernetes/lima/Makefile" checked=0
+  # content/reference/minimal.mdx lists versions, which check-repo-references.mjs compares.
+  while IFS= read -r page; do
+    case "${page}" in
+      kubernetes/kind/README.md|sites/docs/content/reference/contracts.mdx) ;;
+      sites/docs/content/reference/minimal.mdx|sites/docs/content/tutorials/lima-walkthrough.mdx) ;;
+      *) echo "nothing checks the variable table in ${page}"; return 1 ;;
+    esac
+  done < <(git -C "${REPO_ROOT}" grep -lE '^\| *(Variable|Environment variable|Setting) *\|' -- '*.md' '*.mdx')
+
+  # The helper modes, with the values the Lima Makefile accepts.
+  while IFS='|' read -r _ name values _; do
+    name="$(tr -d '` ' <<<"${name}")"
+    grep -Eq "^${name} \\?= " "${makefile}" || { echo "the Lima Makefile has no ${name}"; return 1; }
+    grep -Fq "\$(filter \$(${name}),\$(VALID_HELPER_MODES))" "${makefile}" || { echo "${name} is not a helper mode"; return 1; }
+    [ "$(tr -d '`,' <<<"${values}" | xargs)" = "$(sed -nE 's/^VALID_HELPER_MODES *:?= *//p' "${makefile}" | xargs)" ] || { echo "${name}: ${values}"; return 1; }
+    checked=$((checked + 1))
+  done < <(sed -n '/^| Variable | Values | Meaning |$/,/^$/p' "${REPO_ROOT}/sites/docs/content/tutorials/lima-walkthrough.mdx" | grep '^| `')
+  [ "${checked}" -eq 3 ]
+}
+
 @test "the changelog has an unreleased section" {
   grep -Fxq '## [Unreleased]' "${REPO_ROOT}/CHANGELOG.md"
 }

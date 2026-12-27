@@ -113,6 +113,10 @@ the registry mirror pull that digest and never a tag. When one cannot be pulled
 the run stops, and so does the `apply` it belongs to. The message names each
 image, the reason, and the next command.
 
+That lock is for Linux nodes on arm64. On another platform the first run writes a
+lock of its own beside it, from what the registries serve that day; read it
+before you rely on it.
+
 These environment variables change how the scripts run:
 
 | Variable | Default | Read by | Meaning |
