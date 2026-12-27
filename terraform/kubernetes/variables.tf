@@ -461,7 +461,7 @@ variable "cilium_version" {
 variable "argocd_chart_version" {
   description = "Argo CD chart version."
   type        = string
-  default     = "10.18.0"
+  default     = "10.20.14"
 }
 
 variable "prefer_hardened_component_images" {
@@ -479,7 +479,7 @@ variable "argocd_hardened_image_repository" {
 variable "argocd_hardened_image_tag" {
   description = "Docker Hardened Images tag for Argo CD, used when prefer_hardened_component_images is true. Must track argocd_image_tag version for version."
   type        = string
-  default     = "3.6.1-debian13"
+  default     = "3.6.7-debian13"
 }
 
 variable "argocd_image_repository" {
@@ -491,7 +491,7 @@ variable "argocd_image_repository" {
 variable "argocd_image_tag" {
   description = "Argo CD container image tag used by the argo-cd Helm chart when prefer_hardened_component_images is false."
   type        = string
-  default     = "v3.6.1"
+  default     = "v3.6.7"
 }
 
 variable "provision_argocd" {
