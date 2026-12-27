@@ -9,7 +9,7 @@ Guided workflows are the operator-friendly layer over the staged Kubernetes
 Makefiles. They keep the well-known shell commands as the source of truth, but
 help you choose a variant, stage, presets, action, and app toggles without
 remembering every flag. They drive the full platform only; the
-[minimal cluster](./minimal) has a single `make` command.
+[minimal cluster](./minimal) has its own Makefile.
 
 The command flow is the same whether you start in the terminal or the browser:
 
@@ -20,11 +20,11 @@ Bubble Tea TUI or Go/HTMX browser UI
 ```
 
 The wrapper does not replace the stage Makefiles. It builds the same command
-you would type by hand and, when presets or app toggles are selected, writes a small
-generated tfvars file under `.run/operator/`. The variants, stages,
+you would type by hand and, when presets or app toggles are selected, writes a
+small generated tfvars file under `.run/operator/`. The variants, stages,
 actions, and presets all come from `kubernetes/workflow/options.json`. Use the
-generated preview as the handoff point: if the preview is surprising, change the selection before you
-run it.
+generated preview as the handoff point: if the preview is surprising, change the
+selection before you run it.
 
 ## Terminal TUI
 
