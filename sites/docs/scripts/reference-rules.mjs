@@ -83,7 +83,7 @@ export function simpleCommands(text) {
   return parts.map(part => part.trim()).filter(Boolean)
 }
 
-const runners = /^(bash|sh|node|python3?|env|time|sudo|exec|uv|run|--locked|bun)$/
+const runners = /^(bash|sh|node|python\d*|env|time|sudo|exec|uv|run|--locked|bun)$/
 
 // The program a simple command runs and what follows it.
 export function programIn(command) {
