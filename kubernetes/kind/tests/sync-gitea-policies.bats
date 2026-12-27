@@ -1582,7 +1582,7 @@ metadata:
   name: gitea
 spec:
   hostnames:
-    - gitea.admin.apps.example.test
+    - gitea.admin.example.test
   rules:
     - matches:
         - path:
@@ -1593,7 +1593,7 @@ spec:
           requestHeaderModifier:
             set:
               - name: X-Forwarded-Host
-                value: gitea.admin.apps.example.test:8443
+                value: gitea.admin.example.test:8443
               - name: X-Forwarded-Port
                 value: "8443"
               - name: X-Forwarded-Proto
@@ -1620,6 +1620,19 @@ spec:
 0
 EOF
 )" ]
+}
+
+@test "admin hosts follow locals.tf when only the domains are given" {
+  local base admin expected
+  while IFS='|' read -r base admin expected; do
+    run env -u ARGOCD_PUBLIC_HOST -u APIM_PUBLIC_HOST bash -c "export PLATFORM_BASE_DOMAIN='${base}' PLATFORM_ADMIN_BASE_DOMAIN='${admin}'; source '${SCRIPT}'; echo \"\${ARGOCD_PUBLIC_HOST} \${APIM_PUBLIC_HOST}\""
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "argocd.${expected} apim.${expected}" ] || { echo "${base}|${admin}: ${output}"; return 1; }
+  done <<'CASES'
+apps.example.test||admin.apps.example.test
+apps.example.test|ops.example.test|ops.example.test
+apps.example.test|apps.example.test|apps.example.test
+CASES
 }
 
 @test "render_repo golden prunes disabled SSO routes" {
