@@ -493,3 +493,39 @@ EOF
     [[ "${image##*:}" =~ [0-9]+\.[0-9]+\.[0-9]+ || "${image}" == *@sha256:* ]] || { echo "moving tag: ${image}"; return 1; }
   done <"${listed}"
 }
+
+@test "preload-images node pull fallback asks for the locked digest, not the tag" {
+  local dir="${BATS_TEST_TMPDIR}/fallback" digest
+  digest="sha256:$(printf '%064d' 1)"
+  mkdir -p "${dir}"
+  cat >"${dir}/kind" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  "version -q") echo v0.33.0 ;;
+  "get clusters") echo kind-local ;;
+  "get nodes --name kind-local") echo node-1 ;;
+  load\ *) echo "content digest sha256:$(printf '%064d' 2): not found" >&2; exit 1 ;;
+esac
+EOF
+  cat >"${dir}/docker" <<'EOF'
+#!/usr/bin/env bash
+[[ "$1" != exec ]] || echo "$*" >>"${EXEC_LOG}"
+if [[ "$1" == save ]]; then
+  while [[ $# -gt 0 ]]; do [[ "$1" != -o ]] || : >"$2"; shift; done
+fi
+EOF
+  chmod +x "${dir}/kind" "${dir}/docker"
+  printf 'app:1\n' >"${dir}/images.txt"
+  printf 'app:1\tapp@%s\n' "${digest}" >"${dir}/lock"
+
+  run env EXEC_LOG="${dir}/exec.log" PATH="${dir}:${PATH}" "${SCRIPT}" --execute --cluster kind-local \
+    --platform linux/arm64 --image-list "${dir}/images.txt" --lock-file "${dir}/lock" --parallelism 1
+
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  [[ "${output}" == *"loaded  app:1"* ]]
+  grep -qF "images pull --platform linux/arm64 docker.io/library/app@${digest}" "${dir}/exec.log"
+  # Pods name the tag, so the node needs that name for the digest it pulled.
+  grep -qF "images tag --force docker.io/library/app@${digest} docker.io/library/app:1" "${dir}/exec.log"
+  run grep -F "images pull --platform linux/arm64 docker.io/library/app:1" "${dir}/exec.log"
+  [ "${status}" -ne 0 ]
+}

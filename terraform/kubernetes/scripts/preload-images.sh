@@ -1196,7 +1196,10 @@ load_image_with_fallback() {
   local img="$1"
   local archive="$2"
   local prefix="$3"
-  local tmp_log
+  # containerd only takes full names, so docker.io/library/node, not node.
+  local node_ref pull_ref tmp_log
+  node_ref="$(canonicalize_image_ref "$img")"
+  pull_ref="$(canonicalize_image_ref "${4:-$img}")"
   local tmp_fallback_log
 
   tmp_log="$(mktemp)"
@@ -1219,7 +1222,12 @@ load_image_with_fallback() {
       local all_ok=1
       while IFS= read -r node; do
         [[ -z "$node" ]] && continue
-        if ! docker exec --privileged "$node" ctr --namespace=k8s.io images pull --platform "$TARGET_PLATFORM" "$img" >/dev/null 2>&1; then
+        if ! docker exec --privileged "$node" ctr --namespace=k8s.io images pull --platform "$TARGET_PLATFORM" "$pull_ref" >/dev/null 2>&1; then
+          all_ok=0
+          break
+        fi
+        # Pulled by digest, so give it the name the pods ask for.
+        if [[ "$pull_ref" != "$node_ref" ]] && ! docker exec --privileged "$node" ctr --namespace=k8s.io images tag --force "$pull_ref" "$node_ref" >/dev/null 2>&1; then
           all_ok=0
           break
         fi
@@ -1280,7 +1288,7 @@ while IFS=$'\t' read -r idx img pinned_ref; do
     continue
   fi
 
-  if load_image_with_fallback "$load_ref" "$archive" "$prefix"; then
+  if load_image_with_fallback "$load_ref" "$archive" "$prefix" "$pinned_ref"; then
     loaded=$((loaded + 1))
     echo "  [$prefix] loaded  $img"
     continue
@@ -1294,7 +1302,7 @@ while IFS=$'\t' read -r idx img pinned_ref; do
     save_image_archive "$load_ref" "$archive" >/dev/null 2>&1 || true
   fi
 
-  if load_image_with_fallback "$load_ref" "$archive" "$prefix"; then
+  if load_image_with_fallback "$load_ref" "$archive" "$prefix" "$pinned_ref"; then
     loaded=$((loaded + 1))
     echo "  [$prefix] loaded  $img"
   else
