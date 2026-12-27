@@ -1,8 +1,7 @@
 # TLS 1.3 experiment overlay for sentiment (Mozilla Modern profile)
 #
 # Usage:
-#   cd pki && ./gen-certs.sh       # one-time: generate local dev certs
-#   docker compose -f compose.yml -f compose.tls.yml up
+#   make -C apps/sentiment up-tls   # creates the local certificates if needed
 #
 # Access:
 #   https://localhost:8443  — TLS 1.3 (Mozilla Modern), OAuth2-protected

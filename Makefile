@@ -121,7 +121,7 @@ help:
 		'make check-advisories\tLook up pinned tool versions in the OSV vulnerability database' \
 		'make check-version\tVerify repo-level dependency/version guardrails' \
 		'make update-versions\tReport eligible version bumps across tools, charts, packages, providers, and image locks' \
-		'make clean-local-state [DRY_RUN=1] [INCLUDE_HOST_CACHES=1] [INCLUDE_KUBECONFIGS=1] [INCLUDE_DOCKER=1]\tPreview or clear repo-generated local state plus optional host caches' \
+		'make clean-local-state [DRY_RUN=1] [INCLUDE_HOST_CACHES=1] [INCLUDE_KUBECONFIGS=1] [INCLUDE_DOCKER=1] [AUTO_APPROVE=1]\tPreview or clear repo-generated local state plus optional host caches' \
 		'make docker\tShow the Docker/Compose Makefiles' \
 		'make docker-safe-clean [AUTO_APPROVE=1]\tPreview or run conservative Docker cleanup that preserves the current kind cluster' \
 		'make fmt\tApply repo-level auto-formatters' \
@@ -253,7 +253,8 @@ clean-local-state:
 		$(if $(filter 1,$(INCLUDE_HOST_CACHES)),--include-host-caches) \
 		$(if $(filter 1,$(INCLUDE_KUBECONFIGS)),--include-kubeconfigs) \
 		$(if $(filter 1,$(INCLUDE_DOCKER)),--include-docker) \
-		$(if $(filter 1,$(INCLUDE_DOCKER_VOLUMES)),--include-docker-volumes)
+		$(if $(filter 1,$(INCLUDE_DOCKER_VOLUMES)),--include-docker-volumes) \
+		$(if $(filter 1,$(AUTO_APPROVE)),--auto-approve)
 
 docker-safe-clean:
 	@$(MAKE) --no-print-directory -C kubernetes/kind docker-safe-clean

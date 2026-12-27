@@ -122,7 +122,7 @@ if ! command -v curl &>/dev/null; then
 fi
 if [ ! -f "$CA_CERT" ]; then
     echo "ERROR: CA cert not found at $CA_CERT"
-    echo "Run: cd ../pki && ./gen-certs.sh"
+    echo "Run: make -C apps/sentiment certs"
     exit 1
 fi
 

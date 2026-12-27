@@ -29,9 +29,10 @@ Required:
   --app NAME                     Base app name (e.g., gitea, argocd, hubble, headlamp)
 
 Common options:
-  --host HOST                    FQDN to probe (default: "${app}${host_suffix}")
+  --host HOST                    FQDN to probe (default: the host in the app's HTTPRoute manifest,
+                                 else "${app}${host_suffix}")
   --host-suffix SUFFIX           Default: derived from platform_base_domain or platform_admin_base_domain in tfvars
-  --path PATH                    Default: "/"
+  --path PATH                    Default: "/", or a path the HTTPRoute serves when it has no "/"
   --host-port PORT               Default: from tfvars gateway_https_host_port, else 443
   --resolve-ip IP                Default: 127.0.0.1 (curl --resolve target)
   --since DURATION               Default: 20m (logs)
@@ -48,7 +49,7 @@ Naming convention overrides:
   --httproute-ns NS              Default: "gateway-routes"
   --httproute NAME               Default: "${app}"
   --sso-ns NS                    Default: "sso"
-  --oauth2-proxy NAME            Default: "oauth2-proxy-${app}"
+  --oauth2-proxy NAME            Default: the proxy the HTTPRoute sends to, else "oauth2-proxy-${app}"
 
 Examples:
   check-app.sh --app gitea --path / -x
@@ -67,7 +68,7 @@ TFVARS_FILES=()
 APP=""
 HOST=""
 HOST_SUFFIX=""
-PATH_TO_CHECK="/"
+PATH_TO_CHECK=""
 HOST_PORT=""
 RESOLVE_IP="127.0.0.1"
 DEVCONTAINER_HOST_ALIAS="${PLATFORM_DEVCONTAINER_HOST_ALIAS:-${KIND_DEVCONTAINER_HOST_ALIAS:-host.docker.internal}}"
@@ -166,43 +167,55 @@ fi
 
 operator_facts_load_domains
 
-if [[ -z "${HOST_SUFFIX}" ]]; then
-  # The admin host of an app with an empty name is the suffix every admin app shares.
-  HOST_SUFFIX="$(operator_facts_admin_host "")"
-fi
+# The manifest of the app's route says which host it has, which paths it serves
+# and whether a proxy is in front, so none of that is repeated here.
+ROUTE_FILE="${STACK_DIR}/apps/platform-gateway-routes-sso/httproute-${APP}.yaml"
 
-if [[ -z "${HOST}" ]]; then
-  # Heuristic: many workloads use env subdomains (sentiment.dev, subnetcalc.uat, etc) while their
-  # Argo app names use "-dev"/"-uat". Default HOST should "just work" for these too.
-  if [[ "${APP}" == "portal-api" ]]; then
-    HOST="portal-api.${PLATFORM_BASE_DOMAIN}"
-  elif [[ "${APP}" == "mcp-console" ]]; then
-    HOST="mcp-console.${PLATFORM_BASE_DOMAIN}"
-  elif [[ "${APP}" =~ -dev$ ]]; then
-    base="${APP%-dev}"
-    HOST="${base}.dev.${PLATFORM_BASE_DOMAIN}"
-  elif [[ "${APP}" =~ -uat$ ]]; then
-    base="${APP%-uat}"
-    HOST="${base}.uat.${PLATFORM_BASE_DOMAIN}"
-  else
-    HOST="${APP}${HOST_SUFFIX}"
-  fi
-fi
+# route_host prints the route's first host, moved to the configured domains.
+route_host() {
+  local name
 
-if [[ -z "${HTTPROUTE_NAME}" ]]; then
-  HTTPROUTE_NAME="${APP}"
-fi
-
-if [[ -z "${OAUTH2_PROXY_NAME}" ]]; then
-  case "${APP}" in
-    portal-api)
-      OAUTH2_PROXY_NAME="oauth2-proxy-idp-core"
-      ;;
-    *)
-      OAUTH2_PROXY_NAME="oauth2-proxy-${APP}"
-      ;;
+  [[ -f "${ROUTE_FILE}" ]] || return 0
+  name="$(sed -nE 's/^ *- (.+)\.127\.0\.0\.1\.sslip\.io$/\1/p' "${ROUTE_FILE}" | head -n 1)"
+  case "${name}" in
+    "") ;;
+    *.admin) operator_facts_admin_host "${name%.admin}" ;;
+    # The identity provider sits on the admin domain itself.
+    keycloak) printf '%s.%s\n' "${name}" "${PLATFORM_ADMIN_BASE_DOMAIN}" ;;
+    *) printf '%s.%s\n' "${name}" "${PLATFORM_BASE_DOMAIN}" ;;
   esac
+}
+
+route_path() {
+  local paths=""
+
+  [[ ! -f "${ROUTE_FILE}" ]] || paths="$(sed -nE 's/^ *value: (\/.*)$/\1/p' "${ROUTE_FILE}")"
+  if [[ -z "${paths}" ]] || grep -Fxq / <<<"${paths}"; then
+    printf '/\n'
+  elif grep -Fxq "/${APP}" <<<"${paths}"; then
+    printf '/%s\n' "${APP}"
+  else
+    head -n 1 <<<"${paths}"
+  fi
+}
+
+route_oauth2_proxy() {
+  [[ -f "${ROUTE_FILE}" ]] || return 0
+  sed -nE 's/^ *name: (oauth2-proxy-.+)$/\1/p' "${ROUTE_FILE}" | head -n 1
+}
+
+if [[ -z "${HOST}" && -z "${HOST_SUFFIX}" ]]; then
+  HOST="$(route_host)"
 fi
+if [[ -z "${HOST}" ]]; then
+  # The admin host of an app with an empty name is the suffix every admin app shares.
+  HOST="${APP}${HOST_SUFFIX:-$(operator_facts_admin_host "")}"
+fi
+
+PATH_TO_CHECK="${PATH_TO_CHECK:-$(route_path)}"
+HTTPROUTE_NAME="${HTTPROUTE_NAME:-${APP}}"
+OAUTH2_PROXY_NAME="${OAUTH2_PROXY_NAME:-$(route_oauth2_proxy)}"
+OAUTH2_PROXY_NAME="${OAUTH2_PROXY_NAME:-oauth2-proxy-${APP}}"
 
 if [[ -z "${APP_ARGOCD_NAME}" ]]; then
   case "${APP}" in

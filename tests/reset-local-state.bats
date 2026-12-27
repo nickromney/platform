@@ -168,7 +168,7 @@ make_fake_home() {
     RESET_LOCAL_STATE_WORKSPACE_ROOT="${TEST_WORKSPACE}" \
     RESET_LOCAL_STATE_GIT_ROOT="${TEST_WORKSPACE}" \
     "${SCRIPT}" \
-    --execute \
+    --execute --auto-approve \
     --include-host-caches \
     --include-kubeconfigs
 
@@ -238,7 +238,7 @@ EOF
     RESET_LOCAL_STATE_GIT_ROOT="${TEST_WORKSPACE}" \
     RESET_LOCAL_STATE_UV_CACHE_DIR="${outside}" \
     "${SCRIPT}" \
-    --execute \
+    --execute --auto-approve \
     --include-host-caches
 
   [ "${status}" -eq 0 ]
@@ -294,7 +294,7 @@ EOF
   make_fake_home
   install_docker_stub reachable
 
-  reset_local_state "${SCRIPT}" --execute --include-host-caches --include-kubeconfigs
+  reset_local_state "${SCRIPT}" --execute --auto-approve --include-host-caches --include-kubeconfigs
 
   [ "${status}" -eq 0 ]
   [ ! -s "${DOCKER_LOG}" ]
@@ -307,7 +307,7 @@ EOF
   make_fake_home
   install_docker_stub reachable
 
-  reset_local_state CACHE_CONTAINER_NAME=demo-cache "${SCRIPT}" --execute --include-docker
+  reset_local_state CACHE_CONTAINER_NAME=demo-cache "${SCRIPT}" --execute --auto-approve --include-docker
 
   [ "${status}" -eq 0 ]
   [ "$(cat "${DOCKER_LOG}")" = "rm -f demo-cache
@@ -323,7 +323,7 @@ system prune -af" ]
   make_fake_home
   install_docker_stub reachable
 
-  reset_local_state "${SCRIPT}" --execute --include-docker-volumes
+  reset_local_state "${SCRIPT}" --execute --auto-approve --include-docker-volumes
 
   [ "${status}" -eq 0 ]
   [ "$(cat "${DOCKER_LOG}")" = "rm -f platform-local-image-cache
@@ -342,7 +342,7 @@ volume prune -f" ]
   printf '#!/usr/bin/env bash\nprintf "Docker prune estimate\\n"\n' >"${estimate_stub}"
   chmod +x "${estimate_stub}"
 
-  reset_local_state DOCKER_PRUNE_ESTIMATE_SCRIPT="${estimate_stub}" "${SCRIPT}" --execute --include-docker-volumes
+  reset_local_state DOCKER_PRUNE_ESTIMATE_SCRIPT="${estimate_stub}" "${SCRIPT}" --execute --auto-approve --include-docker-volumes
 
   [ "${status}" -eq 0 ]
   [ ! -s "${DOCKER_LOG}" ]
@@ -370,7 +370,7 @@ volume prune -f" ]
   install_docker_stub hangs
 
   SECONDS=0
-  reset_local_state RESET_LOCAL_STATE_DOCKER_READY_TIMEOUT_SECONDS=1 "${SCRIPT}" --execute --include-docker
+  reset_local_state RESET_LOCAL_STATE_DOCKER_READY_TIMEOUT_SECONDS=1 "${SCRIPT}" --execute --auto-approve --include-docker
 
   [ "${status}" -eq 0 ]
   [ "${SECONDS}" -lt 20 ]
@@ -397,7 +397,7 @@ volume prune -f" ]
   export TEST_WORKSPACE="${BATS_TEST_TMPDIR}/plain"
   mkdir -p "${TEST_WORKSPACE}/.run" "${TEST_WORKSPACE}/dist"
 
-  reset_local_state "${SCRIPT}" --execute
+  reset_local_state "${SCRIPT}" --execute --auto-approve
 
   [ "${status}" -eq 0 ]
   [ ! -e "${TEST_WORKSPACE}/.run" ]
@@ -477,7 +477,7 @@ volume prune -f" ]
     RESET_LOCAL_STATE_UV_CACHE_DIR="${cache}" \
     RESET_LOCAL_STATE_NPM_CACHE_DIR="${cache}" \
     RESET_LOCAL_STATE_PIP_CACHE_DIR="${cache}" \
-    "${SCRIPT}" --execute --include-host-caches
+    "${SCRIPT}" --execute --auto-approve --include-host-caches
 
   # The npm and pip overrides keep the real tools from being asked: `npm config
   # get cache` creates HOME as a side effect, which would hide this case.
@@ -521,9 +521,43 @@ volume prune -f" ]
   make_fake_home
   install_docker_stub reachable
 
-  reset_local_state "${SCRIPT}" --execute --include-host-caches --include-kubeconfigs --include-docker-volumes
+  reset_local_state "${SCRIPT}" --execute --auto-approve --include-host-caches --include-kubeconfigs --include-docker-volumes
 
   [ "${status}" -eq 0 ]
   ! grep -Eq '^(podman|kind|kubectl|limactl) ' "${TOOL_LOG}"
 }
 
+# on_terminal ANSWER COMMAND...: runs COMMAND with a terminal, and types ANSWER.
+on_terminal() {
+  local answer="$1"
+  shift
+  # The input stays open: at its end, script types an end-of-file of its own.
+  if script --version >/dev/null 2>&1; then
+    { printf '%s\n' "${answer}"; sleep 1; } | script -q -e -c "$(printf '%q ' "$@")" /dev/null
+  else
+    { printf '%s\n' "${answer}"; sleep 1; } | script -q /dev/null "$@"
+  fi
+}
+
+@test "nothing is removed without a yes: no terminal, no, an empty answer, and a word" {
+  local state="${BATS_TEST_TMPDIR}/workspace/.run" answer
+  mkdir -p "${state}"
+
+  run "${SCRIPT}" --execute --include-docker-volumes </dev/null
+  [ "${status}" -eq 2 ]
+  [[ "${output}" == *"needs --auto-approve, or AUTO_APPROVE=1"* ]]
+  [[ "${output}" == *"${state}"* ]]
+  [ -d "${state}" ]
+  [ ! -s "${DOCKER_LOG}" ]
+
+  for answer in n '' yes; do
+    run on_terminal "${answer}" "${SCRIPT}" --execute
+    [[ "${output}" == *"Remove everything listed above? [y/N]"* ]]
+    [[ "${output}" == *"ABORTED: cancelled. Nothing was removed."* ]]
+    [ -d "${state}" ]
+  done
+
+  run on_terminal y "${SCRIPT}" --execute
+  [[ "${output}" == *"removed ${state}"* ]]
+  [ ! -e "${state}" ]
+}
