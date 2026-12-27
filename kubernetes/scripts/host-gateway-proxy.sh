@@ -12,6 +12,7 @@ COMMAND=""
 VARIANT_LABEL="${VARIANT_LABEL:-Kubernetes variant}"
 CONTAINER_NAME="${CONTAINER_NAME:-platform-gateway-proxy-443}"
 IMAGE_TAG="${IMAGE_TAG:-platform/host-gateway-proxy:dev}"
+LISTEN_ADDRESS="${LISTEN_ADDRESS:-127.0.0.1}"
 LISTEN_PORT="${LISTEN_PORT:-443}"
 UPSTREAM_HOST="${UPSTREAM_HOST:-host.docker.internal}"
 UPSTREAM_PORT="${UPSTREAM_PORT:-30070}"
@@ -21,6 +22,9 @@ usage() {
 Usage: ${0##*/} [--action ensure|stop|status] [--dry-run] [--execute]
 
 Manages the ${VARIANT_LABEL} host gateway proxy container.
+
+The proxy listens on LISTEN_ADDRESS, default 127.0.0.1, which is where the
+platform's hostnames resolve. A container published elsewhere is replaced.
 
 Positional compatibility:
   host-gateway-proxy.sh [ensure|stop|status]
@@ -98,8 +102,13 @@ container_running() {
   docker ps --format '{{.Names}}' | grep -Fxq "${CONTAINER_NAME}"
 }
 
+published_as_wanted() {
+  [[ "$(docker container inspect -f '{{range .HostConfig.PortBindings}}{{range .}}{{.HostIp}} {{end}}{{end}}' \
+    "${CONTAINER_NAME}" 2>/dev/null)" == "${LISTEN_ADDRESS} " ]]
+}
+
 ensure_container() {
-  if container_running; then
+  if container_running && published_as_wanted; then
     echo "OK   host gateway proxy running (${CONTAINER_NAME} :${LISTEN_PORT} -> ${UPSTREAM_HOST}:${UPSTREAM_PORT})"
     return 0
   fi
@@ -112,7 +121,7 @@ ensure_container() {
 
   if ! docker run -d \
     --name "${CONTAINER_NAME}" \
-    -p "${LISTEN_PORT}:${LISTEN_PORT}" \
+    -p "${LISTEN_ADDRESS}:${LISTEN_PORT}:${LISTEN_PORT}" \
     -e LISTEN_PORT="${LISTEN_PORT}" \
     -e UPSTREAM_HOST="${UPSTREAM_HOST}" \
     -e UPSTREAM_PORT="${UPSTREAM_PORT}" \

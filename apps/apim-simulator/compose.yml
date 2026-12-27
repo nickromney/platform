@@ -16,7 +16,7 @@ services:
       OAUTH2_PROXY_CLIENT_SECRET: ${PLATFORM_DEMO_PASSWORD:-local-dev-password}
       KEYCLOAK_DEMO_PASSWORD: ${PLATFORM_DEMO_PASSWORD:-local-dev-password}
     ports:
-      - "${APIM_KEYCLOAK_PORT:-8500}:8080"
+      - "127.0.0.1:${APIM_KEYCLOAK_PORT:-8500}:8080"
     volumes:
       - ../shared/keycloak/realm-export.json:/opt/keycloak/local/realm-export.template.json:ro
       - ../shared/keycloak/start-with-templated-realm.sh:/opt/keycloak/local/start-with-templated-realm.sh:ro
@@ -44,7 +44,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777
     ports:
-      - "${APIM_DIRECT_PORT:-8000}:8000"
+      - "127.0.0.1:${APIM_DIRECT_PORT:-8000}:8000"
     environment:
       APIM_CONFIG_PATH: ${APIM_CONFIG_PATH:-/app/examples/basic.json}
       APIM_CONFIG_TEMPLATE_SUBSTITUTE: "true"
@@ -62,7 +62,7 @@ services:
     profiles: ["sso"]
     restart: unless-stopped
     ports:
-      - "${APIM_PUBLIC_PORT:-8307}:4180"
+      - "127.0.0.1:${APIM_PUBLIC_PORT:-8307}:4180"
     environment:
       OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:-0123456789abcdef0123456789abcdef}
     command:

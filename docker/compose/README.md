@@ -116,6 +116,9 @@ make -C docker/compose check-https-443-available
 
 There is also an HTTP redirect shim on `:8088` for the app hosts.
 
+Every published port listens on `127.0.0.1` only, because the demo logins below
+are in this repository. The hostnames resolve to `127.0.0.1` as well.
+
 ## Demo Credentials
 
 - `demo@dev.test` / `password123`

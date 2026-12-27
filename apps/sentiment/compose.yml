@@ -40,7 +40,7 @@ services:
       - OAUTH2_PROXY_CLIENT_SECRET=${PLATFORM_DEMO_PASSWORD:?Set PLATFORM_DEMO_PASSWORD in the repo .env or export it before running docker compose}
       - KEYCLOAK_DEMO_PASSWORD=${PLATFORM_DEMO_PASSWORD:?Set PLATFORM_DEMO_PASSWORD in the repo .env or export it before running docker compose}
     ports:
-      - "8300:8080"
+      - "127.0.0.1:8300:8080"
     volumes:
       - ../shared/keycloak/realm-export.json:/opt/keycloak/local/realm-export.template.json:ro
       - ../shared/keycloak/start-with-templated-realm.sh:/opt/keycloak/local/start-with-templated-realm.sh:ro
@@ -125,7 +125,7 @@ services:
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
     restart: unless-stopped
     ports:
-      - "8304:4180"
+      - "127.0.0.1:8304:4180"
     environment:
       - OAUTH2_PROXY_COOKIE_SECRET=${OAUTH2_PROXY_COOKIE_SECRET:?Set OAUTH2_PROXY_COOKIE_SECRET in the repo .env or export it before running docker compose}
     command:

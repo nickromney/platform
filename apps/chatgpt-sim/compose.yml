@@ -16,7 +16,7 @@ services:
       OAUTH2_PROXY_CLIENT_SECRET: ${PLATFORM_DEMO_PASSWORD:-local-dev-password}
       KEYCLOAK_DEMO_PASSWORD: ${PLATFORM_DEMO_PASSWORD:-local-dev-password}
     ports:
-      - "${CHATGPT_SIM_KEYCLOAK_PORT:-8500}:8080"
+      - "127.0.0.1:${CHATGPT_SIM_KEYCLOAK_PORT:-8500}:8080"
     volumes:
       - ../shared/keycloak/realm-export.json:/opt/keycloak/local/realm-export.template.json:ro
       - ../shared/keycloak/start-with-templated-realm.sh:/opt/keycloak/local/start-with-templated-realm.sh:ro
@@ -50,7 +50,7 @@ services:
       LANGFUSE_TIMEOUT_SECONDS: ${CHATGPT_SIM_LANGFUSE_TIMEOUT_SECONDS:-1}
       HOME: /tmp
     ports:
-      - "${CHATGPT_SIM_APP_PORT:-18084}:8080"
+      - "127.0.0.1:${CHATGPT_SIM_APP_PORT:-18084}:8080"
     read_only: true
     cap_drop:
       - ALL
@@ -75,7 +75,7 @@ services:
     profiles: ["sso"]
     restart: unless-stopped
     ports:
-      - "${CHATGPT_SIM_PUBLIC_PORT:-18084}:4180"
+      - "127.0.0.1:${CHATGPT_SIM_PUBLIC_PORT:-18084}:4180"
     environment:
       OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:-0123456789abcdef0123456789abcdef}
     command:
