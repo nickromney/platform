@@ -1,0 +1,161 @@
+---
+title: Minimal Reference
+description: Make targets, files, tools, addresses, and pinned versions for the minimal cluster.
+---
+
+# Minimal Reference
+
+Facts about the cluster in `minimal/`. For how to use them, see
+[Run and maintain minimal](../operations/minimal).
+
+## Make Targets
+
+There is no `help` target, and there are no stages. The usual order is:
+
+```bash
+make -C minimal up
+make -C minimal status
+make -C minimal smoke
+make -C minimal down
+```
+
+| Target | Needs a cluster | What it does |
+| --- | --- | --- |
+| `up` | Creates one | Runs `images` and `push`, creates the cluster if it is missing, installs Cilium and Argo CD, and starts the root application. The default target. |
+| `images` | No | Starts the local registry, copies the hardened images to it, and builds Subnetcalc if its source changed. |
+| `push` | No | Publishes the working tree as the snapshot Argo CD reads. |
+| `status` | Yes | Lists every Argo CD application. |
+| `check` | No | Lints, renders every chart, builds every manifest directory, and runs the policy tests. |
+| `smoke` | Yes | Checks the running cluster with `curl` and `kubectl`. |
+| `e2e` | Yes | Runs the Playwright browser tests. |
+| `versions` | No | Lists pinned charts beside the newest releases. |
+| `down` | Yes | Deletes the cluster. Keeps the image caches. |
+| `cache-down` | No | Deletes the image caches and the local registry. |
+
+<Callout type="warning">
+  A bare `make -C minimal` runs `up`. It does not print help, unlike the other
+  Makefiles in the repo.
+</Callout>
+
+## Tools
+
+| Tool | Used by |
+| --- | --- |
+| `docker` with `buildx`, `kind`, `kubectl`, `helm`, `git` | `up` |
+| `mkcert` | `up`, for the certificate authority |
+| `yq` (Mike Farah's Go version) | Most targets |
+| `curl`, `shasum` | `images` |
+| `jq` | `smoke`, `versions` |
+| `perl` | `versions.sh --write` |
+| `yamllint`, `kyverno` | `check` |
+| `bun` | `e2e` |
+
+The repo's `mise.toml` pins `mkcert`, `kyverno`, and `yamllint`. The rest come from
+your own machine.
+
+## Files
+
+| Path | Contents |
+| --- | --- |
+| `minimal/Makefile` | Every target, and the versions installed before Argo CD |
+| `minimal/kind.yaml` | The one-node cluster, its port, and its mounts |
+| `minimal/bootstrap` | Cilium and Argo CD values, the Git server, the root application |
+| `minimal/apps/charts.yaml` | One row for each upstream chart |
+| `minimal/apps/manifests.yaml` | Makes one application for each directory in `minimal/manifests` |
+| `minimal/manifests` | Gateway, routes, policies, dashboards, and environments |
+| `minimal/values` | Helm values, named after the chart or the row |
+| `minimal/workloads/subnetcalc` | The sample app that dev and UAT share |
+| `minimal/images` | The app Dockerfile and the list of hardened images |
+| `minimal/smoke.sh`, `minimal/e2e` | The two test suites |
+| `minimal/charts.sh`, `minimal/images.sh`, `minimal/versions.sh` | Helpers the Makefile calls |
+
+`up` creates `minimal/.state/`, which Git ignores. It holds the kubeconfig, the
+published snapshot, the registry settings, and a copy of the public root
+certificate.
+
+## Names And Ports
+
+| Thing | Value |
+| --- | --- |
+| Cluster | `platform-min` |
+| Kubeconfig | `minimal/.state/kubeconfig` |
+| Gateway | `127.0.0.1:443` |
+| Local registry | `127.0.0.1:5001`, container `kind-registry` |
+| Image caches | One container for each upstream registry, named `kind-cache-<registry>` |
+
+## Addresses
+
+All of them resolve to `127.0.0.1`.
+
+| Address | Sign-in |
+| --- | --- |
+| `https://argocd.admin.127.0.0.1.sslip.io` | Dex, inside Argo CD |
+| `https://gitea.admin.127.0.0.1.sslip.io` | Dex, inside Gitea |
+| `https://grafana.admin.127.0.0.1.sslip.io` | Dex, inside Grafana |
+| `https://headlamp.admin.127.0.0.1.sslip.io` | Dex, inside Headlamp |
+| `https://hubble.admin.127.0.0.1.sslip.io` | `oauth2-proxy` in front |
+| `https://prometheus.admin.127.0.0.1.sslip.io` | `oauth2-proxy` in front |
+| `https://kyverno.admin.127.0.0.1.sslip.io` | `oauth2-proxy` in front |
+| `https://subnetcalc.dev.127.0.0.1.sslip.io` | `oauth2-proxy` in front |
+| `https://subnetcalc.uat.127.0.0.1.sslip.io` | `oauth2-proxy` in front |
+| `https://dex.admin.127.0.0.1.sslip.io` | The identity provider |
+
+| User | Group | Rights |
+| --- | --- | --- |
+| `demo@admin.test` | `platform-admins` | Administrator |
+| `demo@viewer.test` | `platform-viewers` | Read only |
+
+## Version Pins
+
+A docs test compares these tables with the files they describe.
+
+### Pinned In `minimal/Makefile`
+
+| Variable | Version | What it pins |
+| --- | --- | --- |
+| `NODE_IMAGE` | `v1.36.4` | The kind node, also pinned by digest |
+| `CILIUM` | `1.20.6` | Cilium chart |
+| `ARGOCD_CHART` | `10.20.14` | Argo CD chart |
+| `GATEWAY_API` | `v1.6.1` | Gateway API definitions, experimental channel |
+| `AGENTGATEWAY` | `v2.2.1` | agentgateway definitions |
+
+### Pinned In `minimal/apps/charts.yaml`
+
+| Chart | Version | Namespace |
+| --- | --- | --- |
+| `cert-manager` | `v1.21.3` | `cert-manager` |
+| `trust-manager` | `v0.26.0` | `cert-manager` |
+| `metrics-server` | `3.14.0` | `metrics-server` |
+| `prometheus` | `31.3.1` | `observability` |
+| `victoria-logs-single` | `0.13.15` | `observability` |
+| `grafana` | `10.5.15` | `observability` |
+| `opentelemetry-collector` | `0.185.0` | `observability` |
+| `kyverno` | `3.8.2` | `kyverno` |
+| `policy-reporter` | `3.11.2` | `policy-reporter` |
+| `external-secrets` | `2.15.0` | `external-secrets` |
+| `argo-rollouts` | `2.44.1` | `argo-rollouts` |
+| `headlamp` | `0.46.0` | `headlamp` |
+| `gitea` | `12.7.0` | `gitea` |
+| `dex` | `0.26.0` | `sso` |
+| `oauth2-proxy` | `10.7.4` | `sso`, five copies |
+| `agentgateway` | `v2.2.1` | `agentgateway-system` |
+
+Two rows are held, so `versions.sh --write` leaves them alone:
+
+- **`kyverno`:** the next release line no longer enforces the policy format these
+  policies use.
+- **`agentgateway`:** the controller images for the later patch releases are not
+  published.
+
+### Image Pins
+
+Hardened image tags live in `minimal/values/` and `minimal/bootstrap/`, and
+`minimal/images/hardened.txt` lists them all. `make -C minimal check` fails when
+the list and the rendered charts disagree.
+
+## Related Pages
+
+- [Minimal and full](../concepts/minimal)
+- [Run the minimal cluster](../tutorials/first-minimal-cluster)
+- [Version management](../concepts/version-management)
+- [Makefiles](./makefiles)

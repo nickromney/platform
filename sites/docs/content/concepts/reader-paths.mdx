@@ -12,16 +12,26 @@ identity, observability, and security contracts.
 
 Use this page to choose the shortest useful path through the docs.
 
+## Choose A Track
+
+| You want | Track | Start here |
+| --- | --- | --- |
+| The smallest cluster that still has GitOps, sign-on, policy and dashboards, readable end to end | Minimal | [Run the minimal cluster](../tutorials/first-minimal-cluster) |
+| Stages, OpenTofu, Keycloak, Gitea as the Git source, and all the sample apps | Full platform | [Run the Kind stack](../tutorials/first-kind-stack) |
+| One sample app without Kubernetes | App only | [Run an app locally](../tutorials/first-app-loop) |
+
+[Minimal and full](./minimal) explains the difference. The rest of this page is
+about the full platform.
+
 ## TLDR For Experienced Engineers
 
 If you already know Kubernetes, GitOps, and local container runtimes, start
 here:
 
 ```bash
-cd ~/Developer/personal/platform
 make
 make -C kubernetes/kind help
-cp .env.example .env
+make init-env
 make -C kubernetes/kind prereqs
 make -C kubernetes/kind 100 apply AUTO_APPROVE=1
 make -C kubernetes/kind 900 apply AUTO_APPROVE=1
@@ -41,7 +51,7 @@ Then read only these pages:
 
 ## New To This Project
 
-Start with the default path. Kind is the reference runtime because it has the
+Start with the Kind path. Kind is the reference runtime because it has the
 fewest moving host parts and the best validation coverage.
 
 1. Read [Mental model](./mental-model).
@@ -52,7 +62,7 @@ fewest moving host parts and the best validation coverage.
 
 <Callout type="warning">
   Do not start with Lima unless you specifically need a VM-backed
-  runtime. They are valid targets, but Kind is the default teaching path.
+  runtime. It is a best-effort target, and Kind is the default teaching path.
 </Callout>
 
 ## New To The Technology
@@ -61,7 +71,7 @@ You do not need to learn everything at once. Read the platform in layers:
 
 | Layer | Learn first | Why it matters |
 | --- | --- | --- |
-| Local runtime | [Local runtimes](./local-runtimes) | Explains Kind, Lima, Lima, host ports, and kubeconfigs. |
+| Local runtime | [Local runtimes](./local-runtimes) | Explains Kind, Lima, host ports, and kubeconfigs. |
 | Kubernetes stages | [Stage ladder](./stage-ladder) | Shows why `900` means full shape, not only the last step. |
 | IaC | [Terraform, OpenTofu, and Terragrunt](./terraform-opentofu-terragrunt) | Explains tfvars layering and wrapper contracts. |
 | GitOps | [Learn GitOps with Argo CD](../journeys/argocd-gitops) | Explains why the live cluster follows Gitea, not your working tree directly. |

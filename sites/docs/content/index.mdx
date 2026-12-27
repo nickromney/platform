@@ -19,6 +19,7 @@ description: Local platform documentation for the platform repo.
   </div>
   <div className="platform-actions">
     <a className="platform-action platform-action--primary" href="/tutorials/first-kind-stack">Run the Kind stack</a>
+    <a className="platform-action" href="/tutorials/first-minimal-cluster">Run the minimal cluster</a>
     <a className="platform-action" href="/concepts/reader-paths">Find your path</a>
     <a className="platform-action" href="/reference/contracts">Read contracts</a>
     <a className="platform-action" href="/operations/footguns">Avoid footguns</a>
@@ -31,8 +32,8 @@ description: Local platform documentation for the platform repo.
   lightSrc="/diagrams/idp-local-workbench.svg"
   darkSrc="/diagrams/idp-local-workbench-dark.svg"
   alt="Local platform workbench showing operator surface, local runtime, platform control plane, GitOps, security, and sample applications"
-  width={2375}
-  height={832}
+  width={2331}
+  height={746}
   priority
 />
 
@@ -54,10 +55,26 @@ The product posture is source available, not contribution-led. The source repo
 has its own contribution guidance for people who need to inspect that project;
 this docs site is written as the product documentation surface.
 
-The default path is [Kind](./tutorials/first-kind-stack). [Lima](./tutorials/lima-walkthrough)
-and [Lima](./tutorials/lima-walkthrough) use the same staged platform shape
-but change the host runtime underneath it. The sample apps exist to prove the
-platform path rather than to be the main product.
+## Pick A Track First
+
+The repo brings up a local cluster in two separate ways. They share ideas and
+some tools, but no state, so choose one before you read further.
+
+| | Minimal | Full platform |
+| --- | --- | --- |
+| Lives in | `minimal/` | `kubernetes/kind` and `terraform/kubernetes` |
+| First command | `make -C minimal up` | `make -C kubernetes/kind prereqs` |
+| Built from | Plain YAML that Argo CD applies | OpenTofu stages `100` to `900`, then Argo CD |
+| Choose it to | Read a whole working platform in one sitting | Learn the stage ladder, IaC, Keycloak, self-hosted Git and the wider app set |
+| Start at | [Run the minimal cluster](./tutorials/first-minimal-cluster) | [Run the Kind stack](./tutorials/first-kind-stack) |
+
+[Minimal and full](./concepts/minimal) compares them in detail. Unless a page
+says "minimal", it describes the full platform.
+
+Within the full platform, the default path is
+[Kind](./tutorials/first-kind-stack). [Lima](./tutorials/lima-walkthrough) uses
+the same stage ladder on a VM. The sample apps exist to prove the platform path
+rather than to be the main product.
 
 This site treats the source repo's Makefiles, stage tfvars, shell entrypoints,
 and policy trees as the contract. Older research notes and implementation plans
@@ -69,14 +86,14 @@ that currently runs.
   lightSrc="/diagrams/generated/index-1-light.svg"
   darkSrc="/diagrams/generated/index-1-dark.svg"
   alt="Local platform flow from operator commands through runtime, IaC, platform core, GitOps, and applications"
-  width={850}
-  height={1760}
+  width={470}
+  height={1176}
 />
 
 <div className="platform-grid">
   <div className="platform-tile">
     <strong>Run it</strong>
-    <div>Use the Kind tutorial when you want the fastest route to a working local platform.</div>
+    <div>Use the minimal tutorial for a small cluster, or the Kind tutorial for the full platform.</div>
   </div>
   <div className="platform-tile">
     <strong>Inspect it</strong>
@@ -100,11 +117,11 @@ main operating concerns map to this repo like this:
 - **Application configuration management:** Helm values, chart conventions, app
   repos, and templated manifests show how app intent becomes Kubernetes objects.
 - **Infrastructure orchestration:** Make, shell scripts, Terragrunt/OpenTofu,
-  Kind, Lima, Lima, Cilium, Gateway API, and Argo CD assemble the platform in
+  Kind, Lima, Cilium, Gateway API, and Argo CD assemble the platform in
   explicit stages.
 - **Environment management:** The local stacks give repeatable environments for
-  learning and testing, with Kind as the default and Lima as alternate
-  host-runtime paths.
+  learning and testing, with Kind as the default and Lima as the
+  alternate host runtime.
 - **Deployment management:** Gitea and Argo CD demonstrate GitOps delivery
   rather than ad hoc `kubectl apply` workflows.
 - **Role-based access control:** Stage `900` now proves the local IDP journey
@@ -118,14 +135,15 @@ are regenerated from that source when the platform model changes.
 
 ## Where To Go
 
-- [Run the Kind stack](./tutorials/first-kind-stack) if this is your first local platform run.
+- [Compare minimal and full](./concepts/minimal) if you have not picked a track.
+- [Run the minimal cluster](./tutorials/first-minimal-cluster) for the small cluster built from plain YAML.
+- [Run the Kind stack](./tutorials/first-kind-stack) if this is your first run of the full platform.
 - [Pick a reader path](./concepts/reader-paths) if you want the experienced-engineer TLDR or a beginner route.
 - [Read the contracts](./reference/contracts) before changing Makefiles, stage defaults, GitOps, identity, routes, policy, or docs assets.
 - [Check the footguns](./operations/footguns) before debugging a failed apply or smoke check.
 - [Choose a learning journey](./journeys) if you want to learn one platform capability at a time.
 - [Use the full Kind walkthrough](./tutorials/kind-walkthrough) for the reference stack details.
-- [Use the Lima walkthrough](./tutorials/lima-walkthrough) or [Lima walkthrough](./tutorials/lima-walkthrough) when you are changing host runtimes.
-- [Use the SD-WAN Lima lab](./tutorials/sd-wan-lima-walkthrough) for the separate overlapping-address teaching lab.
+- [Use the Lima walkthrough](./tutorials/lima-walkthrough) when you need the VM-backed runtime.
 - [Build and use containers](./tutorials/container-workflow) when you are working on images or compose flows.
 - [Read the mental model](./concepts/mental-model) before changing the repo structure.
 - [Compare platform pathways](./concepts/platform-pathways) before enabling heavier observability or identity options.
@@ -133,7 +151,6 @@ are regenerated from that source when the platform model changes.
 - [Use the daily loop](./operations/daily-loop) when you already have a stack and need practical commands.
 - [Read hardening choices](./security/hardening-choices) before changing exposure, policy, or container runtime settings.
 - [Check the command reference](./reference/commands) when you know the task but not the exact target.
-- [Use the source cleanup plan](./reference/source-repo-cleanup-plan) for the follow-up pruning pass in `platform`.
 
 <Callout type="warning">
   The stack binds operator-facing services to localhost by default. Treat any

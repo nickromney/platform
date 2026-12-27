@@ -75,10 +75,14 @@ The stage ladder is cumulative:
 | If you want... | Go here | First command |
 | --- | --- | --- |
 | The reference local Kubernetes workflow | [`kubernetes/kind`](kubernetes/kind) | `make -C kubernetes/kind help` |
+| A much smaller cluster from plain YAML, with no stages or Terraform | [`minimal`](minimal) | `make -C minimal up` |
 | Best-effort Lima VM workflow, validated on demand | [`kubernetes/lima`](kubernetes/lima) | `make -C kubernetes/lima help` |
 | App and frontend work | [`apps`](apps) | `make -C apps help` |
 | Docker Compose experiments | [`docker/compose`](docker/compose) | `make -C docker/compose help` |
 | AKS-shaped Kind to external AI Foundry experiment | [`experiments/kind-aks-ai-foundry`](experiments/kind-aks-ai-foundry) | `make -C experiments/kind-aks-ai-foundry help` |
+
+[`minimal`](minimal) is separate from the staged platform. Compare them in
+[`sites/docs/content/concepts/minimal.mdx`](sites/docs/content/concepts/minimal.mdx).
 
 Kind is the reference substrate for this repository. Lima remains available as
 a best-effort path and is validated on demand rather than as the default local

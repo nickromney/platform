@@ -7,10 +7,10 @@ const meta = {
     type: 'page',
     title: 'Tutorials',
     items: {
+      'first-minimal-cluster': 'Run the minimal cluster',
       'first-kind-stack': 'Run the Kind stack',
       'kind-walkthrough': 'Kind full walkthrough',
       'lima-walkthrough': 'Lima full walkthrough',
-      'sd-wan-lima-walkthrough': 'SD-WAN Lima lab',
       'container-workflow': 'Build and use containers',
       'first-app-loop': 'Run an app locally'
     }
@@ -28,7 +28,6 @@ const meta = {
       'gitea-version-control': 'Learn Gitea',
       'sso-dex-keycloak': 'Learn SSO with Dex and Keycloak',
       'apis-apim-simulator': 'Learn APIs with APIM simulator',
-      'self-hosted-ai-sentiment': 'Learn self-hosted AI',
       gaps: 'Closure index'
     }
   },
@@ -37,6 +36,7 @@ const meta = {
     title: 'Concepts',
     items: {
       'mental-model': 'Mental model',
+      minimal: 'Minimal and full',
       'stage-ladder': 'Stage ladder',
       'reader-paths': 'Reader paths',
       'iac-boundaries': 'IaC boundaries',
@@ -55,6 +55,7 @@ const meta = {
     items: {
       prerequisites: 'Prerequisites',
       'tooling-requirements': 'Tooling requirements',
+      minimal: 'Run and maintain minimal',
       'daily-loop': 'Daily loop',
       'guided-workflows': 'Guided workflows',
       'health-and-urls': 'Health and URLs',
@@ -92,10 +93,10 @@ const meta = {
     title: 'Reference',
     items: {
       commands: 'Commands',
+      minimal: 'Minimal reference',
       contracts: 'Contracts',
       'shell-scripts': 'Shell scripts',
       makefiles: 'Makefiles',
-      'source-repo-cleanup-plan': 'Source cleanup plan',
       'repository-map': 'Repository map',
       glossary: 'Glossary'
     }

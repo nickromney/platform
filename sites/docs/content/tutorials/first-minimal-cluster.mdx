@@ -1,0 +1,155 @@
+---
+title: Run The Minimal Cluster
+description: Go from a clone to a working minimal cluster and a passing smoke test.
+---
+
+# Run The Minimal Cluster
+
+At the end of this tutorial you have a kind cluster called `platform-min`, a set
+of web interfaces you can sign in to, and a smoke test that passes against them.
+
+If you have not decided between this and the full platform, read
+[Minimal and full](../concepts/minimal) first.
+
+## Before You Start
+
+You need Docker running, and these commands on your `PATH`:
+
+```text
+docker kind kubectl helm mkcert yq jq git curl perl shasum
+```
+
+`yq` is the Go version by Mike Farah. There is no prerequisites target, so check
+for the tools yourself:
+
+```bash
+for tool in docker kind kubectl helm mkcert yq jq git curl perl shasum; do
+  command -v "$tool" >/dev/null || echo "missing: $tool"
+done
+docker buildx version
+```
+
+Three more things have to be true:
+
+- **Port 443 is free on `127.0.0.1`.** The Kind stack uses it too, so stop that
+  first with `make -C kubernetes/kind stop-kind`.
+- **You are online.** The first run downloads charts and images. The host names end
+  in `sslip.io`, a public DNS service that resolves them to `127.0.0.1`.
+- **The node is ARM.** If yours is not, change one line before you start; see
+  [Argo Rollouts on an AMD64 machine](../operations/minimal#argo-rollouts-on-an-amd64-machine).
+
+## 1. Clone The Repo
+
+```bash
+git clone https://github.com/nickromney/platform.git
+cd platform
+```
+
+## 2. Trust A Local Certificate Authority
+
+The gateway serves certificates signed by your own mkcert authority. Install it
+once per machine:
+
+```bash
+mkcert -install
+```
+
+## 3. Sign In For The Hardened Images
+
+Many images come from Docker Hardened Images, which need a Docker Hub account:
+
+```bash
+docker login dhi.io
+```
+
+The images are copied to a registry on your machine. Your login is never given to
+the cluster.
+
+## 4. Create The Cluster
+
+```bash
+make -C minimal up
+```
+
+This builds the sample app, creates the cluster, installs Cilium and Argo CD, and
+points Argo CD at a snapshot of your clone. It is safe to run again if it stops
+part-way.
+
+<Callout type="warning">
+  `up` finishes before the cluster is ready. It returns once Argo CD has its first
+  application, and Argo CD then installs everything else.
+</Callout>
+
+## 5. Wait For Argo CD
+
+```bash
+make -C minimal status
+```
+
+Repeat until every row says `Synced` and `Healthy`. Failures on the way are
+expected: an application that needs another one's definitions fails, waits, and
+tries again.
+
+## 6. Run The Smoke Test
+
+```bash
+make -C minimal smoke
+```
+
+Each line starts with `ok` or `FAIL`, and the command exits with an error if
+anything failed. A pass means that:
+
+- every application has settled
+- every interface asks for a sign-in and opens after one
+- Subnetcalc answers in dev and UAT, and neither can reach the other
+- the Kubernetes API gives the admin and the viewer different rights
+- a pod with no policy of its own can reach nothing useful
+
+If a line fails, see
+[When something goes wrong](../operations/minimal#when-something-goes-wrong).
+
+## 7. Look Around
+
+| Open | What it shows |
+| --- | --- |
+| `https://argocd.admin.127.0.0.1.sslip.io` | Every application and where it came from |
+| `https://grafana.admin.127.0.0.1.sslip.io` | Dashboards, metrics, and logs |
+| `https://hubble.admin.127.0.0.1.sslip.io` | Live network flows |
+| `https://kyverno.admin.127.0.0.1.sslip.io` | Policy reports |
+| `https://subnetcalc.dev.127.0.0.1.sslip.io` | The sample app |
+
+Sign in as `demo@admin.test` or `demo@viewer.test`. Their throwaway passwords are
+in the comments of `minimal/values/dex.yaml`.
+
+To use `kubectl`, point it at the cluster's own kubeconfig:
+
+```bash
+export KUBECONFIG="$PWD/minimal/.state/kubeconfig"
+kubectl get pods -A
+```
+
+## 8. Change Something
+
+Edit a file under `minimal/manifests/` or `minimal/values/`, then publish your
+working tree. You do not need to commit:
+
+```bash
+make -C minimal push
+make -C minimal status
+```
+
+## 9. Stop
+
+```bash
+make -C minimal down
+```
+
+This deletes the cluster and keeps the image caches, so the next `up` downloads
+far less.
+
+## Related Pages
+
+- [Minimal and full](../concepts/minimal)
+- [Run and maintain minimal](../operations/minimal)
+- [Minimal reference](../reference/minimal)
+- [Run the Kind stack](./first-kind-stack)

@@ -1,0 +1,54 @@
+# Source diagram for content/concepts/minimal.mdx.
+# @light public/diagrams/generated/concepts-minimal-1-light.svg
+# @dark public/diagrams/generated/concepts-minimal-1-dark.svg
+# @layout elk
+# @pad 64
+
+direction: down
+style.fill: transparent
+
+make: {
+  label: "make -C minimal\nkind cluster\nlocal registry"
+  width: 340
+  height: 116
+  style.font-size: 20
+  style.border-radius: 10
+}
+
+helm: {
+  label: "Helm installs two charts\nCilium\nArgo CD"
+  width: 340
+  height: 116
+  style.font-size: 20
+  style.border-radius: 10
+}
+
+git: {
+  label: "In-cluster git server\nsnapshot of your\nworking tree"
+  width: 340
+  height: 116
+  style.font-size: 20
+  style.border-radius: 10
+}
+
+argo: {
+  label: "Argo CD\nreads the snapshot\nretries until settled"
+  width: 340
+  height: 116
+  style.font-size: 20
+  style.border-radius: 10
+}
+
+apps: {
+  label: "Applications\nDex, policy, observability,\nGitea, Subnetcalc"
+  width: 340
+  height: 116
+  style.font-size: 20
+  style.border-radius: 10
+}
+
+make -> helm
+make -> git
+helm -> argo
+git -> argo
+argo -> apps
