@@ -398,6 +398,7 @@ render-operator-overrides:
 ensure-image-cache:
 	@CACHE_PUSH_HOST="$(KIND_LOCAL_IMAGE_CACHE_PUSH_HOST)" \
 	CACHE_CONTAINER_NAME="platform-local-image-cache" \
+	CACHE_NODE_NETWORK="$${KIND_DOCKER_NETWORK:-kind}" \
 	"$(ENSURE_LOCAL_IMAGE_CACHE)" $(READONLY_MODE_FLAG)
 
 .PHONY: sync-image-cache

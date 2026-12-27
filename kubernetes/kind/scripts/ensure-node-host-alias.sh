@@ -82,8 +82,9 @@ if [[ -z "${nodes}" ]]; then
   exit 0
 fi
 
-# Only the IPv4 gateway is useful here: the registry publishes on 0.0.0.0, and
-# a dual-stack kind network reports the IPv6 gateway first.
+# Only the IPv4 gateway is useful here: ensure-local-image-cache.sh publishes the
+# registry on it for the nodes, and a dual-stack kind network reports the IPv6
+# gateway first.
 gateway="$(docker network inspect "${DOCKER_NETWORK}" \
   -f '{{range .IPAM.Config}}{{.Gateway}}{{"\n"}}{{end}}' 2>/dev/null |
   grep -E '^[0-9]+\.' | head -n 1 || true)"

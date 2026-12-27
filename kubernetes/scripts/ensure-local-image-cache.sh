@@ -14,9 +14,29 @@ ok() {
   echo "OK   $*"
 }
 
-cache_push_host="${CACHE_PUSH_HOST:-127.0.0.1:5002}"
+# An IPv6 address may come with or without its brackets.
+cache_bind_address="${CACHE_BIND_ADDRESS:-}"
+cache_bind_address="${cache_bind_address#\[}"
+cache_bind_address="${cache_bind_address%\]}"
+
+is_wildcard() { [[ "$1" == "0.0.0.0" || "$1" == "::" || -z "$1" ]]; }
+
+# Where this script and the image builders reach the registry. It has to be an
+# address the registry is published on, so it follows CACHE_BIND_ADDRESS.
+default_push_host() {
+  if is_wildcard "${cache_bind_address}"; then
+    echo "127.0.0.1:5002"
+  elif [[ "${cache_bind_address}" == *:* ]]; then
+    echo "[${cache_bind_address}]:5002"
+  else
+    echo "${cache_bind_address}:5002"
+  fi
+}
+
+cache_push_host="${CACHE_PUSH_HOST:-$(default_push_host)}"
 cache_container_name="${CACHE_CONTAINER_NAME:-platform-local-image-cache}"
 cache_container_image="${CACHE_CONTAINER_IMAGE:-registry:2}"
+cache_node_network="${CACHE_NODE_NETWORK:-}"
 port="${cache_push_host##*:}"
 
 # A named volume rather than the anonymous one registry:2 declares. Anonymous
@@ -41,6 +61,21 @@ Usage: ${0##*/} [--dry-run] [--execute]
 
 Ensures the local Docker registry cache container exists and is reachable.
 
+The registry has no login, so it is published only on addresses that belong to
+this machine: loopback under Docker Desktop, and with any other daemon loopback
+plus the IPv4 gateways of Docker's default bridge and of CACHE_NODE_NETWORK,
+which is where containers find the host. A container that an earlier run
+published differently is replaced; its images are in a named volume and stay.
+
+Environment:
+  CACHE_PUSH_HOST     host:port used to reach the registry. Default
+                      127.0.0.1:5002, or CACHE_BIND_ADDRESS:5002 when that is a
+                      single address.
+  CACHE_BIND_ADDRESS  The one IP address to publish on instead. 0.0.0.0 opens
+                      the registry to the network.
+  CACHE_NODE_NETWORK  Docker network the cluster nodes are on, created if it is
+                      missing. "make -C kubernetes/kind" sets it to kind.
+
 $(shell_cli_standard_options)
 EOF
 }
@@ -50,46 +85,109 @@ shell_cli_handle_standard_no_args usage "would ensure the local image cache ${ca
 command -v curl >/dev/null 2>&1 || fail "curl not found in PATH"
 command -v docker >/dev/null 2>&1 || fail "docker not found in PATH"
 
-if ! docker info >/dev/null 2>&1; then
-  fail "docker daemon not reachable"
-fi
+validate_addresses() {
+  local push_name="${cache_push_host%:*}"
 
-if curl -fsS "http://${cache_push_host}/v2/" >/dev/null 2>&1; then
+  [[ "${cache_push_host}" == *:* && "${port}" =~ ^[0-9]{1,5}$ ]] ||
+    fail "CACHE_PUSH_HOST must be host:port, got '${cache_push_host}'"
+  is_wildcard "${cache_bind_address}" && return 0
+  [[ "${cache_bind_address}" =~ ^[0-9]+(\.[0-9]+){3}$ || "${cache_bind_address}" =~ ^[0-9a-fA-F:.]*:[0-9a-fA-F.]*:[0-9a-fA-F:.]*$ ]] ||
+    fail "CACHE_BIND_ADDRESS must be an IP address, got '${cache_bind_address}'"
+
+  # A name can resolve to anything, so only an address can be told apart.
+  push_name="${push_name#\[}"
+  push_name="${push_name%\]}"
+  [[ "${push_name}" == "localhost" ]] && push_name="127.0.0.1"
+  if [[ "${push_name}" =~ ^[0-9.]+$ || "${push_name}" == *:* ]] && [[ "${push_name}" != "${cache_bind_address}" ]]; then
+    fail "CACHE_PUSH_HOST ${cache_push_host} is not reachable when the registry is published on ${cache_bind_address} only; set CACHE_PUSH_HOST=$(default_push_host) or leave it unset"
+  fi
+}
+
+registry_answers() { curl -fsS "http://${cache_push_host}/v2/" >/dev/null 2>&1; }
+
+ipv4_gateway() {
+  docker network inspect "$1" -f '{{range .IPAM.Config}}{{.Gateway}}{{"\n"}}{{end}}' 2>/dev/null |
+    grep -E '^[0-9]+\.' | head -n 1 || true
+}
+
+# The addresses to publish on, one per line.
+bind_addresses() {
+  local docker_os gateway
+
+  if [[ -n "${cache_bind_address}" ]]; then
+    echo "${cache_bind_address}"
+    return
+  fi
+
+  docker_os="$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" || docker_os=""
+  [[ -n "${docker_os}" ]] ||
+    fail "docker did not say which system it runs on, so the safe address to publish on is unknown; retry, or set CACHE_BIND_ADDRESS"
+
+  echo "127.0.0.1"
+  # Docker Desktop forwards host.docker.internal to the host's loopback.
+  [[ "${docker_os}" == "Docker Desktop" ]] && return
+
+  gateway="$(ipv4_gateway bridge)"
+  [[ -z "${gateway}" ]] || echo "${gateway}"
+  [[ -n "${cache_node_network}" ]] || return 0
+  if ! docker network inspect "${cache_node_network}" >/dev/null 2>&1; then
+    # What kind itself creates on a host without IPv6; kind uses it as it is.
+    docker network create -d bridge -o com.docker.network.bridge.enable_ip_masquerade=true \
+      "${cache_node_network}" >/dev/null || fail "could not create the docker network ${cache_node_network}"
+  fi
+  gateway="$(ipv4_gateway "${cache_node_network}")"
+  [[ -n "${gateway}" ]] || fail "the docker network ${cache_node_network} has no IPv4 gateway for the nodes to reach the registry on"
+  echo "${gateway}"
+}
+
+# Succeeds unless our own container is published on the wrong addresses.
+published_as_wanted() {
+  local published address
+
+  published="$(docker container inspect \
+    -f '{{if .State.Running}}{{range .HostConfig.PortBindings}}{{range .}}[{{.HostIp}}]{{"\n"}}{{end}}{{end}}{{end}}' \
+    "${cache_container_name}" 2>/dev/null)" || return 0
+  # Stopped: whatever answers is some other registry.
+  [[ -n "${published}" ]] || return 0
+  while IFS= read -r address; do
+    grep -Fqx "[${address}]" <<<"${published}" || return 1
+  done <<<"${wanted}"
+  is_wildcard "${cache_bind_address:-unset}" || ! grep -Eqx '\[(0\.0\.0\.0|::)?\]' <<<"${published}"
+}
+
+validate_addresses
+docker info >/dev/null 2>&1 || fail "docker daemon not reachable"
+wanted="$(bind_addresses)"
+wanted="$(awk '!seen[$0]++' <<<"${wanted}")"
+
+if registry_answers && published_as_wanted; then
   ok "image cache available at http://${cache_push_host}/v2/"
   exit 0
 fi
 
+docker rm -f "${cache_container_name}" >/dev/null 2>&1 || true
 if lsof -nP -iTCP:"${port}" -sTCP:LISTEN >/dev/null 2>&1; then
   fail "port ${port} is already in use and is not responding as a registry cache at http://${cache_push_host}/v2/"
 fi
-
-# The registry has no authentication, so publish it on loopback where the
-# cluster can still reach it there: Docker Desktop forwards host.docker.internal
-# to the host's loopback. Docker Engine does not, and kind nodes use the kind
-# network's gateway address instead, so it keeps the wildcard bind.
-cache_bind_address="${CACHE_BIND_ADDRESS:-}"
-if [[ -z "${cache_bind_address}" ]]; then
-  if [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == "Docker Desktop" ]]; then
-    cache_bind_address="127.0.0.1"
-  else
-    cache_bind_address="0.0.0.0"
-  fi
-fi
-
-docker rm -f "${cache_container_name}" >/dev/null 2>&1 || true
 docker volume create "${cache_volume_name}" >/dev/null 2>&1 || true
+
+publish_args=()
+while IFS= read -r address; do
+  [[ "${address}" == *:* ]] && address="[${address}]"
+  publish_args+=(-p "${address}:${port}:5000")
+done <<<"${wanted}"
 
 docker run -d \
   --name "${cache_container_name}" \
   --restart unless-stopped \
-  -p "${cache_bind_address}:${port}:5000" \
+  "${publish_args[@]}" \
   -v "${cache_volume_name}:/var/lib/registry" \
   -e "REGISTRY_HTTP_SECRET=${cache_http_secret}" \
   "${cache_container_image}" >/dev/null
 
 for _ in $(seq 1 20); do
-  if curl -fsS "http://${cache_push_host}/v2/" >/dev/null 2>&1; then
-    ok "started image cache ${cache_container_name} on ${cache_push_host}"
+  if registry_answers; then
+    ok "started image cache ${cache_container_name} on ${cache_push_host}, published on $(paste -sd ' ' - <<<"${wanted}")"
     exit 0
   fi
   sleep 1

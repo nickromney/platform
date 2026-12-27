@@ -36,12 +36,16 @@ make -C kubernetes/kind build-local-workload-images
 make -C kubernetes/kind sync-image-cache
 ```
 
-Lima have equivalent helpers:
+Lima has equivalent helpers:
 
 ```bash
-make -C kubernetes/lima build-workload-images
+make -C kubernetes/lima ensure-image-cache
 make -C kubernetes/lima build-workload-images
 ```
+
+`ensure-image-cache` starts a registry with no login, published only on this
+machine's own addresses. `CACHE_BIND_ADDRESS` changes the address; run
+`kubernetes/scripts/ensure-local-image-cache.sh --help` for the rules.
 
 From stage `700+`, local workload images are part of the platform story because
 Gitea and Argo CD need concrete image references to reconcile.
@@ -57,7 +61,7 @@ docker build \
   -t platform-subnetcalc-api:local \
   apps/subnetcalc/app-go
 
-docker run --rm -e RUNTIME_ROLE=backend -p 8090:8080 platform-subnetcalc-api:local
+docker run --rm -e RUNTIME_ROLE=backend -p 127.0.0.1:8090:8080 platform-subnetcalc-api:local
 ```
 
 For the frontend role, use the same image with runtime configuration:
@@ -69,7 +73,7 @@ docker build \
   -t platform-subnetcalc-frontend:local \
   apps/subnetcalc/app-go
 
-docker run --rm -e RUNTIME_ROLE=frontend -e BACKEND_URL=http://host.docker.internal:8090 -p 8003:8080 platform-subnetcalc-frontend:local
+docker run --rm -e RUNTIME_ROLE=frontend -e BACKEND_URL=http://host.docker.internal:8090 -p 127.0.0.1:8003:8080 platform-subnetcalc-frontend:local
 ```
 
 ## Audit Builds

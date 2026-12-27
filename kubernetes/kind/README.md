@@ -198,6 +198,8 @@ Kind now also has an operator-facing image distribution knob. The default is the
 
 The registry path is intentionally the portable cache model. The same host-side registry can be reused by other targets; `kind` just consumes it through `host.docker.internal:5002`.
 
+The registry has no login, so `ensure-image-cache` publishes it only on this machine's own addresses: loopback under Docker Desktop, and loopback plus the Docker bridge and `kind` network gateways with any other daemon. It replaces a registry container that an earlier version opened to the network; the images are in a named volume and stay. If nodes cannot pull from it, `CACHE_BIND_ADDRESS=0.0.0.0 make -C kubernetes/kind ensure-image-cache` opens it to the network again. Any other `CACHE_BIND_ADDRESS` also needs `KIND_LOCAL_IMAGE_CACHE_PUSH_HOST=<address>:5002`. The addresses are tested against a fake Docker; image pulls by kind nodes, Lima guests, OrbStack, Colima and Docker Engine have not been tried since this changed.
+
 ### Local image signing
 
 Image signing is opt-in and disabled by default. To sign images built into the
