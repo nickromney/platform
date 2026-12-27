@@ -70,13 +70,17 @@ Current examples:
 | Workflow | Action | Pin | Release comment |
 | --- | --- | --- | --- |
 | `release.yml` | `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` | `v7.0.1` |
-| `release.yml` | `actions/setup-node` | `820762786026740c76f36085b0efc47a31fe5020` | `v7.0.0` |
+| `release.yml` | `actions/setup-node` | `8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce` | `v7.2.0` |
 
 That gives two useful properties:
 
 - the workflow does not silently move when a mutable tag changes
 - humans can still see the major/minor/patch release that was intentionally
   selected
+
+The npm packages that job runs are pinned too: `npm ci` installs them from
+`scripts/ci/release/package-lock.json`, with install scripts off, before the
+step that receives the GitHub token.
 
 The release workflow also requires `main` for publish mode and uses explicit
 permissions. The version guards no longer run in GitHub; run `make check-version` locally.

@@ -1,0 +1,19 @@
+{
+  "name": "platform-release-tools",
+  "private": true,
+  "description": "The packages .github/workflows/release.yml runs, held to exact versions by package-lock.json. semantic-release 26 needs Node 26; the workflow runs 22.",
+  "engines": {
+    "node": "^22.14.0 || >=24.10.0"
+  },
+  "dependencies": {
+    "@semantic-release/commit-analyzer": "13.0.1",
+    "@semantic-release/github": "12.0.11",
+    "@semantic-release/npm": "file:./unused-npm-plugin",
+    "@semantic-release/release-notes-generator": "14.1.1",
+    "conventional-changelog-conventionalcommits": "9.3.1",
+    "semantic-release": "25.0.9"
+  },
+  "overrides": {
+    "@semantic-release/npm": "$@semantic-release/npm"
+  }
+}

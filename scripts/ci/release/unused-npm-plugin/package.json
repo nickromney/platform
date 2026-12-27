@@ -1,0 +1,6 @@
+{
+  "name": "@semantic-release/npm",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Stands in for @semantic-release/npm, which .releaserc.json does not use. The real one bundles the npm CLI and its open tar and undici advisories."
+}

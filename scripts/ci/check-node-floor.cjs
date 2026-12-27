@@ -11,10 +11,8 @@ if (version.length !== 3 || version.some((part) => !Number.isInteger(part))) {
   process.exit(2);
 }
 
-const belowFloor = version.some((part, index) => {
-  if (part !== minimum[index]) return part < minimum[index];
-  return false;
-});
+const differs = version.findIndex((part, index) => part !== minimum[index]);
+const belowFloor = differs !== -1 && version[differs] < minimum[differs];
 
 if (belowFloor) {
   console.error(`Node.js ${version.join(".")} is below the required 22.23.4 floor`);
