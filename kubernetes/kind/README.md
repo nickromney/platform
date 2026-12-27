@@ -215,6 +215,11 @@ commit it. An image it cannot look up keeps its old digest and prints a warning.
 terraform/kubernetes/scripts/preload-images.sh --execute --pull-only --refresh-lock
 ```
 
+`make -C kubernetes/kind gitea-sync` works from the files that the last `apply`
+wrote to `terraform/kubernetes/.run/kind`: the operator facts, the render
+contract, and the deploy key. It stops before it changes anything when one is
+missing, unreadable, or for another cluster. Run an `apply` to write them again.
+
 Kind now also has an operator-facing image distribution knob. The default is the faster Docker Desktop path:
 
 - `KIND_IMAGE_DISTRIBUTION_MODE=registry` is the default. It disables `kind load`, disables the in-cluster Actions runner path, mirrors the hot image set into the shared host registry on `127.0.0.1:5002`, and points workload manifests at `host.docker.internal:5002/...`.
