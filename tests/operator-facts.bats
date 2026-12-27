@@ -200,8 +200,8 @@ CASES
 @test "no script keeps its own copy of the needed-by rules" {
   # Each rule names a component and what needs it on one line; written out
   # again, it drifts from locals.tf.
-  run grep -nE 'CERT_MANAGER.*(\|\||any).*GATEWAY_TLS|(OTEL_GATEWAY|PROMETHEUS).*\|\|.*VICTORIA_LOGS|SUBNET_?CALC.*&&.*APIM_GATEWAY' \
-    "${REPO_ROOT}"/terraform/kubernetes/scripts/*.sh
+  run git -C "${REPO_ROOT}" grep -niE 'CERT_MANAGER.*(\|\||any).*GATEWAY_TLS|(OTEL_GATEWAY|PROMETHEUS).*\|\|.*VICTORIA_LOGS|SUBNET_?CALC.*&&.*APIM_GATEWAY' \
+    -- '*.sh'
   echo "${output}"
   [ "${status}" -eq 1 ]
 }

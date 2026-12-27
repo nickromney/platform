@@ -39,6 +39,11 @@ image_selection_true() {
   [ "$(image_selection_value "$1")" = true ]
 }
 
+image_selection_apim() {
+  apim_simulator_effective "$(image_selection_value enable_apim_simulator)" \
+    "$(image_selection_value enable_app_repo_subnetcalc)" "$(image_selection_value enable_subnetcalc_apim_gateway)"
+}
+
 image_selection_enabled() {
   local category="$1" image_id="$2"
   if [ -z "${IMAGE_BUILD_TFVARS_FILES:-}" ]; then
@@ -49,7 +54,10 @@ image_selection_enabled() {
     # shellcheck source=/dev/null
     source "${REPO_ROOT}/terraform/kubernetes/scripts/tf-defaults.sh"
   fi
-  # Keep these dependencies aligned with terraform/kubernetes/locals.tf.
+  if ! declare -F apim_simulator_effective >/dev/null 2>&1; then
+    # shellcheck source=/dev/null
+    source "${REPO_ROOT}/terraform/kubernetes/scripts/operator-facts.sh"
+  fi
   if [ "${image_id}" = keycloak ]; then
     image_selection_true enable_sso
     return
@@ -60,14 +68,9 @@ image_selection_enabled() {
     platform:argo-rollouts-gatewayapi-plugin) image_selection_true enable_progressive_delivery ;;
     platform:idp-core) image_selection_true enable_sso ;;
     platform:platform-mcp|platform:auth-chat|platform:chatgpt-sim)
-      image_selection_true enable_sso && {
-        image_selection_true enable_apim_simulator ||
-        { image_selection_true enable_app_repo_subnetcalc && image_selection_true enable_subnetcalc_apim_gateway; } ||
-        image_selection_true enable_agentgateway_ai_gateway
-      } ;;
+      [ "$(mcp_platform_effective "$(image_selection_value enable_sso)" "$(image_selection_apim)" "$(image_selection_value enable_agentgateway_ai_gateway)")" = true ] ;;
     workload:subnetcalc-apim-simulator)
-      image_selection_true enable_apim_simulator ||
-        { image_selection_true enable_app_repo_subnetcalc && image_selection_true enable_subnetcalc_apim_gateway; } ;;
+      [ "$(image_selection_apim)" = true ] ;;
     workload:sentiment-*) image_selection_true enable_app_repo_sentiment ;;
     workload:subnetcalc-*) image_selection_true enable_app_repo_subnetcalc ;;
     *) echo "Unknown image selection: ${category}:${image_id}" >&2; return 1 ;;

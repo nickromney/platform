@@ -6,6 +6,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 INSTALL_HINTS="${REPO_ROOT}/scripts/install-tool-hints.sh"
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/terraform/kubernetes/scripts/operator-facts.sh"
 DEFAULT_STAGE_TFVARS="${REPO_ROOT}/kubernetes/kind/stages/900-sso.tfvars"
 ENSURE_PLAYWRIGHT_BROWSERS="${ENSURE_PLAYWRIGHT_BROWSERS:-${REPO_ROOT}/kubernetes/scripts/ensure-playwright-browsers.sh}"
 STAGE_TFVARS="${STAGE_TFVARS:-}"
@@ -269,7 +271,8 @@ SSO_E2E_ENABLE_MCP="${SSO_E2E_ENABLE_MCP:-true}"
 SSO_E2E_ENABLE_SENTIMENT="${SSO_E2E_ENABLE_SENTIMENT:-$(tfvar_bool enable_app_repo_sentiment true)}"
 SSO_E2E_ENABLE_SUBNETCALC="${SSO_E2E_ENABLE_SUBNETCALC:-$(tfvar_bool enable_app_repo_subnetcalc true)}"
 SSO_E2E_ENABLE_UAT_APPS="${SSO_E2E_ENABLE_UAT_APPS:-$(tfvar_bool enable_uat_apps true)}"
-SSO_E2E_ENABLE_APIM="${SSO_E2E_ENABLE_APIM:-$(tfvar_bool enable_apim_simulator true)}"
+# subnetcalc brings APIM with it, so the toggle alone does not say it is there.
+SSO_E2E_ENABLE_APIM="${SSO_E2E_ENABLE_APIM:-$(apim_simulator_effective "$(tfvar_bool enable_apim_simulator false)" "$(tfvar_bool enable_app_repo_subnetcalc true)" "$(tfvar_bool enable_subnetcalc_apim_gateway true)")}"
 SSO_E2E_ENABLE_GRAFANA="${SSO_E2E_ENABLE_GRAFANA:-$(tfvar_bool enable_grafana true)}"
 SSO_E2E_ENABLE_HUBBLE="${SSO_E2E_ENABLE_HUBBLE:-$(tfvar_bool enable_hubble true)}"
 # Exported so the native Playwright run sees every derived toggle. The native

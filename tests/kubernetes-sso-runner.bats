@@ -208,6 +208,24 @@ EOF_BUN
   done
 }
 
+@test "SSO E2E runner expects APIM when subnetcalc brings it" {
+  export PLATFORM_PLAYWRIGHT_MODE=docker
+  write_all_toggles_off_tfvars
+  sed -i.bak 's/^enable_app_repo_subnetcalc .*/enable_app_repo_subnetcalc = true/' "${STAGE_TFVARS_FILES}"
+
+  run "${SCRIPT}" --execute
+
+  [ "${status}" -eq 0 ]
+  grep -Fq -- '-e SSO_E2E_ENABLE_APIM=true' "${DOCKER_CALLS}"
+
+  printf 'enable_subnetcalc_apim_gateway = false\n' >>"${STAGE_TFVARS_FILES}"
+  : >"${DOCKER_CALLS}"
+  run "${SCRIPT}" --execute
+
+  [ "${status}" -eq 0 ]
+  grep -Fq -- '-e SSO_E2E_ENABLE_APIM=false' "${DOCKER_CALLS}"
+}
+
 @test "every toggle the Playwright harness reads reaches the docker run with the derived value" {
   export PLATFORM_PLAYWRIGHT_MODE=docker
   write_all_toggles_off_tfvars
