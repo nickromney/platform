@@ -5784,18 +5784,8 @@ PRELOAD_IMAGE_VARIANT_ONLY: dict[str, frozenset[str]] = {
         }
     ),
     "kubernetes/lima/preload-images.txt": frozenset({"quay.io/argoproj/argocd"}),
-    "kubernetes/docker-desktop/preload-images.txt": frozenset({"quay.io/argoproj/argocd", "dhi.io/prometheus"}),
+    "kubernetes/docker-desktop/preload-images.txt": frozenset({"quay.io/argoproj/argocd"}),
 }
-
-# Drift that exists today and needs a registry to fix (a digest for the lock).
-# Each line is held to still being true, so it has to be deleted in the change
-# that fixes it.
-PRELOAD_IMAGE_KNOWN_DRIFT: frozenset[str] = frozenset(
-    {
-        "preload-images.linux-arm64.lock has no row for dhi.io/prometheus:3.12.0-debian13",
-    }
-)
-
 
 def preload_image_refs(repo_root: Path, relative_path: str) -> frozenset[str]:
     text = (repo_root / relative_path).read_text(encoding="utf-8")
@@ -5803,11 +5793,11 @@ def preload_image_refs(repo_root: Path, relative_path: str) -> frozenset[str]:
 
 
 def preload_image_repository(image_ref: str) -> str:
-    return re.sub(r"(@.*|:[^/:]*)$", "", image_ref)
+    return re.sub(r":[^/:]*$", "", image_ref.partition("@")[0])
 
 
 def preload_image_drift(repo_root: Path) -> frozenset[str]:
-    """Where the three lists, the digest lock and the Playwright pin disagree."""
+    """Where the three lists, the digest lock and the Playwright pin disagree, and lock rows with no digest."""
     lists = {path: preload_image_refs(repo_root, path) for path in preload_image_snapshot_files()}
     shared = frozenset.intersection(*lists.values())
     listed = frozenset.union(*lists.values())
@@ -5819,7 +5809,14 @@ def preload_image_drift(repo_root: Path) -> frozenset[str]:
             found.add(f"{path} differs from the other lists in {repository}, which PRELOAD_IMAGE_VARIANT_ONLY does not say")
 
     lock_text = (repo_root / PRELOAD_IMAGE_LOCK_FILE).read_text(encoding="utf-8")
-    locked = frozenset(line.split("\t")[0] for line in lock_text.splitlines() if line.strip())
+    rows = [line.partition("\t")[::2] for line in lock_text.splitlines() if line.strip()]
+    locked = frozenset(ref for ref, _ in rows)
+    found.update(
+        f"preload-images.linux-arm64.lock does not pin {ref} to a digest of its own repository"
+        for ref, pinned in rows
+        if not re.fullmatch(re.escape(preload_image_repository(ref)) + r"@sha256:[0-9a-f]{64}", pinned)
+    )
+    found.update(f"preload-images.linux-arm64.lock has more than one row for {ref}" for ref in locked if [r for r, _ in rows].count(ref) > 1)
     found.update(f"preload-images.linux-arm64.lock has no row for {ref}" for ref in listed - locked)
     found.update(f"preload-images.linux-arm64.lock has a row for {ref}, which no list holds" for ref in locked - listed)
 
@@ -5829,13 +5826,6 @@ def preload_image_drift(repo_root: Path) -> frozenset[str]:
     if playwright not in listed:
         found.add(f"preload lists do not hold {playwright}, the playwright-core pin of tests/kubernetes/sso")
     return frozenset(found)
-
-
-def preload_image_drift_violations(repo_root: Path) -> tuple[str, ...]:
-    """Drift that is not known, and known drift that is no longer there."""
-    drift = preload_image_drift(repo_root)
-    fixed = [f"PRELOAD_IMAGE_KNOWN_DRIFT still lists: {line}" for line in PRELOAD_IMAGE_KNOWN_DRIFT - drift]
-    return tuple(sorted(drift - PRELOAD_IMAGE_KNOWN_DRIFT) + sorted(fixed))
 
 
 def preload_image_artifact_contract_violations(repo_root: Path) -> tuple[str, ...]:
@@ -5861,7 +5851,7 @@ def preload_image_artifact_contract_violations(repo_root: Path) -> tuple[str, ..
         if f"{image_ref}\t" in lock_file:
             violations.append(f"preload-images.linux-arm64.lock should not include retired {image_ref}")
 
-    violations.extend(preload_image_drift_violations(repo_root))
+    violations.extend(sorted(preload_image_drift(repo_root)))
     return tuple(violations)
 
 

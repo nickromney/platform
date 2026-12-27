@@ -1425,13 +1425,13 @@ preload_drift_after() {
 import os
 from pathlib import Path
 
-from tests.app_contracts import preload_image_drift_violations
+from tests.app_contracts import preload_image_drift
 
-print("\n".join(preload_image_drift_violations(Path(os.environ["PRELOAD_COPY"]))) or "none")
+print("\n".join(sorted(preload_image_drift(Path(os.environ["PRELOAD_COPY"])))) or "none")
 PY
 }
 
-@test "preload image lists, the digest lock and the Playwright pin agree, bar the known drift" {
+@test "preload image lists, the digest lock and the Playwright pin agree" {
   run preload_drift_after
   [ "${status}" -eq 0 ]
   [ "${output}" = "none" ]
@@ -1456,12 +1456,18 @@ PY
   [ "${output}" = "preload lists do not hold mcr.microsoft.com/playwright:v99.0.0-noble, the playwright-core pin of tests/kubernetes/sso" ]
 }
 
-@test "known preload image drift has to be deleted once it is fixed" {
-  run preload_drift_after \
-    'terraform/kubernetes/scripts/preload-images.linux-arm64.lock:s|^dhi.io/prometheus-config-reloader:.*|&\
-dhi.io/prometheus:3.12.0-debian13	-|'
-  [ "${status}" -eq 0 ]
-  [ "${output}" = "PRELOAD_IMAGE_KNOWN_DRIFT still lists: preload-images.linux-arm64.lock has no row for dhi.io/prometheus:3.12.0-debian13" ]
+@test "a lock row that does not pin its own image to a digest is reported" {
+  local lock=terraform/kubernetes/scripts/preload-images.linux-arm64.lock row
+  for row in '-' '' 'gitea/act_runner:0.4.1' 'gitea/act_runner@sha256:abc' \
+    "docker.io/other@sha256:$(printf 'a%.0s' {1..64})"; do
+    run preload_drift_after "${lock}:s#^\\(gitea/act_runner:[^	]*\\)	.*#\\1	${row}#"
+    [[ "${output}" == "preload-images.linux-arm64.lock does not pin gitea/act_runner:"*" to a digest of its own repository" ]] ||
+      { echo "row '${row}' gave: ${output}"; false; }
+  done
+
+  run preload_drift_after "${lock}:s#^gitea/act_runner:.*#&\\
+&#"
+  [[ "${output}" == "preload-images.linux-arm64.lock has more than one row for gitea/act_runner:"* ]]
 }
 
 @test "app runtime tests share preload image artifact helpers" {

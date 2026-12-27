@@ -37,7 +37,6 @@ quay.io/jetstack/cert-manager-startupapicheck:v1.22.0
 
 # --- Prometheus (chart 31.3.1) ---
 quay.io/prometheus/prometheus:v3.17.0
-dhi.io/prometheus:3.12.0-debian13
 dhi.io/prometheus-config-reloader:0.89.0-debian13
 dhi.io/alertmanager:0.31.1-debian13
 dhi.io/kube-state-metrics:2.18.0-debian13

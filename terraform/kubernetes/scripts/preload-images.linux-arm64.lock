@@ -3,10 +3,10 @@ quay.io/cilium/operator-generic:v1.20.6	quay.io/cilium/operator-generic@sha256:3
 quay.io/cilium/hubble-relay:v1.20.6	quay.io/cilium/hubble-relay@sha256:58b0c67f46cb125617479f9e310381a7bfd39f0e78b744dd645b2109b1690a82
 quay.io/cilium/hubble-ui-backend:v0.13.7	quay.io/cilium/hubble-ui-backend@sha256:69dfd03fbfbee0c59076ec7e14007139ec55bfd11447b370c2a9c229e9d6569e
 quay.io/cilium/hubble-ui:v0.13.7	quay.io/cilium/hubble-ui@sha256:d63804d735c6d8dd2281fceca4da6b2912188d8639dcec39d64a35e03d0cc530
-dhi.io/argocd:3.6.7-debian13	-
+dhi.io/argocd:3.6.7-debian13	dhi.io/argocd@sha256:7c1184504bf82088d2b0c6104ebd000b7f1639748509c09f4ba3dae24793eecc
 quay.io/argoproj/argocd:v3.6.7	quay.io/argoproj/argocd@sha256:c98105d4e094448ae00ecc7f0309ee9a16886e15201a3ca4c4ffd12f05899af7
 ecr-public.aws.com/docker/library/redis:8.6.4-alpine	ecr-public.aws.com/docker/library/redis@sha256:2cc044fc5a07c9b701f8f1255a309ae9ad7856e694ac03513bf3648c01e40763
-ecr-public.aws.com/docker/library/redis:8.12.2-alpine	-
+ecr-public.aws.com/docker/library/redis:8.12.2-alpine	ecr-public.aws.com/docker/library/redis@sha256:7477cffdefe5e4f27fc5ed5856e1a67c0e8748c31b0913c91d5012184c7acbb6
 docker.gitea.com/gitea:28.5.0-rootless	docker.gitea.com/gitea@sha256:7d066961a9a3571a5615aa749bce46abdb2322f0509588da0ef71f0c04ac836e
 dhi.io/kyverno:1.18.2-debian13	dhi.io/kyverno@sha256:e862b6ac034b4739470bdd592a78e7efa5249b0878f56ac6e1950af7eb538c8b
 dhi.io/kyverno-init:1.18.2-debian13	dhi.io/kyverno-init@sha256:6b78b2c0761d39cff22e164a4b55203d8913e6060d68025a18e7901badce71b9
@@ -41,11 +41,11 @@ gitea/act_runner:0.4.1	gitea/act_runner@sha256:56cc968b104b34c72bf7a564d78b60fb2
 kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5	kindest/node@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 ghcr.io/astral-sh/uv:0.14.0	ghcr.io/astral-sh/uv@sha256:87b9e2ccf4ce89f36c3f9496cfb3e35aebc42d7900b720a87b577fd5449ca048
 dhi.io/golang:1.26-alpine3.23-dev	dhi.io/golang@sha256:aeba0e2205fc55b73ffbdb58087808669de28edadcb14775fd0b2d9de1f23e17
-dhi.io/static:20261020-alpine3.23	-
+dhi.io/static:20261020-alpine3.23	dhi.io/static@sha256:d711b80e427b6455290babcc1e2901aade135fdf014669a04f7021e557d87ea8
 dhi.io/node:22.23.4-debian13	dhi.io/node@sha256:1facd2063516cabc3ce60e53bb6d73b883be14709ec980264a6f85de95d2c0ad
 dhi.io/python:3.13-debian13	dhi.io/python@sha256:22f91f216bf66293dd8678f3e04041dd8847fb6781f093c653e3787edc055cea
 dhi.io/python:3.13-debian13-dev	dhi.io/python@sha256:7da542a1bb18a4bbbf63b1aa2212804cf6c4bc8527a6b3f0fd5a40063a50252b
 python:3.13-slim	python@sha256:8c5de2243cba89f49a93e05cacb78e27058bcaa69c148baac127005da03af39e
-dhi.io/nginx:1.31.11-debian13	-
+dhi.io/nginx:1.31.11-debian13	dhi.io/nginx@sha256:1a9c945cd0a64ac52cadb12bddc4208dba0b7f6e6b0376840c7fd35d6c7fac70
 docker.io/curlimages/curl:8.24.0	docker.io/curlimages/curl@sha256:6ab52666d9ec2bf44b2606df38f6fc07004004211c1bb2fa337665ae84582564
 curlimages/curl:8.24.0	curlimages/curl@sha256:6ab52666d9ec2bf44b2606df38f6fc07004004211c1bb2fa337665ae84582564

@@ -768,10 +768,26 @@ default_lock_file_for_platform() {
   echo "${SCRIPT_DIR}/preload-images.${plat}.lock"
 }
 
+# The variants share one lock file, so refreshing it for a variant's list covers
+# every variant's images, whatever features this run has turned off. A list from
+# anywhere else gets a lock of its own images.
+images_to_lock() {
+  local shipped="${REPO_ROOT}/kubernetes"
+
+  if [[ "${IMAGE_LIST}" -ef "${shipped}/kind/preload-images.txt" ||
+    "${IMAGE_LIST}" -ef "${shipped}/lima/preload-images.txt" ||
+    "${IMAGE_LIST}" -ef "${shipped}/docker-desktop/preload-images.txt" ]]; then
+    { printf '%s\n' "${images}"; cat "${shipped}"/*/preload-images.txt; } |
+      sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | awk 'NF && !/^#/ && !seen[$0]++'
+    return
+  fi
+  printf '%s\n' "${images}"
+}
+
 generate_lock_file() {
   local out="$1"
   local tmp
-  local explicit_digest digest repo
+  local explicit_digest digest repo locked
   require_cmd jq
   tmp="$(mktemp)"
 
@@ -787,13 +803,20 @@ generate_lock_file() {
 
     digest="$(resolve_platform_digest "$img" 2>/dev/null || true)"
     if [[ -z "$digest" ]]; then
+      # dhi.io needs a login, so a refresh without one must not lose a digest.
+      locked="$(awk -F '\t' -v img="$img" '$1 == img { print $2; exit }' "$out" 2>/dev/null || true)"
+      if [[ "$locked" == *@sha256:* ]]; then
+        echo "  WARN    unable to resolve digest for $img ($TARGET_PLATFORM); keeping the locked one" >&2
+        printf '%s\t%s\n' "$img" "$locked" >>"$tmp"
+        continue
+      fi
       echo "  WARN    unable to resolve digest for $img ($TARGET_PLATFORM); will fall back to docker pull --platform" >&2
       printf '%s\t-\n' "$img" >>"$tmp"
       continue
     fi
     repo="$(image_repo_no_tag "$img")"
     printf '%s\t%s@%s\n' "$img" "$repo" "$digest" >>"$tmp"
-  done <<< "$images"
+  done < <(images_to_lock)
 
   mv -f "$tmp" "$out"
 }

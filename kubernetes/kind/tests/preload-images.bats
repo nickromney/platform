@@ -196,6 +196,43 @@ EOF
   [[ "${output}" != *"unexpected"* ]]
 }
 
+@test "preload-images refresh-lock covers every variant and keeps a digest it cannot read" {
+  local stub_bin="${BATS_TEST_TMPDIR}/bin" temp_root="${BATS_TEST_TMPDIR}/repo" variant
+  local lock_file="${BATS_TEST_TMPDIR}/preload.lock"
+  local old new
+  old="sha256:$(printf 'a%.0s' {1..64})"
+  new="sha256:$(printf 'b%.0s' {1..64})"
+  mkdir -p "${stub_bin}" "${temp_root}/scripts/lib"
+  ln -s "${REPO_ROOT}/scripts/lib/shell-cli.sh" "${REPO_ROOT}/scripts/lib/semver.sh" "${temp_root}/scripts/lib/"
+  for variant in kind lima docker-desktop; do
+    mkdir -p "${temp_root}/kubernetes/${variant}"
+    printf '# list\nregistry.example/shared:1\nregistry.example/%s-only:1\n' "${variant}" \
+      >"${temp_root}/kubernetes/${variant}/preload-images.txt"
+  done
+  printf 'grafana/grafana:1\ndhi.io/private:1\n' >>"${temp_root}/kubernetes/kind/preload-images.txt"
+  printf 'dhi.io/private:1\tdhi.io/private@%s\nregistry.example/gone:1\tregistry.example/gone@%s\n' "${old}" "${old}" >"${lock_file}"
+
+  cat >"${stub_bin}/docker" <<EOF
+#!/usr/bin/env bash
+case "\$*" in
+  *imagetools*dhi.io*) exit 1 ;;
+  *imagetools*) printf '{"manifest":{"digest":"${new}"}}\n' ;;
+  image\ inspect*) exit 1 ;;
+esac
+EOF
+  chmod +x "${stub_bin}/docker"
+
+  # Grafana is turned off for this run; the lock is shared, so it stays in it.
+  run env REPO_ROOT="${temp_root}" PATH="${stub_bin}:${PATH}" PRELOAD_ENABLE_GRAFANA=false \
+    "${SCRIPT}" --execute --pull-only --platform linux/arm64 --lock-file "${lock_file}" --refresh-lock --parallelism 1
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"unable to resolve digest for dhi.io/private:1 (linux/arm64); keeping the locked one"* ]]
+  [ "$(cut -f1 "${lock_file}" | sort | tr '\n' ' ')" = "dhi.io/private:1 grafana/grafana:1 registry.example/docker-desktop-only:1 registry.example/kind-only:1 registry.example/lima-only:1 registry.example/shared:1 " ]
+  grep -Fqx "dhi.io/private:1	dhi.io/private@${old}" "${lock_file}"
+  grep -Fqx "registry.example/lima-only:1	registry.example/lima-only@${new}" "${lock_file}"
+}
+
 @test "preload-images kind load uses pinned digest ref when explicit digest image ref lacks a local tag" {
   local stub_bin="${BATS_TEST_TMPDIR}/bin"
   local temp_root="${BATS_TEST_TMPDIR}/repo"
