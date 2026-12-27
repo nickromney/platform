@@ -15,8 +15,7 @@ The `docker/compose` path starts a hardened compose topology with shared edge,
 Dex, APIM simulator, and dev/uat Subnetcalc slices.
 
 ```bash
-cd ~/Developer/personal/platform
-cp .env.example .env
+make init-env
 make -C docker/compose prereqs
 make -C docker/compose up-all
 make -C docker/compose urls
@@ -52,28 +51,26 @@ Gitea and Argo CD need concrete image references to reconcile.
 
 ## Direct Docker Builds
 
-Use direct builds when you are debugging one Dockerfile.
+Use direct builds when you are debugging one Dockerfile. The app Dockerfiles
+copy a Linux binary from `.run/`, so build that first. Set `GOARCH` to match your
+Docker host.
 
 ```bash
+GOARCH=arm64 make -C apps/subnetcalc/app build-linux
+
 docker build \
   --progress=plain \
-  -f apps/subnetcalc/app-go/Dockerfile \
-  -t platform-subnetcalc-api:local \
-  apps/subnetcalc/app-go
+  -f apps/subnetcalc/app/Dockerfile \
+  -t platform-subnetcalc:local \
+  apps/subnetcalc/app
 
-docker run --rm -e RUNTIME_ROLE=backend -p 127.0.0.1:8090:8080 platform-subnetcalc-api:local
+docker run --rm -e RUNTIME_ROLE=backend -p 127.0.0.1:8090:8080 platform-subnetcalc:local
 ```
 
-For the frontend role, use the same image with runtime configuration:
+For the frontend role, run the same image with other settings:
 
 ```bash
-docker build \
-  --progress=plain \
-  -f apps/subnetcalc/app-go/Dockerfile \
-  -t platform-subnetcalc-frontend:local \
-  apps/subnetcalc/app-go
-
-docker run --rm -e RUNTIME_ROLE=frontend -e BACKEND_URL=http://host.docker.internal:8090 -p 127.0.0.1:8003:8080 platform-subnetcalc-frontend:local
+docker run --rm -e RUNTIME_ROLE=frontend -e BACKEND_URL=http://host.docker.internal:8090 -p 127.0.0.1:8003:8080 platform-subnetcalc:local
 ```
 
 ## Audit Builds
@@ -102,8 +99,8 @@ workload images.
 <Callout type="warning">
   Do not bypass the repo build helpers for Kubernetes image flow unless you are
   intentionally debugging a Dockerfile. The helpers encode target-specific
-  registry names such as `host.docker.internal:5002`, `host.lima.internal:5002`,
-  and `192.168.64.1:5002`.
+  registry names such as `host.docker.internal:5002` and
+  `host.lima.internal:5002`.
 </Callout>
 
 ## Related Pages

@@ -7,6 +7,8 @@ description: Practical commands for day-to-day platform work.
 
 Once the first stack works, the daily loop is short: check status, apply a
 target shape, inspect URLs, and reset only when local state needs a fresh start.
+This page covers the full platform. For the minimal cluster, see
+[Run and maintain minimal](./minimal).
 
 ## Start of Session
 
@@ -21,7 +23,7 @@ make -C kubernetes/kind show-urls
 `make status` reports local runtime status across the root workspace. Target
 status commands give the focused view for Kind or Lima.
 
-Use `make tui` when you want to choose the target, stage, action, and
+Use `make tui` when you want to choose the variant, stage, presets, action, and
 app toggles interactively. The TUI previews the generated Make command before
 running it. Go is only required for this optional TUI; direct stack commands
 continue to work without Go.
@@ -29,7 +31,7 @@ continue to work without Go.
 Use `make workflow-ui` when you want the same guided workflow in a browser. It
 serves the local Go + HTMX console at
 `https://console.127.0.0.1.sslip.io:8443` and delegates to the same workflow
-core as the TUI.
+core as the TUI. It offers target, stage, and action only.
 
 ## Reapply the Full Shape
 
@@ -46,23 +48,22 @@ For a guided plan that disables the sentiment reference app:
 
 ```bash
 scripts/platform-workflow.sh preview --execute \
-  --target kind \
+  --variant kind \
   --stage 900 \
   --action plan \
   --app sentiment=off
 ```
 
-For the same path through the TUI, choose `kubernetes/kind`, `900 sso`, `plan`,
-`Disable sentiment`, and `Enable subnetcalc (stage default)`. For the browser
-UI, make the same selections in the form and review the generated command
-before running it.
+For the same path through the TUI, choose `kind`, stage `900`, `plan`,
+then turn sentiment off and leave subnetcalc at its stage default. Review the
+generated command before running it.
 
 ## Work on Apps
 
 ```bash
 make -C apps test
 make -C apps compose-smoke
-make -C apps/subnetcalc start-compose-happy
+make -C apps/subnetcalc up-direct
 make -C apps/sentiment up
 ```
 

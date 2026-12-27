@@ -7,8 +7,9 @@ description: How SSO, OIDC, gateway routing, and demo identities fit together.
 
 Identity in this repo is a local IDP concern, not a full enterprise IAM
 product. The Kubernetes stack uses Keycloak and `oauth2-proxy` at stage `900`.
-Dex remains the compact provider for the shared Docker Compose proof path and
-for explicitly selected compatibility paths.
+`sso_provider` accepts only `keycloak` there. Dex is the compact provider for
+the shared Docker Compose proof path and for the separate
+[minimal cluster](./minimal), where it is the only identity provider.
 
 The chosen Kubernetes default is Keycloak because the stage-900 journey now
 needs users, groups, OIDC clients, lifecycle checks, and app/environment RBAC
@@ -20,8 +21,8 @@ that look closer to a real internal developer platform.
   lightSrc="/diagrams/generated/concepts-identity-and-access-1-light.svg"
   darkSrc="/diagrams/generated/concepts-identity-and-access-1-dark.svg"
   alt="Identity And Access diagram"
-  width={1460}
-  height={266}
+  width={1610}
+  height={438}
 />
 
 Keycloak provides the in-cluster OIDC issuer. `oauth2-proxy` protects
@@ -33,7 +34,7 @@ The representative RBAC model is:
 | Layer | Implemented proof |
 | --- | --- |
 | Organization roles | `platform-admins` and `platform-viewers` are emitted in the OIDC `groups` claim. |
-| App and environment roles | `app-subnetcalc-dev`, `app-subnetcalc-uat`, `app-sentiment-dev`, `app-sentiment-uat`, `app-hello-platform-dev`, and `app-hello-platform-uat` gate app routes. |
+| App and environment roles | `app-subnetcalc-dev`, `app-subnetcalc-uat`, `app-sentiment-dev`, and `app-sentiment-uat` gate app routes. |
 | Product RBAC | Argo CD maps `platform-admins` to `role:admin` and `platform-viewers` to `role:readonly`. |
 | Kubernetes API RBAC | `platform-admins` receives the local demo admin binding; `platform-viewers` receives read-only bindings. Headlamp relies on those Kubernetes API decisions. |
 | API audience | The Kubernetes APIM simulator validates Keycloak access tokens for the `apim-simulator` audience. |
@@ -70,8 +71,8 @@ smaller shared compose platform path.
 
 The current platform implementation has concrete source evidence:
 
-- `kubernetes/kind/stages/900-sso.tfvars`, `kubernetes/lima/stages/900-sso.tfvars`,
-  and `kubernetes/lima/stages/900-sso.tfvars` select `sso_provider = "keycloak"`.
+- `kubernetes/kind/stages/900-sso.tfvars` and
+  `kubernetes/lima/stages/900-sso.tfvars` select `sso_provider = "keycloak"`.
 - `terraform/kubernetes/sso.tf` renders Keycloak, Postgres, users, groups,
   OIDC clients, app route proxies, and group-based Kubernetes RBAC bindings.
 - `terraform/kubernetes/locals.tf` centralizes provider-neutral issuer, token,
@@ -87,11 +88,10 @@ The current platform implementation has concrete source evidence:
 ```bash
 make -C kubernetes/kind check-sso-e2e
 make -C kubernetes/lima check-sso-e2e
-make -C kubernetes/lima check-sso-e2e
 ```
 
-Kind run the SSO browser smoke as part of the stage-900 Make
-confidence path. Lima keeps it as an explicit post-apply validation step.
+A stage-900 `make` apply runs the SSO browser smoke on both Kind and Lima before
+it returns success. Run the commands above to repeat it later.
 
 <Callout type="warning">
   Do not copy demo identities or static local secrets into public or shared

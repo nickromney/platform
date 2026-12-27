@@ -48,14 +48,33 @@ Docker must be reachable before you plan, apply, or reset the Kind stack.
 ## Check the Target
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind prereqs
-make -C kubernetes/lima prereqs
 make -C kubernetes/lima prereqs
 ```
 
-Use only the target you plan to run. Lima include VM-specific
-requirements that do not apply to the Kind path.
+Use only the target you plan to run. Lima has VM-specific requirements that do
+not apply to the Kind path. The minimal cluster has no `prereqs` target; its
+[tutorial](../tutorials/first-minimal-cluster#before-you-start) lists what its
+scripts call.
+
+## Local Credentials
+
+Every stage of the full stack needs values in the repo root `.env`, and `apply`
+stops without them:
+
+```bash
+make init-env
+```
+
+This writes `.env` from `.env.example` and generates any credential that is
+still empty. It never overwrites a value you have set.
+
+Stages `600` and up also pull Docker Hardened Images, which need a Docker Hub
+account:
+
+```bash
+docker login dhi.io
+```
 
 ## Kubeconfig Model
 

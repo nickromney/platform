@@ -16,6 +16,7 @@ make build-tui
 make check-version
 make clean-local-state DRY_RUN=1
 make fmt
+make init-env
 make lint
 make status
 make tui
@@ -32,9 +33,9 @@ make tui
 make workflow-ui
 go run ./tools/platform-tui/cmd/platform-tui --execute
 scripts/platform-workflow.sh options --execute
-scripts/platform-workflow.sh preview --execute --target kind --stage 900 --action plan
-scripts/platform-workflow.sh preview --execute --target kind --stage 900 --action plan --app sentiment=off
-scripts/platform-workflow.sh apply --execute --target kind --stage 900 --action apply --auto-approve --app sentiment=off
+scripts/platform-workflow.sh preview --execute --variant kind --stage 900 --action plan
+scripts/platform-workflow.sh preview --execute --variant kind --stage 900 --action plan --app sentiment=off
+scripts/platform-workflow.sh apply --execute --variant kind --stage 900 --action apply --auto-approve --app sentiment=off
 scripts/platform-workflow-ui.sh --execute --host 127.0.0.1 --port 8765
 ```
 
@@ -75,6 +76,18 @@ example, a Kind stage-900 apply with sentiment disabled previews as:
 env PLATFORM_TFVARS=.run/operator/kind-stage900.tfvars make -C kubernetes/kind 900 apply AUTO_APPROVE=1
 ```
 
+## Minimal
+
+```bash
+make -C minimal
+make -C minimal status
+make -C minimal smoke
+make -C minimal down
+```
+
+These run the separate [minimal cluster](../concepts/minimal), not a stage of the
+full platform. [Minimal reference](./minimal) lists every target.
+
 ## Version Audits
 
 ```bash
@@ -83,8 +96,7 @@ make -C kubernetes/kind check-version
 make -C kubernetes/kind check-provider-version
 make -C kubernetes/lima check-version
 make -C kubernetes/lima check-provider-version
-make -C kubernetes/lima check-version
-make -C kubernetes/lima check-provider-version
+make -C minimal versions
 ```
 
 Use the root guard for repo-wide pins and the runtime-specific guards when you
@@ -111,16 +123,6 @@ make -C kubernetes/lima 900 check-health
 make -C kubernetes/lima check-sso-e2e
 make -C kubernetes/lima prereqs
 make -C kubernetes/lima reset AUTO_APPROVE=1
-```
-
-## Lima
-
-```bash
-make -C kubernetes/lima 100 apply
-make -C kubernetes/lima 900 apply AUTO_APPROVE=1
-make -C kubernetes/lima 900 check-health
-make -C kubernetes/lima prereqs
-make -C kubernetes/lima reset AUTO_APPROVE=1
 make -C kubernetes/lima show-urls
 ```
 
@@ -130,7 +132,7 @@ make -C kubernetes/lima show-urls
 make -C apps compose-smoke
 make -C apps test
 make -C apps/sentiment up
-make -C apps/subnetcalc start-compose-happy
+make -C apps/subnetcalc up-direct
 ```
 
 <Callout type="warning">

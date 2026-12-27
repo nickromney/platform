@@ -36,8 +36,8 @@ On macOS, Docker Desktop must be running. On Linux, Docker Engine is enough.
 Then let the repo check the actual contract:
 
 ```bash
-cd ~/Developer/personal/platform
-cp .env.example .env
+make init-env
+docker login dhi.io
 make -C kubernetes/kind prereqs
 ```
 
@@ -94,6 +94,12 @@ Docker Desktop or Docker Engine.
 | `load` | You want the older `kind load` behaviour. | Slower but conceptually simple. |
 | `hybrid` | You have a baked node image plus registry workload flow. | Requires `KIND_BAKED_NODE_IMAGE`. |
 | `baked` | Stable hot images already live in a custom node image. | Also requires `KIND_BAKED_NODE_IMAGE`. |
+
+`registry` builds images on the host and turns the in-cluster Actions runner off
+for that run. The host registry listens on `127.0.0.1:5002`.
+
+On a smaller machine, keep stage `900` and add a
+[resource profile](../operations/guided-workflows#presets).
 
 ```bash
 make -C kubernetes/kind ensure-image-cache

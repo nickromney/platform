@@ -7,7 +7,8 @@ description: Where Make, shell, Terragrunt, and Terraform each belong.
 
 The platform deliberately keeps more than one automation layer. The goal is not
 to remove shell. The goal is to keep each kind of work in the layer where it is
-most inspectable.
+most inspectable. These rules cover the full platform; the
+[minimal cluster](./minimal) uses one Makefile and no Terraform.
 
 ## Ownership Rule
 
@@ -51,7 +52,6 @@ Treat those as named exceptions, not a precedent for moving all host behaviour
 into Terraform.
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 900 plan
 make -C kubernetes/kind 900 apply AUTO_APPROVE=1
 ```

@@ -17,7 +17,8 @@ implementation, validation, and docs together.
 | Operator entrypoints | Root and subtree `Makefile`s | Humans, automation, docs, tests |
 | Stage shape | `kubernetes/{kind,lima}/stages/*.tfvars` | Make wrappers, Terragrunt/OpenTofu, docs |
 | IaC variables | `terraform/kubernetes/variables.tf` | Stage files, target files, operator overrides |
-| Runtime targets | `kubernetes/kind`, `kubernetes/lima`, `kubernetes/lima` | Operators choosing a host runtime |
+| Runtime targets | `kubernetes/kind`, `kubernetes/lima` | Operators choosing a host runtime |
+| Minimal cluster | `minimal/Makefile`, `minimal/kind.yaml`, `minimal/apps/charts.yaml` | Operators who want the small path; shares nothing with the stages |
 | GitOps source | In-cluster Gitea policies repo | Argo CD applications |
 | App source | `apps/*` | Image builds, GitOps manifests, IDP catalog |
 | Route surface | Gateway API `HTTPRoute`s and APIM config | Browser tests, smoke scripts, docs links |
@@ -34,7 +35,6 @@ The root Makefile is a router. It should stay informational:
 make
 make -C apps help
 make -C kubernetes/kind help
-make -C kubernetes/lima help
 make -C kubernetes/lima help
 ```
 
@@ -69,7 +69,7 @@ Current defaults matter:
 | Default | Meaning |
 | --- | --- |
 | `enable_victoria_logs = true` | VictoriaLogs is the default log store in stage `800+`. |
-| `enable_app_of_apps = false` | Direct Terraform-created Argo CD `Application`s are the default. |
+| `enable_app_of_apps` | `true` on Kind from stage `500`: Terraform creates one root `Application`. `false` on Lima, where Terraform creates each one. |
 | `enable_sso = true` at `900` | Keycloak and `oauth2-proxy` are part of the full stack. |
 
 ## GitOps Contract

@@ -8,6 +8,7 @@ description: Bring up the default Docker-backed local platform path.
 This tutorial is for a first-time operator who wants the default local platform
 running without learning every internal boundary first. Kind is the reference
 path because it uses the local Docker daemon and the full shared stage ladder.
+For a much smaller cluster, [run minimal](./first-minimal-cluster) instead.
 
 By the end, you should have a stage-900 stack with gateway URLs and SSO checks
 passing.
@@ -18,9 +19,18 @@ You need a working Docker daemon, `make`, `jq`, `kind`, `kubectl`, OpenTofu, and
 Terragrunt. On macOS, Docker Desktop must already be running.
 
 ```bash filename="host shell"
-cd ~/Developer/personal/platform
-cp .env.example .env
+git clone https://github.com/nickromney/platform.git
+cd platform
+make init-env
 make -C kubernetes/kind prereqs
+```
+
+`make init-env` creates `.env` and generates the local credentials the stack
+needs. Stages `600` and up pull Docker Hardened Images, so sign in once with a
+Docker Hub account:
+
+```bash
+docker login dhi.io
 ```
 
 Optional but useful tools are `kubie`, `mkcert`, `helm`, `cilium-cli`,
@@ -88,7 +98,7 @@ moving bootstrap logic between those layers.
   stage `200`, so the stage-100 cluster is intentionally not fully healthy.
 </Callout>
 
-- Do not run Kind and a VM-backed target on the same ports unless you have
+- Do not run Kind beside Lima or the minimal cluster on the same ports unless you have
   intentionally changed the bind surface.
 - Do not merge the repo kubeconfig into `~/.kube/config` unless you want that.
   The normal shape is split kubeconfigs plus `kubie`.

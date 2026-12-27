@@ -19,6 +19,9 @@ bootstrap resources and Argo CD Applications. A shell renderer writes the
 GitOps repository content into Gitea. Argo CD then reconciles Kustomize
 directories and Helm charts from that repository.
 
+The [minimal cluster](./minimal) skips most of this: Argo CD reads plain YAML
+from a snapshot of your working tree.
+
 ## End-to-End Flow
 
 <ThemeImage
@@ -93,7 +96,8 @@ in-cluster Gitea.
 
 ## Argo CD App-of-Apps
 
-When `enable_app_of_apps` is on, Terraform creates one root Application:
+Kind stage files set `enable_app_of_apps = true` from stage `500`. Terraform then
+creates one root Application:
 
 ```yaml filename="app-of-apps shape"
 apiVersion: argoproj.io/v1alpha1
@@ -108,9 +112,11 @@ spec:
       recurse: true
 ```
 
-That root app syncs child Application manifests under `apps/argocd-apps`.
-Lower stages can also use direct Terraform-created Argo Applications when the
-app-of-apps mode is disabled.
+That root app syncs the child Application manifests, which are checked in under
+`terraform/kubernetes/apps/argocd-apps`. When the toggle is `false`, Terraform
+creates each Argo CD Application itself. The Lima stage files and the
+`local-idp-12gb` and `local-idp-16gb`
+resource profiles work that way.
 
 ## Kustomize Directories
 
@@ -130,8 +136,6 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - gateway.yaml
-  - gateway-service.yaml
-  - tls-hardening.yaml
 ```
 
 Argo CD points at the directory. Kustomize expands the resource list. The

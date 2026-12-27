@@ -6,7 +6,8 @@ description: How the platform repo fits together.
 # Mental Model
 
 The platform repo is not primarily an app repo or a Terraform module. It is an
-operator workspace for running a local platform stack. The repo keeps host
+operator workspace for running a local platform stack. This page describes the
+full platform; the smaller [minimal cluster](./minimal) has no Terraform layer. The repo keeps host
 lifecycle, cluster state, app source, validation, and design records close
 enough that a single machine can teach the whole system.
 
@@ -26,7 +27,7 @@ enough that a single machine can teach the whole system.
   image cache, forwards, health checks, and reset flows.
 - Terraform layer: durable in-cluster resources and the narrow bootstrap edges
   that must be in the dependency graph.
-- GitOps layer: app-of-apps reconciliation, seeded repositories, workload
+- GitOps layer: Argo CD reconciliation, seeded repositories, workload
   sources, and controller behaviour.
 - App layer: sample business behaviour that proves the platform path.
 
@@ -39,12 +40,13 @@ makes the operator problem visible.
 
 <Callout type="warning">
   A command name is not always a domain concept. The domain is local stack
-  operation; `kind`, `lima`, and `lima` are runtime variants that implement
-  that domain.
+  operation; `kind` and `lima` are runtime variants that implement that
+  domain.
 </Callout>
 
 ## Read Next
 
+- [Minimal and full](./minimal)
 - [Stage ladder](./stage-ladder)
 - [IaC boundaries](./iac-boundaries)
 - [Repository map](../reference/repository-map)

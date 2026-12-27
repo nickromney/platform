@@ -16,24 +16,21 @@ This tutorial uses the two main sample apps: Subnetcalc and Sentiment.
 Both authenticated compose paths read values from the repo root `.env`.
 
 ```bash
-cd ~/Developer/personal/platform
-cp .env.example .env
+make init-env
 ```
 
 ## Subnetcalc Fast Loop
 
-Subnetcalc is the richer domain sample. The fastest local loop starts the
-container-app backend and swaps frontends as needed.
+Subnetcalc is the richer domain sample. The fastest local loop starts its
+frontend and backend directly, with no sign-in. You need Go and Docker.
 
 ```bash
-cd ~/Developer/personal/platform/apps/subnetcalc
-make start-compose-happy
-make start-compose-backend-container
-make start-compose-frontend-vite
+make -C apps/subnetcalc up-direct
 ```
 
-The default Vite route is usually the best frontend loop. Older Flask and
-static-HTML paths remain useful when you are comparing hosting patterns.
+Open `http://localhost:8003`. `make -C apps/subnetcalc up` starts the same app
+behind Keycloak and `oauth2-proxy` on that port, and
+`make -C apps/subnetcalc down` stops either one.
 
 ## Sentiment Compose Loop
 
@@ -41,14 +38,13 @@ Sentiment is smaller and identity-heavy. Its app-local compose runtime starts
 Keycloak, `oauth2-proxy`, an edge proxy, a static UI, and the sentiment API.
 
 ```bash
-cd ~/Developer/personal/platform/apps/sentiment
-make up
+make -C apps/sentiment up
 ```
 
 Optional TLS overlay:
 
 ```bash
-docker compose --env-file ../../.env -f compose.yml -f compose.tls.yml up
+make -C apps/sentiment up-tls
 ```
 
 ## Mental Model
@@ -66,8 +62,7 @@ shorter feedback loops for source changes and auth/routing experiments.
 
 <Callout type="warning">
   Only run one compose stack that owns the same frontend or API ports at a
-  time. Several app variants intentionally demonstrate different deployment
-  shapes and will conflict if started together.
+  time. The direct and signed-in Subnetcalc stacks share port `8003`.
 </Callout>
 
 ## Related Pages
