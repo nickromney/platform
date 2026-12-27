@@ -1,3 +1,61 @@
+# SSO reads the nodes of whatever cluster the kubeconfig points at. Stubbed, so
+# these plans need no cluster and one failed lookup cannot skip the runs after it.
+override_data {
+  target = data.kubernetes_nodes.platform_gateway_alias
+  values = {
+    nodes = [
+      {
+        metadata = [
+          {
+            annotations      = {}
+            generation       = 0
+            labels           = {}
+            name             = "kind-local-control-plane"
+            resource_version = "1"
+            uid              = "00000000-0000-0000-0000-000000000000"
+          },
+        ]
+        spec = [
+          {
+            pod_cidr      = "10.244.0.0/24"
+            pod_cidrs     = ["10.244.0.0/24"]
+            provider_id   = "kind://docker/kind-local/kind-local-control-plane"
+            taints        = []
+            unschedulable = false
+          },
+        ]
+        status = [
+          {
+            addresses = [
+              {
+                type    = "InternalIP"
+                address = "172.18.0.2"
+              },
+            ]
+            allocatable = {}
+            capacity    = {}
+            conditions  = []
+            node_info = [
+              {
+                architecture              = "arm64"
+                boot_id                   = ""
+                container_runtime_version = ""
+                kernel_version            = ""
+                kube_proxy_version        = ""
+                kubelet_version           = ""
+                machine_id                = ""
+                operating_system          = "linux"
+                os_image                  = ""
+                system_uuid               = ""
+              },
+            ]
+          },
+        ]
+      },
+    ]
+  }
+}
+
 variables {
   gitea_admin_pwd       = "test-admin-password"
   gitea_member_user_pwd = "test-member-password"

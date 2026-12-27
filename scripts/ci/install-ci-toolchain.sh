@@ -9,9 +9,9 @@ set -euo pipefail
 # repo keeps finding defects in: the copies drift, and the one nobody looks at
 # is the one that breaks. Every version comes from
 # .devcontainer/toolchain-versions.sh, the single pin source, and every download
-# has to match .devcontainer/toolchain-checksums.tsv. Nothing is taken from the runner image: that is how CI ended up
-# on shellcheck 0.9.0 emitting 449 SC2317 findings that no local run could
-# reproduce.
+# has to match .devcontainer/toolchain-checksums.tsv. Nothing is taken from the
+# runner image: that is how CI ended up on shellcheck 0.9.0 emitting 449 SC2317
+# findings that no local run could reproduce.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../.." && pwd)}"
