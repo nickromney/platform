@@ -52,7 +52,7 @@ command -v "${DOCKER_BIN}" >/dev/null 2>&1 || {
 }
 command -v "${DEVCONTAINER_CLI}" >/dev/null 2>&1 || {
   echo "${0##*/}: ${DEVCONTAINER_CLI} not found in PATH" >&2
-  echo "install with: npm install -g @devcontainers/cli" >&2
+  echo "install with: npm install -g --min-release-age=7 @devcontainers/cli" >&2
   exit 1
 }
 

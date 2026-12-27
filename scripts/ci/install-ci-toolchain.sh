@@ -170,12 +170,13 @@ uv tool install --exclude-newer "7 days" "yamllint==${YAMLLINT_VERSION}"
 # make lint runs ruff over tests/app_contracts.py. Pinned rather than tracking
 # latest so the rule set cannot change under a PR, the same reason ruff.toml
 # states its selection explicitly.
-uv tool install "ruff==${RUFF_VERSION}"
-npm install --global "markdownlint-cli2@${MARKDOWNLINT_CLI2_VERSION}"
+uv tool install --exclude-newer "7 days" "ruff==${RUFF_VERSION}"
+# --min-release-age is in days, and a global install reads no package .npmrc.
+npm install --global --min-release-age=7 "markdownlint-cli2@${MARKDOWNLINT_CLI2_VERSION}"
 # biome and deno are what apps/*/Makefile js-check calls. Neither was installed
 # anywhere, so the browser JavaScript contracts skipped in CI and could only be
 # exercised on a workstation that happened to have them.
-npm install --global "@biomejs/biome@${BIOME_VERSION}"
+npm install --global --min-release-age=7 "@biomejs/biome@${BIOME_VERSION}"
 
 download deno
 unzip -q -o "${tmp_dir}/deno.download" -d "${tmp_dir}"

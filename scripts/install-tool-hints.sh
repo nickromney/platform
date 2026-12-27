@@ -5,6 +5,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/lib/shell-cli.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/lib/toolchain-pins.sh"
 
 have_cmd() {
   command -v "$1" >/dev/null 2>&1
@@ -28,7 +30,7 @@ Print install commands for missing tools using this preference order:
   3. pacman    ("pacman -Syu")
   4. apt       ("apt upgrade")
   5. arkade    (pinned binary, no upgrade sweep)
-  6. curl      (last resort)
+  6. curl      (last resort: the pinned release, with its checksum)
 
 Only managers present on PATH are used. Override the order (or narrow it to a
 single manager) with INSTALL_TOOL_HINTS_MANAGERS, for example:
@@ -109,16 +111,16 @@ arkade_hint() {
     pinned="$(pinned_version_for_tool "${tool}" || true)"
     # No sudo, no /usr/local/bin: installing into the arkade-owned user
     # directory keeps the platform out of system-wide PATH.
-    if [[ -n "${pinned}" ]]; then
-      printf 'arkade get %s@%s\n' "${arkade_name}" "${pinned}"
-    else
-      printf 'arkade get %s\n' "${arkade_name}"
-    fi
+    # arkade has no age limit, so a tool with no pin is left to another manager.
+    [[ -n "${pinned}" ]] || return 1
+    printf 'arkade get %s@%s\n' "${arkade_name}" "${pinned}"
     return 0
   fi
 
   if tool_supports_arkade_system "${tool}"; then
-    printf 'sudo arkade system install node\n'
+    pinned="$(pinned_version_for_tool node || true)"
+    [[ -n "${pinned}" ]] || return 1
+    printf 'sudo arkade system install node --version v%s\n' "${pinned}"
     return 0
   fi
 
@@ -139,6 +141,9 @@ load_toolchain_pins() {
   [[ -r "${TOOLCHAIN_VERSIONS_FILE}" ]] || return 0
   # shellcheck source=/dev/null
   source "${TOOLCHAIN_VERSIONS_FILE}" 2>/dev/null || true
+  # shellcheck disable=SC2034 # read by name in pinned_version_for_tool
+  UV_VERSION="$(DEVCONTAINER_DOCKERFILE="${SCRIPT_DIR}/../.devcontainer/Dockerfile" \
+    toolchain_pin_value IMAGE:ghcr.io/astral-sh/uv)"
 }
 
 # Pins carry tool-specific prefixes (v0.19.7, jq-1.8.2, bun-v1.3.14). Reduce
@@ -167,7 +172,8 @@ pinned_version_for_tool() {
   done
 
   case "${tool}" in
-    bun|kyverno|lefthook|lima|limactl|mkcert|starship|step|ruff|deno|biome) ;;
+    bun|kyverno|lefthook|lima|limactl|mkcert|starship|step|ruff|deno|biome|go|ripgrep|shellcheck|uv|yamllint) ;;
+    bats) var_name="CI_BATS_VERSION" ;;
     markdownlint-cli2) var_name="MARKDOWNLINT_CLI2_VERSION" ;;
     tofu) var_name="OPENTOFU_VERSION" ;;
     node|npm|npx) var_name="DEVCONTAINER_NODE_VERSION" ;;
@@ -222,7 +228,11 @@ mise_hint() {
   # Deliberately NOT "mise use -g": the global config is the engineer's own
   # (often dotfiles-managed) file. This writes ./mise.toml in the repo instead,
   # so the platform's pins stay scoped to the platform.
-  printf 'mise use %s@%s\n' "${mise_name}" "${pinned:-latest}"
+  if [[ -n "${pinned}" ]]; then
+    printf 'mise use %s@%s\n' "${mise_name}" "${pinned}"
+  else
+    printf 'mise use --minimum-release-age 7d %s@latest\n' "${mise_name}"
+  fi
 }
 
 brew_formula() {
@@ -400,63 +410,55 @@ apt_hint() {
   printf 'sudo apt-get update && sudo apt-get install -y %s\n' "${packages}"
 }
 
+# The name toolchain-downloads.sh has for a tool.
+download_tool() {
+  case "$1" in
+    limactl) printf 'lima\n' ;;
+    tofu) printf 'opentofu\n' ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# The pinned download of a tool, checked against the digest this repo recorded
+# for it. There is no hint for a tool or system without a recorded digest.
 curl_hint() {
-  local tool="$1"
-  local os_name="$2"
+  local tool="$1" os_name="$2"
+  local url="" digest="" file="" system="" machine="" check="sha256sum"
 
   case "${tool}" in
-    bun)
-      printf '%s\n' 'curl -fsSL https://bun.sh/install | bash'
-      return 0
-      ;;
-    docker)
-      if [[ "${os_name}" == "Linux" ]]; then
-        printf 'curl -fsSL https://get.docker.com -o get-docker.sh && sudo sh get-docker.sh\n'
-        return 0
-      fi
-      if [[ "${os_name}" == "Darwin" ]]; then
-        # shellcheck disable=SC2016
-        printf '%s\n' \
-          'arch=$(uname -m) && case "$arch" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported architecture: $arch" >&2; exit 1 ;; esac && curl -fL "https://desktop.docker.com/mac/main/${arch}/Docker.dmg" -o Docker.dmg && open Docker.dmg'
-        return 0
-      fi
-      ;;
-    limactl)
-      # shellcheck disable=SC2016
-      printf '%s\n' \
-        'VERSION=$(curl -fsSL https://api.github.com/repos/lima-vm/lima/releases/latest | sed -n '\''s/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p'\'' | head -n 1) && curl -fsSL "https://github.com/lima-vm/lima/releases/download/${VERSION}/lima-${VERSION#v}-$(uname -s)-$(uname -m).tar.gz" | sudo tar Cxzv /usr/local && curl -fsSL "https://github.com/lima-vm/lima/releases/download/${VERSION}/lima-additional-guestagents-${VERSION#v}-$(uname -s)-$(uname -m).tar.gz" | sudo tar Cxzv /usr/local'
-      return 0
-      ;;
-    step)
-      # shellcheck disable=SC2016
-      printf '%s\n' \
-        'os=$(uname -s | tr '\''[:upper:]'\'' '\''[:lower:]'\'') && arch=$(uname -m) && case "$arch" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported architecture: $arch" >&2; exit 1 ;; esac && tmp=$(mktemp -d) && curl -fsSL "https://dl.smallstep.com/cli/docs-cli-install/latest/step_${os}_${arch}.tar.gz" | tar -xz -C "$tmp" && sudo install "$tmp"/*/bin/step /usr/local/bin/step && rm -rf "$tmp"'
-      return 0
-      ;;
-    kyverno)
-      # shellcheck disable=SC2016
-      printf '%s\n' \
-        'os=$(uname -s | tr '\''[:upper:]'\'' '\''[:lower:]'\'') && arch=$(uname -m) && case "$arch" in x86_64|amd64) arch=x86_64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported architecture: $arch" >&2; exit 1 ;; esac && version=$(curl -fsSL https://api.github.com/repos/kyverno/kyverno/releases/latest | sed -n '\''s/.*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p'\'' | head -n 1) && archive="kyverno-cli_${version}_${os}_${arch}.tar.gz" && curl -fLO "https://github.com/kyverno/kyverno/releases/download/${version}/${archive}" && tar -xzf "${archive}" kyverno && sudo install kyverno /usr/local/bin/kyverno'
-      return 0
-      ;;
-    yamllint)
-      printf '%s\n' 'uv tool install yamllint'
+    ruff|yamllint)
+      printf 'uv tool install --exclude-newer "7 days" %s==%s\n' "${tool}" "$(pinned_version_for_tool "${tool}")"
       return 0
       ;;
   esac
 
-  if tool_supports_arkade_get "${tool}"; then
-    # shellcheck disable=SC2016
-    printf 'curl -sLS https://get.arkade.dev | sudo -E sh && sudo arkade get %s --path /usr/local/bin\n' "${tool}"
-    return 0
-  fi
+  load_toolchain_pins
+  # shellcheck source=/dev/null
+  source "${SCRIPT_DIR}/../.devcontainer/toolchain-downloads.sh"
+  system="$(printf '%s' "${os_name}" | tr '[:upper:]' '[:lower:]')"
+  machine="$(toolchain_arch)" || return 1
+  # Not every tool has a recorded download for every system.
+  toolchain_downloads | grep -Fxq "$(download_tool "${tool}") ${system} ${machine}" || return 1
+  url="$(toolchain_download "$(download_tool "${tool}")" "${system}" "${machine}")" || return 1
+  url="${url%%$'\t'*}"
+  digest="$(toolchain_recorded_sha256 "${url}")"
+  [[ -n "${digest}" ]] || return 1
 
-  if tool_supports_arkade_system "${tool}"; then
-    printf 'curl -sLS https://get.arkade.dev | sudo -E sh && sudo arkade system install node\n'
-    return 0
-  fi
+  file="${url##*/}"
+  [[ "${system}" == linux ]] || check="shasum -a 256"
+  printf 'curl -fsSLO %s && echo "%s  %s" | %s -c - && ' "${url}" "${digest}" "${file}" "${check}"
+  unpack_hint "${tool}" "${file}"
+}
 
-  return 1
+unpack_hint() {
+  local tool="$1" file="$2"
+
+  case "${file}" in
+    *.tar.gz | *.tar.xz) printf 'tar -xf %s  # then put %s on your PATH\n' "${file}" "${tool}" ;;
+    *.zip) printf 'unzip %s  # then put %s on your PATH\n' "${file}" "${tool}" ;;
+    *.gz) printf 'gunzip -c %s >%s && sudo install -m 0755 %s /usr/local/bin/%s\n' "${file}" "${tool}" "${tool}" "${tool}" ;;
+    *) printf 'sudo install -m 0755 %s /usr/local/bin/%s\n' "${file}" "${tool}" ;;
+  esac
 }
 
 manager_available() {

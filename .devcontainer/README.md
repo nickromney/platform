@@ -135,7 +135,7 @@ brew install devcontainer
 If you are not using Homebrew, the official npm package is:
 
 ```bash
-npm install -g @devcontainers/cli
+npm install -g --min-release-age=7 @devcontainers/cli
 ```
 
 If you already use the VS Code extension, you can also install the same CLI from

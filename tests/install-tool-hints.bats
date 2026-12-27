@@ -237,7 +237,40 @@ EOF
   # `arkade get ripgrep` is not a thing; the catalogue entry is `rg`.
   [[ "${output}" == *"arkade get rg"* ]]
   [[ "${output}" != *"arkade get ripgrep"* ]]
-  [[ "${output}" == *"arkade get cosign"* ]]
+  # cosign has no pin and arkade no age limit, so it is not offered.
+  [[ "${output}" == *"cosign: no install hint available"* ]]
+}
+
+@test "a tool without a pin is held to the release-age cooldown" {
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${TEST_BIN}/mise"
+  chmod +x "${TEST_BIN}/mise"
+
+  run env PATH="${TEST_BIN}:/usr/bin:/bin" INSTALL_TOOL_HINTS_MANAGERS="mise" \
+    /bin/bash "${REPO_ROOT}/scripts/install-tool-hints.sh" --execute --plain cosign
+
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"cosign: mise use --minimum-release-age 7d cosign@latest"* ]]
+}
+
+@test "curl hints name the pinned release and its recorded checksum, for this system only" {
+  local system
+  for system in Linux Darwin; do
+    printf '#!/usr/bin/env bash\n[ "$1" = -s ] && echo %s || echo x86_64\n' "${system}" >"${TEST_BIN}/uname"
+    chmod +x "${TEST_BIN}/uname"
+    run env PATH="${TEST_BIN}:/usr/bin:/bin" INSTALL_TOOL_HINTS_MANAGERS="curl" \
+      /bin/bash "${REPO_ROOT}/scripts/install-tool-hints.sh" --execute --plain kyverno bun yamllint docker
+    [ "${status}" -eq 0 ]
+    [[ "${output}" == *"kyverno: curl -fsSLO https://github.com/kyverno/"*"_$(tr '[:upper:]' '[:lower:]' <<<"${system}")_x86_64.tar.gz"* ]]
+    grep -Eq 'kyverno: .*echo "[0-9a-f]{64}  kyverno-cli_.*(sha256sum|shasum -a 256) -c - &&' <<<"${output}"
+    [[ "${output}" == *'yamllint: uv tool install --exclude-newer "7 days" yamllint=='* ]]
+    [[ "${output}" == *"docker: no install hint available"* ]]
+    # bun has a recorded download for Linux only.
+    if [ "${system}" = Linux ]; then
+      [[ "${output}" == *"bun: curl -fsSLO https://github.com/oven-sh/bun/"* ]]
+    else
+      [[ "${output}" == *"bun: no install hint available"* ]]
+    fi
+  done
 }
 
 @test "a pinned tool version is emitted rather than latest" {

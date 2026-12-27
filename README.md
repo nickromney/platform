@@ -190,7 +190,11 @@ floor applies on every machine and to a subtree copied out of the repo.
 - npm roots use local `.npmrc` with `min-release-age=7`
 - `uv`-managed Python roots use `[tool.uv].exclude-newer = "7 days"`
 - `tests/check-version.bats` fails when a package root has none of these
-- The devcontainer image is the only one whose build installs npm, Bun or uv
-  packages: yamllint and Playwright, at exact versions. It sets the same seven
-  days for both, and the same test file checks every Dockerfile and the scripts
-  it copies in
+- A command that installs outside a package root carries the limit itself:
+  `uv tool install --exclude-newer "7 days"`, `npm install --global
+  --min-release-age=7`. A downloaded release has an exact version and a recorded
+  checksum
+- `tests/install-commands.bats` finds the install and download commands in every
+  script, Makefile, Dockerfile, devcontainer file and workflow, and fails on one
+  with neither. Homebrew, apt and pacman have no age limit to set, so
+  `scripts/install-tool-hints.sh` only prints those commands for you to run
