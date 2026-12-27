@@ -14,6 +14,12 @@ setup() {
   export GITEA_ADMIN_PWD="s3cret-test-password"
   mkdir -p "${TEST_BIN}" "${GITEA_ROOT}/platform"
   export PATH="${TEST_BIN}:${PATH}"
+  # The script honours the user's Git settings, so give it settings of its own:
+  # these tests must never reach the owner's signing key.
+  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
+  export GIT_CONFIG_SYSTEM=/dev/null
+  unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS SSH_AUTH_SOCK
+  : >"${GIT_CONFIG_GLOBAL}"
 }
 
 # FAKE_REPO_STATUS is what GET /repos/... answers; POST answers 201.
@@ -75,25 +81,47 @@ EOF
   [[ "${output}" != *'${{'* ]]
 }
 
-@test "scaffold-service does not ask the user's Git signing agent to sign the commit" {
+@test "scaffold-service signs its commit when the user's Git settings ask for it" {
   write_fake_curl
-  export SIGN_LOG="${BATS_TEST_TMPDIR}/sign.log"
-  cat >"${TEST_BIN}/fake-signer" <<'EOF'
-#!/usr/bin/env bash
-printf 'called\n' >>"${SIGN_LOG}"
-exit 1
-EOF
-  chmod +x "${TEST_BIN}/fake-signer"
-  # Settings passed through the environment would outrank this config.
-  unset GIT_CONFIG_COUNT
-  export GIT_CONFIG_GLOBAL="${BATS_TEST_TMPDIR}/gitconfig"
+  local key="${BATS_TEST_TMPDIR}/throwaway"
+  ssh-keygen -q -t ed25519 -N '' -C throwaway -f "${key}"
   git config --file "${GIT_CONFIG_GLOBAL}" commit.gpgsign true
-  git config --file "${GIT_CONFIG_GLOBAL}" gpg.program "${TEST_BIN}/fake-signer"
+  git config --file "${GIT_CONFIG_GLOBAL}" gpg.format ssh
+  git config --file "${GIT_CONFIG_GLOBAL}" user.signingkey "${key}"
 
   run "${SCRIPT}" --execute --name orders
 
   [ "${status}" -eq 0 ]
-  [ ! -e "${SIGN_LOG}" ]
+  printf 'scaffold@platform.local %s\n' "$(cat "${key}.pub")" >"${BATS_TEST_TMPDIR}/allowed"
+  run git --git-dir="${GITEA_ROOT}/platform/orders.git" \
+    -c gpg.ssh.allowedSignersFile="${BATS_TEST_TMPDIR}/allowed" verify-commit main
+  [ "${status}" -eq 0 ]
+}
+
+@test "scaffold-service leaves an unsigned commit when the user does not sign" {
+  write_fake_curl
+
+  run "${SCRIPT}" --execute --name orders
+
+  [ "${status}" -eq 0 ]
+  run git --git-dir="${GITEA_ROOT}/platform/orders.git" cat-file commit main
+  [[ "${output}" != *"gpgsig"* ]]
+}
+
+@test "scaffold-service creates nothing in Gitea when the signer refuses" {
+  write_fake_curl
+  printf '#!/usr/bin/env bash\necho "agent locked" >&2\nexit 1\n' >"${TEST_BIN}/locked-signer"
+  chmod +x "${TEST_BIN}/locked-signer"
+  git config --file "${GIT_CONFIG_GLOBAL}" commit.gpgsign true
+  git config --file "${GIT_CONFIG_GLOBAL}" gpg.program "${TEST_BIN}/locked-signer"
+
+  run "${SCRIPT}" --execute --name orders
+
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"agent locked"* ]]
+  [[ "${output}" != *"OK   created"* ]]
+  run grep -c -- '-X POST' "${CURL_LOG}"
+  [ "${output}" = "0" ]
 }
 
 @test "scaffold-service keeps the Gitea password out of curl's arguments" {

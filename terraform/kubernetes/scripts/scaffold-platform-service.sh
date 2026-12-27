@@ -162,6 +162,24 @@ render_dir="${work_dir}/${SERVICE_NAME}"
 render_template "${render_dir}"
 ok "rendered templates/platform-service for ${SERVICE_NAME}"
 
+push_url="${GITEA_URL%/}/${GITEA_OWNER}/${SERVICE_NAME}.git"
+export SCAFFOLD_GIT_USERNAME="${GITEA_ADMIN_USERNAME}"
+export SCAFFOLD_GIT_PASSWORD="${GITEA_ADMIN_PWD}"
+# The credential helper reads the environment, so neither the URL nor argv
+# carries the password. Signing is left to the user's own Git settings.
+git_in_repo() {
+  git -C "${render_dir}" \
+    -c user.name="platform scaffold" \
+    -c user.email="scaffold@platform.local" \
+    -c credential.helper= \
+    -c "credential.helper=!f() { echo username=\"\${SCAFFOLD_GIT_USERNAME}\"; echo password=\"\${SCAFFOLD_GIT_PASSWORD}\"; }; f" \
+    "$@"
+}
+git -C "${render_dir}" init -q -b main
+git_in_repo add -A
+# Commit before creating the repository: a signing agent that is locked or
+# refuses then leaves nothing behind in Gitea to block the next attempt.
+git_in_repo commit -q -m "Scaffold ${SERVICE_NAME} from templates/platform-service"
 create_body="$(jq -cn --arg name "${SERVICE_NAME}" --arg description "${SERVICE_DESCRIPTION}" \
   '{name: $name, description: $description, private: true, default_branch: "main", auto_init: false}')"
 if [[ "${GITEA_OWNER_IS_ORG}" == "true" ]]; then
@@ -173,24 +191,6 @@ code="$(gitea_api POST "${create_path}" "${create_body}")"
 [[ "${code}" == "201" ]] || fail "creating ${GITEA_OWNER}/${SERVICE_NAME} returned HTTP ${code}: $(cat "${work_dir}/response.json" 2>/dev/null)"
 ok "created Gitea repository ${GITEA_OWNER}/${SERVICE_NAME}"
 
-push_url="${GITEA_URL%/}/${GITEA_OWNER}/${SERVICE_NAME}.git"
-export SCAFFOLD_GIT_USERNAME="${GITEA_ADMIN_USERNAME}"
-export SCAFFOLD_GIT_PASSWORD="${GITEA_ADMIN_PWD}"
-# The credential helper reads the environment, so neither the URL nor argv
-# carries the password. The commit is the scaffold's, not the user's, so it must
-# not wait on the user's signing agent.
-git_in_repo() {
-  git -C "${render_dir}" \
-    -c user.name="platform scaffold" \
-    -c user.email="scaffold@platform.local" \
-    -c commit.gpgsign=false \
-    -c credential.helper= \
-    -c "credential.helper=!f() { echo username=\"\${SCAFFOLD_GIT_USERNAME}\"; echo password=\"\${SCAFFOLD_GIT_PASSWORD}\"; }; f" \
-    "$@"
-}
-git -C "${render_dir}" init -q -b main
-git_in_repo add -A
-git_in_repo commit -q -m "Scaffold ${SERVICE_NAME} from templates/platform-service"
 git_in_repo push -q "${push_url}" main
 ok "pushed main to ${GITEA_OWNER}/${SERVICE_NAME}"
 
