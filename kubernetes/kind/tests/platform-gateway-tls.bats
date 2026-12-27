@@ -270,11 +270,12 @@ expected_apps_with() {
 }
 
 @test "cluster health expects cert-manager for either toggle that installs it" {
-  # cert-manager.tf: count = (var.enable_cert_manager || var.enable_gateway_tls) && ...
+  # locals.tf holds the rule and cert-manager.tf installs by it.
   # Stages 600 and 700 turn cert-manager on with gateway TLS still off.
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
-  grep -Fq '(var.enable_cert_manager || var.enable_gateway_tls) && var.enable_argocd' "${REPO_ROOT}/terraform/kubernetes/cert-manager.tf"
+  grep -Eq '^ *enable_cert_manager_effective += var\.enable_cert_manager \|\| var\.enable_gateway_tls$' "${REPO_ROOT}/terraform/kubernetes/locals.tf"
+  grep -Fq 'count = local.enable_cert_manager_effective && var.enable_argocd' "${REPO_ROOT}/terraform/kubernetes/cert-manager.tf"
   grep -Fq 'EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)' "${script}"
   [ "$(expected_apps_with EXPECT_CERT_MANAGER=true EXPECT_GATEWAY_TLS=false)" = "cert-manager" ]
   [ "$(expected_apps_with EXPECT_CERT_MANAGER=false EXPECT_GATEWAY_TLS=true | xargs)" = "cert-manager cert-manager-config platform-gateway platform-gateway-routes" ]
