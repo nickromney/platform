@@ -31,20 +31,21 @@ terraform/kubernetes/scripts
 The usual local loop is:
 
 ```bash
-cd terraform/kubernetes/scripts
+terraform/kubernetes/scripts/hubble-check-connection.sh --execute
 
-./hubble-check-connection.sh --execute
-
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 15m \
   --from-namespace dev \
   --to-namespace observability \
-  | ./hubble-summarise-flows.sh \
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute \
       --report edges \
       --aggregate-by workload \
       --direction egress
 ```
+
+Each script only previews what it would do unless you pass `--execute`, so every
+stage of the pipe needs it.
 
 The capture script wraps `hubble observe -o jsonpb`. The summariser turns that
 stream into deterministic reports:
@@ -57,11 +58,11 @@ stream into deterministic reports:
 Use pod-level aggregation for noisy namespaces:
 
 ```bash
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 10m \
   --namespace observability \
-  | ./hubble-summarise-flows.sh \
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute \
       --report edges \
       --aggregate-by pod \
       --direction egress
@@ -83,17 +84,17 @@ The capture-to-policy workflow is:
 The generator is intentionally a drafting tool:
 
 ```bash
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 15m \
   --namespace uat \
-  | ./hubble-summarise-flows.sh \
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute \
       --report edges \
       --format tsv \
       --aggregate-by workload \
-  | ./hubble-generate-cilium-policy.sh \
-      --category uat \
-      --direction egress
+      --direction egress \
+  | terraform/kubernetes/scripts/hubble-generate-cilium-policy.sh --execute \
+      --category uat
 ```
 
 Candidate policies carry annotations such as:

@@ -135,7 +135,7 @@ brew install devcontainer
 If you are not using Homebrew, the official npm package is:
 
 ```bash
-npm install -g @devcontainers/cli
+npm install -g --min-release-age=7 @devcontainers/cli
 ```
 
 If you already use the VS Code extension, you can also install the same CLI from
@@ -179,17 +179,23 @@ the container reuse the host CA when available.
 
 The devcontainer now follows a Linux-first toolchain split:
 
-- `apt`: base Linux packages such as `bats`, `neovim`, `ripgrep`,
-  `shellcheck`, and `yamllint`
-- pinned devcontainer features: Docker socket integration with Docker `29.4.1`
-  and Buildx `0.33.0`, plus Node.js `24.24.0` with `nvm 0.42.0` and
+- `apt`: base Linux packages such as `bats` and `neovim`
+- pinned devcontainer features: Docker socket integration with Docker `29.10.2`
+  and Buildx `0.39.1`, plus Node.js `24.24.0` with `nvm 0.42.0` and
   `pnpm` explicitly disabled
-- pinned direct release assets: `arkade`, `bun`, `starship`, `step`,
-  `kyverno`, `lefthook`, `lima`, `mkcert`, and the pinned OpenTofu `1.11.6`
-  standalone install
-- direct binary copy: `uv`
-- pinned `arkade` installs: Kubernetes-facing tools such as `kubectl`, `kind`,
-  `helm`, `cilium`, `hubble`, `k3sup`, `kubie`, and `terragrunt`
+- pinned release downloads: `arkade`, `bun`, Go, `kyverno`, `lefthook`, `lima`,
+  `mkcert`, OpenTofu, `ripgrep`, `shellcheck`, `starship`, `step`,
+  `vim-sensible`, and Kubernetes tools such as `kubectl`, `kind`, `helm`,
+  `cilium`, `hubble`, `k3sup`, `kubie`, and `terragrunt`
+- direct binary copy: `uv`, which then installs the pinned `yamllint`
+
+Each release download has to match the SHA-256 in
+[`toolchain-checksums.tsv`](./toolchain-checksums.tsv), and the CI toolchain
+installer uses the same file. After changing a version, run
+`.devcontainer/refresh-toolchain-checksums.sh --execute`; `make update-versions`
+does it when it applies updates. `kubectx`, `kubie`, `mkcert`, `shellcheck`,
+`vim-sensible` and CI's `bats` publish no checksums, so theirs record the file as
+it was first downloaded.
 
 `make -C .devcontainer check-version` validates that surface in a read-only
 way. It checks the pinned feature refs plus the version matrix in

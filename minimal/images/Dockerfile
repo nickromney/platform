@@ -8,7 +8,7 @@ COPY ${APP}/app ${APP}/app
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     cd ${APP}/app && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app ./cmd/${APP}
 
-FROM dhi.io/static:20260413-alpine3.23
+FROM dhi.io/static:20261020-alpine3.23
 COPY --from=build /out/app /app
 ENV PORT=8080 HOME=/tmp
 ENTRYPOINT ["/app"]

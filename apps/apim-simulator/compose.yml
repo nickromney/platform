@@ -1,6 +1,6 @@
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.6.4
+    image: quay.io/keycloak/keycloak:26.8.3
     profiles: ["sso"]
     entrypoint: ["/bin/sh", "/opt/keycloak/local/start-with-templated-realm.sh", "--execute"]
     environment:
@@ -16,7 +16,7 @@ services:
       OAUTH2_PROXY_CLIENT_SECRET: ${PLATFORM_DEMO_PASSWORD:-local-dev-password}
       KEYCLOAK_DEMO_PASSWORD: ${PLATFORM_DEMO_PASSWORD:-local-dev-password}
     ports:
-      - "${APIM_KEYCLOAK_PORT:-8500}:8080"
+      - "127.0.0.1:${APIM_KEYCLOAK_PORT:-8500}:8080"
     volumes:
       - ../shared/keycloak/realm-export.json:/opt/keycloak/local/realm-export.template.json:ro
       - ../shared/keycloak/start-with-templated-realm.sh:/opt/keycloak/local/start-with-templated-realm.sh:ro
@@ -44,7 +44,7 @@ services:
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,mode=1777
     ports:
-      - "${APIM_DIRECT_PORT:-8000}:8000"
+      - "127.0.0.1:${APIM_DIRECT_PORT:-8000}:8000"
     environment:
       APIM_CONFIG_PATH: ${APIM_CONFIG_PATH:-/app/examples/basic.json}
       APIM_CONFIG_TEMPLATE_SUBSTITUTE: "true"
@@ -58,11 +58,11 @@ services:
       start_period: 3s
 
   oauth2-proxy:
-    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.3@sha256:10a1165743a192e1940b4708fb9647027185ce11a681a1c5519b442ff7f1f561
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048
     profiles: ["sso"]
     restart: unless-stopped
     ports:
-      - "${APIM_PUBLIC_PORT:-8307}:4180"
+      - "127.0.0.1:${APIM_PUBLIC_PORT:-8307}:4180"
     environment:
       OAUTH2_PROXY_COOKIE_SECRET: ${OAUTH2_PROXY_COOKIE_SECRET:-0123456789abcdef0123456789abcdef}
     command:

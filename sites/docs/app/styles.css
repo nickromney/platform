@@ -1,8 +1,14 @@
 :root {
   --platform-accent: #0f766e;
   --platform-accent-2: #b45309;
+  --platform-accent-text: #0f766e;
   --platform-text-measure: 76ch;
   --nextra-content-width: 100vw !important;
+}
+
+/* The teal is too dark to read as text on the dark background. */
+html.dark {
+  --platform-accent-text: #5eead4;
 }
 
 html {
@@ -84,7 +90,7 @@ body {
 }
 
 .platform-signal {
-  color: var(--platform-accent);
+  color: var(--platform-accent-text);
   font-weight: 650;
 }
 
@@ -116,8 +122,22 @@ body {
   color: white;
 }
 
-.platform-action:hover {
-  border-color: var(--platform-accent);
+.platform-action:hover,
+.platform-action:focus-visible {
+  border-color: var(--platform-accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+/* An outline sits outside the box, so focus never moves the layout. */
+.platform-action:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+
+.platform-action--primary:focus-visible {
+  outline-color: var(--platform-accent-text);
 }
 
 .platform-grid {
@@ -205,6 +225,11 @@ body {
   height: 100%;
   object-fit: contain;
   width: 100%;
+}
+
+/* Nextra tints code in a warning to 4.44:1 on its own background. */
+html:not(.dark) .nextra-callout .nextra-code {
+  color: #1f2937;
 }
 
 .platform-tile {

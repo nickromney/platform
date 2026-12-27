@@ -455,7 +455,7 @@ variable "public_demo_allow_actions_runner_host_mounts" {
 variable "cilium_version" {
   description = "Cilium chart version."
   type        = string
-  default     = "1.20.4"
+  default     = "1.20.6"
 }
 
 variable "argocd_chart_version" {
@@ -521,13 +521,13 @@ variable "gitea_chart_version" {
 variable "prometheus_chart_version" {
   description = "Prometheus chart version (prometheus-community/prometheus)."
   type        = string
-  default     = "29.47.2"
+  default     = "31.3.1"
 }
 
 variable "prometheus_image_tag" {
   description = "Prometheus container image tag."
   type        = string
-  default     = "v3.16.0"
+  default     = "v3.17.0"
 }
 
 variable "grafana_chart_version" {
@@ -551,7 +551,7 @@ variable "grafana_image_repository" {
 variable "grafana_image_tag" {
   description = "Grafana container image tag."
   type        = string
-  default     = "12.3.1"
+  default     = "12.4.18"
 }
 
 variable "grafana_sidecar_image_registry" {
@@ -569,25 +569,25 @@ variable "grafana_sidecar_image_repository" {
 variable "grafana_sidecar_image_tag" {
   description = "Grafana sidecar container image tag."
   type        = string
-  default     = "2.5.0"
+  default     = "2.18.0"
 }
 
 variable "grafana_victoria_logs_plugin_version" {
   description = "VictoriaLogs Grafana datasource plugin release version used for prebaked local Grafana images."
   type        = string
-  default     = "0.31.0"
+  default     = "0.36.1"
 }
 
 variable "grafana_victoria_logs_plugin_sha256" {
   description = "SHA-256 checksum for the VictoriaLogs Grafana datasource plugin archive used for prebaked local Grafana images."
   type        = string
-  default     = "595a8af0b06f850a93735ed377d84d4dd09e52f96e35b5cfae8a1864f223a0c9"
+  default     = "f2eb7cc22d034009448ea6a97e715391dabcbd54b146ebf110d3ba2322396bfa"
 }
 
 variable "grafana_victoria_logs_plugin_url" {
   description = "VictoriaLogs Grafana datasource plugin bundle URL for chart-managed runtime installs. Leave empty when the plugin is already baked into the Grafana image."
   type        = string
-  default     = "https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v0.31.0/victoriametrics-logs-datasource-v0.31.0.zip;victoriametrics-logs-datasource"
+  default     = "https://github.com/VictoriaMetrics/victorialogs-datasource/releases/download/v0.36.1/victoriametrics-logs-datasource-v0.36.1.zip;victoriametrics-logs-datasource"
 }
 
 variable "argo_rollouts_gatewayapi_plugin_version" {
@@ -619,7 +619,7 @@ variable "grafana_liveness_initial_delay_seconds" {
 variable "victoria_logs_chart_version" {
   description = "VictoriaLogs chart version (victoria-metrics/victoria-logs-single)."
   type        = string
-  default     = "0.13.13"
+  default     = "0.13.15"
 }
 
 
@@ -633,13 +633,13 @@ variable "headlamp_chart_version" {
 variable "metrics_server_chart_version" {
   description = "Metrics Server chart version (kubernetes-sigs/metrics-server)."
   type        = string
-  default     = "3.13.1"
+  default     = "3.14.0"
 }
 
 variable "metrics_server_image_tag" {
   description = "Metrics Server container image tag."
   type        = string
-  default     = "v0.8.1"
+  default     = "v0.9.0"
 }
 
 variable "metrics_server_memory_request" {
@@ -651,13 +651,13 @@ variable "metrics_server_memory_request" {
 variable "external_secrets_chart_version" {
   description = "External Secrets Operator chart version (external-secrets/external-secrets). Assumed current stable; verify upstream before release."
   type        = string
-  default     = "2.7.0"
+  default     = "2.15.0"
 }
 
 variable "external_secrets_image_tag" {
   description = "External Secrets Operator container image tag. Assumed current stable; verify upstream before release."
   type        = string
-  default     = "v2.7.0"
+  default     = "v2.15.0"
 }
 
 variable "kyverno_chart_version" {
@@ -675,7 +675,7 @@ variable "policy_reporter_chart_version" {
 variable "cert_manager_chart_version" {
   description = "cert-manager chart version (Jetstack)."
   type        = string
-  default     = "v1.21.3"
+  default     = "v1.22.0"
 }
 
 variable "hardened_image_registry" {
@@ -688,13 +688,13 @@ variable "hardened_image_registry" {
 variable "keycloak_image" {
   description = "Keycloak image used for the Kubernetes stage-900 IdP."
   type        = string
-  default     = "quay.io/keycloak/keycloak:26.6.4"
+  default     = "quay.io/keycloak/keycloak:26.8.3"
 }
 
 variable "keycloak_postgres_image" {
   description = "Postgres image used by the local Keycloak persistence slice."
   type        = string
-  default     = "docker.io/postgres:17.6"
+  default     = "docker.io/postgres:17.12"
 }
 
 variable "keycloak_realm" {
@@ -730,13 +730,13 @@ variable "oauth2_proxy_session_store_memory_request" {
 variable "oauth2_proxy_session_store_image" {
   description = "Redis-compatible image used for oauth2-proxy server-side session storage."
   type        = string
-  default     = "ecr-public.aws.com/docker/library/redis:8.2.7-alpine"
+  default     = "ecr-public.aws.com/docker/library/redis:8.12.2-alpine"
 }
 
 variable "opentelemetry_collector_chart_version" {
   description = "OpenTelemetry Collector chart version (open-telemetry/opentelemetry-collector)."
   type        = string
-  default     = "0.178.3"
+  default     = "0.185.0"
 }
 
 # -----------------------------------------------------------------------------

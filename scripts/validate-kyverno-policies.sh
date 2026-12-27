@@ -12,8 +12,7 @@ TEST_ROOT="${KYVERNO_TEST_ROOT:-${POLICY_ROOT}}"
 INSTALL_HINTS_SCRIPT="${INSTALL_HINTS_SCRIPT:-${REPO_ROOT}/scripts/install-tool-hints.sh}"
 KUBECTL_BIN="${KUBECTL_BIN:-kubectl}"
 KYVERNO_BIN="${KYVERNO_BIN:-kyverno}"
-LIVE_VALIDATION_TMP_KUBECONFIG=""
-LIVE_VALIDATION_TMP_POLICIES=""
+LIVE_VALIDATION_TMP_DIR=""
 mode="static"
 
 usage() {
@@ -83,9 +82,10 @@ count_test_suites() {
 }
 
 cleanup_live_validation() {
-  rm -f "${LIVE_VALIDATION_TMP_KUBECONFIG:-}" "${LIVE_VALIDATION_TMP_POLICIES:-}"
-  LIVE_VALIDATION_TMP_KUBECONFIG=""
-  LIVE_VALIDATION_TMP_POLICIES=""
+  [[ -n "${LIVE_VALIDATION_TMP_DIR:-}" ]] || return 0
+  rm -f "${LIVE_VALIDATION_TMP_DIR}/kubeconfig" "${LIVE_VALIDATION_TMP_DIR}/policies.yaml"
+  rmdir "${LIVE_VALIDATION_TMP_DIR}"
+  LIVE_VALIDATION_TMP_DIR=""
 }
 
 run_static_validation() {
@@ -122,11 +122,11 @@ run_live_validation() {
   require_cmd "${KYVERNO_BIN}"
 
   kubeconfig_input="${KUBECONFIG:-${HOME}/.kube/config}"
-  kubeconfig_rendered="$(mktemp "${TMPDIR:-/tmp}/kyverno-kubeconfig.XXXXXX")"
-  rendered_policies="$(mktemp "${TMPDIR:-/tmp}/kyverno-policies.XXXXXX.yaml")"
-  LIVE_VALIDATION_TMP_KUBECONFIG="${kubeconfig_rendered}"
-  LIVE_VALIDATION_TMP_POLICIES="${rendered_policies}"
+  # A directory, because macOS mktemp only fills in Xs at the end of the name.
+  LIVE_VALIDATION_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kyverno-live.XXXXXX")"
   trap cleanup_live_validation EXIT
+  kubeconfig_rendered="${LIVE_VALIDATION_TMP_DIR}/kubeconfig"
+  rendered_policies="${LIVE_VALIDATION_TMP_DIR}/policies.yaml"
 
   KUBECONFIG="${kubeconfig_input}" "${KUBECTL_BIN}" config view --raw >"${kubeconfig_rendered}"
   "${KUBECTL_BIN}" --kubeconfig "${kubeconfig_rendered}" cluster-info >/dev/null

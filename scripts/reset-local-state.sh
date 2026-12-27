@@ -24,6 +24,7 @@ INCLUDE_HOST_CACHES=0
 INCLUDE_KUBECONFIGS=0
 INCLUDE_DOCKER=0
 INCLUDE_DOCKER_VOLUMES=0
+AUTO_APPROVE=0
 
 # shellcheck disable=SC2034 # populated and read through eval by append_unique_path
 repo_paths=()
@@ -42,6 +43,7 @@ Options:
   --include-kubeconfigs    Also remove repo-owned split kubeconfigs under ~/.kube.
   --include-docker         Also remove the local registry container and run Docker prune commands.
   --include-docker-volumes Also run docker volume prune -f (global, destructive).
+  --auto-approve           Remove without asking. Needed when there is no terminal.
 $(shell_cli_standard_options)
 EOF
 }
@@ -364,12 +366,26 @@ remove_paths() {
   done"
 }
 
-run_execute() {
-  collect_repo_paths
-  collect_host_paths
+confirm_removal() {
+  local answer=""
 
+  [[ "${AUTO_APPROVE}" -ne 1 ]] || return 0
+  if [[ ! -t 0 ]]; then
+    printf '%s\n' "ABORTED: this needs --auto-approve, or AUTO_APPROVE=1 with make, when there is no terminal. Nothing was removed." >&2
+    exit 2
+  fi
+  printf 'Remove everything listed above? [y/N] '
+  read -r answer || true
+  if [[ "${answer}" != "y" && "${answer}" != "Y" ]]; then
+    printf '%s\n' "ABORTED: cancelled. Nothing was removed."
+    exit 0
+  fi
+}
+
+run_execute() {
   preview_body
   printf '\n'
+  confirm_removal
   remove_paths repo_paths
   remove_paths host_paths
 
@@ -410,6 +426,10 @@ while [[ $# -gt 0 ]]; do
     --include-docker-volumes)
       INCLUDE_DOCKER=1
       INCLUDE_DOCKER_VOLUMES=1
+      shift
+      ;;
+    --auto-approve)
+      AUTO_APPROVE=1
       shift
       ;;
     *)

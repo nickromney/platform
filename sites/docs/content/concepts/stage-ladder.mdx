@@ -5,7 +5,8 @@ description: The cumulative platform stages from cluster bootstrap to SSO.
 
 # Stage Ladder
 
-The stage ladder is the public operator model for the Kubernetes stack. Stages
+The stage ladder is the public operator model for the full Kubernetes stack.
+The [minimal cluster](./minimal) has no stages. Stages
 are cumulative. Applying stage `900` means "make the stack match the full
 stage-900 shape", not "run only the stage-900 delta".
 
@@ -26,10 +27,9 @@ stage-900 shape", not "run only the stage-900 delta".
 | `400` | Argo CD core | GitOps control plane starts. |
 | `500` | Gitea + full Argo controllers | Local Git server and richer GitOps behaviour. |
 | `600` | Kyverno, cert-manager, Cilium policy controls | Policy and certificate foundations. |
-| `700` | App repos and local workload image flow | Workload sources can be reconciled. |
+| `700` | App repos and local workload image flow | Workload sources can be reconciled. The APIM simulator arrives with Subnetcalc, which routes through it. |
 | `800` | Gateway TLS, Headlamp, observability | Operator-facing HTTPS and observability. The default path is Prometheus, Grafana, and VictoriaLogs. |
-| `900` | Keycloak and `oauth2-proxy` SSO | Authenticated admin experience with org and app/environment groups. |
-| `950-local-idp` | Kind-only local IDP target | Post-900 local IDP path with SSO kept on and heavier optional services trimmed. |
+| `900` | Keycloak and `oauth2-proxy` SSO | Authenticated admin experience with org and app/environment groups. On Kind this stage also turns on External Secrets, Argo Rollouts, and the agentgateway AI gateway. |
 
 ## Runtime Differences
 
@@ -38,14 +38,14 @@ because the host runtime differs:
 
 - Kind creates a Docker-backed kind cluster.
 - Lima starts a VM and installs k3s.
-- Lima starts a microVM and installs k3s, with stricter host caveats.
 
 Stages `200+` converge through the shared Terraform root.
 
-Stage `700` is intentionally runtime-specific. Kind enables the in-cluster
-Actions runner and local app directory mount by default. Lima keep
-those host-sensitive shortcuts disabled and use externally built local workload
-images instead. The operator outcome is still app reconciliation, but the local
+Stage `700` is intentionally runtime-specific. The Kind stage file enables the
+in-cluster Actions runner and the local app directory mount, but the default
+`KIND_IMAGE_DISTRIBUTION_MODE=registry` builds images on the host and turns the
+runner off for that run. Lima keeps those host-sensitive shortcuts disabled and
+always uses host-built workload images. The operator outcome is still app reconciliation, but the local
 trust boundary is different.
 
 Stage `800` keeps memory pressure lower with Prometheus, Grafana, and
@@ -66,26 +66,29 @@ The guided workflow core accepts every stage in the ladder:
 ```bash
 for stage in 100 200 300 400 500 600 700 800 900; do
   scripts/platform-workflow.sh preview --execute \
-    --target kind \
+    --variant kind \
     --stage "$stage" \
     --action plan
 done
 ```
 
-For the resource-conscious local IDP path on Kind:
+There is no stage after `900`. For less memory on Kind, keep stage `900` and
+add a resource profile, which only ever removes components:
 
 ```bash
 scripts/platform-workflow.sh preview --execute \
-  --target kind \
-  --stage 950-local-idp \
-  --action plan
+  --variant kind \
+  --stage 900 \
+  --action plan \
+  --preset resource-profile=local-8gb \
+  --preset image-distribution=local-cache
 ```
 
 Stage `700+` is where app repo/workload toggles are most useful:
 
 ```bash
 scripts/platform-workflow.sh preview --execute \
-  --target kind \
+  --variant kind \
   --stage 800 \
   --action plan \
   --app sentiment=off \

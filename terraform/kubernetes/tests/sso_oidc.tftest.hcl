@@ -1,3 +1,22 @@
+# SSO reads the nodes of whatever cluster the kubeconfig points at. Stubbed, so
+# these plans need no cluster and one failed lookup cannot skip the runs after it.
+override_data {
+  target = data.kubernetes_nodes.platform_gateway_alias
+  values = {
+    nodes = [{
+      metadata = []
+      spec     = []
+      status = [{
+        addresses   = [{ type = "InternalIP", address = "172.18.0.2" }]
+        allocatable = {}
+        capacity    = {}
+        conditions  = []
+        node_info   = []
+      }]
+    }]
+  }
+}
+
 run "sso_enabled_argocd_oidc_disabled" {
   command = plan
 
@@ -123,7 +142,7 @@ run "sso_enabled_argocd_oidc_disabled" {
   assert {
     condition = alltrue([
       length(regexall("fullScopeAllowed\\s*=\\s*false", file("${path.module}/sso.tf"))) >= 3,
-      length(regexall("defaultClientScopes\\s*=\\s*\\[\"web-origins\", \"acr\", \"profile\", \"basic\", \"email\"\\]", file("${path.module}/sso.tf"))) >= 3,
+      length(regexall("defaultClientScopes\\s*=\\s*\\[\"web-origins\", \"acr\", \"profile\", \"basic\", \"email\"(, local\\.sso_groups_claim)?\\]", file("${path.module}/sso.tf"))) >= 3,
       length(regexall("defaultClientScopes\\s*=\\s*\\[[^\\]]*\"roles\"", file("${path.module}/sso.tf"))) == 0,
     ])
     error_message = "Expected Keycloak app clients to expose groups without inheriting role-heavy default scopes"

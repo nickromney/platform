@@ -13,14 +13,13 @@ where Dex remains useful as the smaller Docker Compose proof path.
   darkSrc="/diagrams/generated/journeys-sso-dex-keycloak-1-dark.svg"
   alt="SSO journey from browser through gateway routes, oauth2-proxy, Keycloak, protected apps, and the Dex compatibility path"
   priority
-  width={1300}
-  height={760}
+  width={1600}
+  height={523}
 />
 
 ## Run
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 900 apply AUTO_APPROVE=1
 make -C kubernetes/kind check-sso
 make -C kubernetes/kind check-sso-e2e
@@ -30,14 +29,13 @@ Inspect the SSO namespace:
 
 ```bash
 kubectl -n sso get deploy,svc,secret
-kubectl -n gateway-routes get httproute | rg "keycloak|argocd|gitea|sentiment|subnetcalc|hello-platform"
+kubectl -n gateway-routes get httproute | rg "keycloak|argocd|gitea|sentiment|subnetcalc"
 ```
 
 For the compact Dex path, use the shared Docker Compose platform stack:
 
 ```bash
-cd ~/Developer/personal/platform/docker/compose
-make up
+make -C docker/compose up
 ```
 
 Open the Keycloak platform realm admin console at:
@@ -66,16 +64,19 @@ Gitea switches to reverse-proxy auth when SSO is enabled:
 rg -n "REVERSE_PROXY|ENABLE_REVERSE_PROXY|REQUIRE_SIGNIN" terraform/kubernetes/gitea.tf
 ```
 
-Dex is still present as an explicitly selected compatibility provider:
+The Kubernetes stack accepts no other provider. The input validation says so:
 
 ```bash
-rg -n "sso_provider|sso_provider_is_dex|argocd_app_dex" terraform/kubernetes
+rg -n -A 8 'variable "sso_provider"' terraform/kubernetes/variables.tf
 ```
+
+Dex is the provider in the Docker Compose stack above and in the
+[minimal cluster](../concepts/minimal).
 
 The APIM simulator is a resource server in the Kubernetes path:
 
 ```bash
-rg -n "sso_apim_audience|apim-simulator-audience|OIDC_AUDIENCE" terraform/kubernetes apps/apim-simulator
+rg -n "sso_apim_audience" terraform/kubernetes
 ```
 
 ## Source
@@ -83,7 +84,7 @@ rg -n "sso_apim_audience|apim-simulator-audience|OIDC_AUDIENCE" terraform/kubern
 | Source path | Why it matters |
 | --- | --- |
 | [`kubernetes/kind/stages/900-sso.tfvars`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/stages/900-sso.tfvars) | Turns on SSO and SSO-protected gateway routes. |
-| [`terraform/kubernetes/sso.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/sso.tf) | Keycloak, Dex compatibility, oauth2-proxy secrets, demo users, groups, and OIDC clients. |
+| [`terraform/kubernetes/sso.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/sso.tf) | Keycloak, oauth2-proxy secrets, demo users, groups, and OIDC clients. |
 | [`terraform/kubernetes/apps/platform-gateway-routes-sso`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/apps/platform-gateway-routes-sso) | Protected HTTPRoutes and ReferenceGrants. |
 | [`terraform/kubernetes/scripts/check-sso.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-sso.sh) | Non-browser SSO checks. |
 | [`terraform/kubernetes/scripts/check-rbac.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-rbac.sh) | Kubernetes API RBAC checks for admin and viewer personas. |
@@ -139,11 +140,11 @@ Additional implemented boundaries:
 | Keycloak admin UI | Normal demo admin is `demo@admin.test`; master break-glass is `keycloak-admin`. |
 | Argo CD | Native OIDC is enabled at stage `900`; `platform-admins` is admin and `platform-viewers` is readonly. |
 | Kubernetes API and Headlamp | Kubernetes authorizes real Keycloak tokens by group; Headlamp inherits those API decisions. |
-| App routes | `oauth2-proxy` checks app/environment groups for Subnetcalc, Sentiment, and Hello Platform routes. |
+| App routes | `oauth2-proxy` checks app/environment groups for Subnetcalc and Sentiment routes. |
 | Gitea | SSO route is present, but internal group-aware RBAC is not claimed complete. |
 | Grafana | Auth-proxy login is present for observability; group-aware product RBAC is not the proof point. |
 | Observability | VictoriaLogs path only; not part of the active stage-900 SSO/RBAC success story. |
-| Subnetcalc and APIM | Keycloak is used by the Kubernetes platform path; Subnetcalc remains deployable to other platforms and the APIM simulator remains an integrated supporting context contract. |
+| Subnetcalc and APIM | Keycloak is used by the Kubernetes platform path; Subnetcalc remains deployable to other platforms and the APIM simulator validates tokens for its own audience. |
 
 ### Acceptance Checks
 

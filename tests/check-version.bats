@@ -567,3 +567,22 @@ check_version_fixture() {
 # in workflow_files when CHECK_VERSION_WORKFLOW_FILE is set. Its only caller
 # reads it through process substitution, which discards the status.
 
+
+@test "every package root in the repo carries its own cooldown file" {
+  local lock root missing="" roots=0
+  while IFS= read -r lock; do
+    root="$(dirname "${lock}")"
+    roots=$((roots + 1))
+    grep -Eqx 'minimumReleaseAge = 604800' "${REPO_ROOT}/${root}/bunfig.toml" 2>/dev/null || missing+=" ${root}/bunfig.toml"
+  done < <(git -C "${REPO_ROOT}" ls-files '*bun.lock')
+  while IFS= read -r lock; do
+    root="$(dirname "${lock}")"
+    # A Bun root is covered above, and a package without dependencies installs nothing.
+    [ ! -e "${REPO_ROOT}/${root}/bun.lock" ] || continue
+    jq -e '(.dependencies // {}) + (.devDependencies // {}) | length > 0' "${REPO_ROOT}/${lock}" >/dev/null || continue
+    roots=$((roots + 1))
+    grep -Eqx 'min-release-age=7' "${REPO_ROOT}/${root}/.npmrc" 2>/dev/null || missing+=" ${root}/.npmrc"
+  done < <(git -C "${REPO_ROOT}" ls-files '*package.json')
+  [ "${roots}" -ge 4 ]
+  [ -z "${missing}" ] || { echo "missing or wrong:${missing}"; return 1; }
+}

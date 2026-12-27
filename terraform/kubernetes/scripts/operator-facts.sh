@@ -196,6 +196,132 @@ operator_facts_list() {
   fi
 }
 
+# Optional components that another toggle brings with it, and the Argo CD apps
+# each toggle calls for.
+#
+# The rules are data, in ../component-rules.json, which component-rules.tf reads
+# too. Ask the functions below, never a raw enable_* value. The caller names a
+# READER: a function that prints the value of the toggle it is given, from
+# wherever that script keeps them.
+COMPONENT_RULES_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/component-rules.json"
+
+# component_rules_answer QUESTION: for each JSON object of toggles on stdin,
+# print one line of JSON. QUESTION is a component name, for true or false, or
+# "apps" for the list of Argo CD app names. A toggle the rules name but the
+# object lacks is an error, never "off".
+component_rules_answer() {
+  jq -c --arg question "$1" --slurpfile rules "${COMPONENT_RULES_FILE}" '
+    def value($on): . as $name
+      | if ($on | has($name)) then $on[$name] else error("no value for \($name)") end;
+    def holds($on): ([.[][] | value($on)] | length) as $all_known | any(.[]; all(.[]; value($on)));
+    . as $toggles | $rules[0] as $r
+    | if $question == "apps" then
+        ($toggles + ($r.components | map_values(.any_of | holds($toggles)))) as $on
+        | [$r.argocd_apps[] | select(.any_of | holds($on)) | .name]
+      elif ($r.components | has($question)) then
+        $r.components[$question].any_of | holds($toggles)
+      else error("no component called \($question)") end
+  '
+}
+
+# component_rules_toggles QUESTION: the toggles needed to answer it.
+component_rules_toggles() {
+  jq -r --arg question "$1" '
+    .components as $components
+    | [ if $question == "apps" then (.argocd_apps[], $components[]) else $components[$question] // error("no component called \($question)") end
+        | .any_of[][] ]
+    | unique[] | select(in($components) | not)
+  ' "${COMPONENT_RULES_FILE}"
+}
+
+# toggle_is_on VALUE: how every shell script spells "on".
+toggle_is_on() {
+  case "$1" in
+    true|TRUE|1|yes|YES|y|Y) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+component_rules_ask() {
+  local question="$1" reader="$2" names toggle value on given=""
+  names="$(component_rules_toggles "${question}")" || return 1
+  for toggle in ${names}; do
+    value="$("${reader}" "${toggle}")" || { echo "component rules: cannot read ${toggle}" >&2; return 1; }
+    on=false
+    toggle_is_on "${value}" && on=true
+    given="${given}${given:+,}\"${toggle}\":${on}"
+  done
+  component_rules_answer "${question}" <<<"{${given}}"
+}
+
+# component_needed COMPONENT READER: true when COMPONENT has to be installed, by
+# its own toggle or by one that depends on it.
+component_needed() {
+  component_rules_ask "$1" "$2"
+}
+
+# argocd_apps_needed READER: the Argo CD apps the toggles call for, one per line.
+argocd_apps_needed() {
+  local answer
+  answer="$(component_rules_ask apps "$1")" || return 1
+  jq -r '.[]' <<<"${answer}"
+}
+
+# argocd_apps_known: every app the rules cover.
+argocd_apps_known() {
+  jq -r '.argocd_apps[].name' "${COMPONENT_RULES_FILE}"
+}
+
+# Admin hosts.
+#
+# platform_admin_host APP BASE_DOMAIN [ADMIN_DOMAIN] prints the public host of an
+# admin app (argocd, gitea, grafana, ...). It mirrors locals.tf: an admin domain
+# that is *configured* moves the app onto it, even when it holds the same string
+# as the base domain; with none, the app sits under admin.BASE_DOMAIN. Case and
+# surrounding spaces are dropped, as lower(trimspace()) does there.
+platform_domain_normalise() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+
+platform_admin_host() {
+  local app="$1" base admin
+  base="$(platform_domain_normalise "${2:-}")"
+  admin="$(platform_domain_normalise "${3:-}")"
+  if [[ -n "${admin}" ]]; then
+    printf '%s.%s\n' "${app}" "${admin}"
+  else
+    printf '%s.admin.%s\n' "${app}" "${base:-127.0.0.1.sslip.io}"
+  fi
+}
+
+# operator_facts_load_domains sets, from the loaded facts:
+#   PLATFORM_BASE_DOMAIN        the public domain, defaulted
+#   PLATFORM_ADMIN_BASE_DOMAIN  the admin domain, or the public one when none is configured
+#   SEPARATE_ADMIN_DOMAIN       1 when an admin domain is configured, else 0
+operator_facts_load_domains() {
+  local admin
+  PLATFORM_BASE_DOMAIN="$(platform_domain_normalise "$(operator_facts_get platform_base_domain)")"
+  PLATFORM_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN:-127.0.0.1.sslip.io}"
+  admin="$(platform_domain_normalise "$(operator_facts_get platform_admin_base_domain)")"
+  if [[ -n "${admin}" ]]; then
+    SEPARATE_ADMIN_DOMAIN=1
+    PLATFORM_ADMIN_BASE_DOMAIN="${admin}"
+  else
+    SEPARATE_ADMIN_DOMAIN=0
+    PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN}"
+  fi
+}
+
+# operator_facts_admin_host APP: the admin host for the loaded facts. Call
+# operator_facts_load_domains first.
+operator_facts_admin_host() {
+  if [[ "${SEPARATE_ADMIN_DOMAIN:-0}" == "1" ]]; then
+    platform_admin_host "$1" "${PLATFORM_BASE_DOMAIN}" "${PLATFORM_ADMIN_BASE_DOMAIN}"
+  else
+    platform_admin_host "$1" "${PLATFORM_BASE_DOMAIN}"
+  fi
+}
+
 # Compatibility wrappers used while callers migrate.
 tfvar_get() {
   if [[ $# -ge 2 && ( -z "${1}" || -f "${1}" ) ]]; then

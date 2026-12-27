@@ -2,6 +2,7 @@
 
 setup() {
   source "$(git -C "$(dirname "${BATS_TEST_FILENAME}")" rev-parse --show-toplevel)/tests/test_helper.bash"
+  source "${BATS_TEST_DIRNAME}/render-contract-fixture.bash"
   setup_repo_root
   export SCRIPT="${REPO_ROOT}/terraform/kubernetes/scripts/sync-gitea-policies.sh"
   export TEST_BIN="${BATS_TEST_TMPDIR}/bin"
@@ -127,23 +128,7 @@ EOF
 
   export STACK_DIR="${BATS_TEST_TMPDIR}/stack"
   mkdir -p "${STACK_DIR}/scripts"
-  cat >"${STACK_DIR}/scripts/gitea-local-access.sh" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-
-gitea_local_access_setup() {
-  return 0
-}
-
-gitea_local_access_reset() {
-  return 0
-}
-
-gitea_local_access_cleanup() {
-  return 0
-}
-EOF
-  chmod +x "${STACK_DIR}/scripts/gitea-local-access.sh"
+  cp "${REPO_ROOT}/terraform/kubernetes/scripts/gitea-local-access.sh" "${STACK_DIR}/scripts/"
   export GITEA_HTTP_BASE="http://127.0.0.1:30090"
   export GITEA_ADMIN_USERNAME="gitea-admin"
   export GITEA_ADMIN_PWD="test-admin-password"
@@ -398,8 +383,9 @@ assert_policy_render_tree_matches_golden() {
   local stack_dir="${BATS_TEST_TMPDIR}/stack-${case_name}"
   local actual_root="${BATS_TEST_TMPDIR}/render-${case_name}"
   local expected_repo="${fixture_root}/expected/${case_name}/repo"
-  local contract_file="${fixture_root}/contracts/${case_name}.json"
+  local contract_file="${BATS_TEST_TMPDIR}/${case_name}-contract.json"
 
+  full_render_contract "$(cat "${fixture_root}/contracts/${case_name}.json")" >"${contract_file}"
   copy_policy_render_fixture_stack "${stack_dir}"
 
   run bash -lc "export STACK_DIR='${stack_dir}' GITOPS_RENDER_CONTRACT_FILE='${contract_file}'; source '${SCRIPT}'; render_policy_repo_tree '${actual_root}' >/dev/null"
@@ -588,10 +574,10 @@ EOF
 }
 
 @test "chart archive validation rejects metadata-only Kubernetes templates" {
-  archive="${BATS_TEST_TMPDIR}/argo-rollouts-2.41.0.tgz"
+  archive="${BATS_TEST_TMPDIR}/argo-rollouts-2.44.1.tgz"
   workdir="${BATS_TEST_TMPDIR}/metadata-only-chart"
   mkdir -p "${workdir}/argo-rollouts/templates"
-  printf 'apiVersion: v2\nname: argo-rollouts\nversion: 2.41.0\n' >"${workdir}/argo-rollouts/Chart.yaml"
+  printf 'apiVersion: v2\nname: argo-rollouts\nversion: 2.44.1\n' >"${workdir}/argo-rollouts/Chart.yaml"
   printf '{}\n' >"${workdir}/argo-rollouts/values.yaml"
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: argo-rollouts\n' >"${workdir}/argo-rollouts/templates/deployment.yaml"
   printf 'apiVersion: v1\nkind: Service\nmetadata:\n  name: argo-rollouts\n' >"${workdir}/argo-rollouts/templates/service.yaml"
@@ -1027,7 +1013,7 @@ EOF
 
 @test "sync-gitea-policies can load render inputs from a GitOps render contract" {
   contract_file="${BATS_TEST_TMPDIR}/gitops-render-contract.json"
-  cat >"${contract_file}" <<'EOF'
+  full_render_contract "$(cat <<'EOF'
 {
   "enable_headlamp": true,
   "enable_prometheus": true,
@@ -1045,6 +1031,7 @@ EOF
   "grafana_liveness_initial_delay_seconds": 111
 }
 EOF
+)" >"${contract_file}"
 
   run bash -lc "export GITOPS_RENDER_CONTRACT_FILE='${contract_file}'; source '${SCRIPT}'; printf '%s\n' \"\$ENABLE_HEADLAMP\" \"\$ENABLE_PROMETHEUS\" \"\$ENABLE_GRAFANA\" \"\$ENABLE_APP_REPO_SENTIMENT\" \"\$PREFER_EXTERNAL_WORKLOAD_IMAGES\" \"\$EXTERNAL_IMAGE_SENTIMENT_API\" \"\$PREFER_EXTERNAL_PLATFORM_IMAGES\" \"\$EXTERNAL_PLATFORM_IMAGE_IDP_CORE\" \"\$GRAFANA_IMAGE_REPOSITORY\" \"\$GRAFANA_LIVENESS_INITIAL_DELAY_SECONDS\""
 
@@ -1054,15 +1041,16 @@ EOF
 
 @test "sync-gitea-policies keeps explicit render inputs ahead of a GitOps render contract" {
   contract_file="${BATS_TEST_TMPDIR}/gitops-render-contract.json"
-  cat >"${contract_file}" <<'EOF'
+  full_render_contract "$(cat <<'EOF'
 {
   "enable_headlamp": false,
   "prefer_external_platform": true,
   "external_platform_idp_core": "host.docker.internal:5002/platform/idp-core:contract"
 }
 EOF
+)" >"${contract_file}"
 
-  run bash -lc "export GITOPS_RENDER_CONTRACT_FILE='${contract_file}' ENABLE_HEADLAMP=true PREFER_EXTERNAL_PLATFORM_IMAGES=true EXTERNAL_PLATFORM_IMAGE_IDP_CORE='host.docker.internal:5002/platform/idp-core:env'; source '${SCRIPT}'; printf '%s\n' \"\$ENABLE_HEADLAMP\" \"\$PREFER_EXTERNAL_PLATFORM_IMAGES\" \"\$EXTERNAL_PLATFORM_IMAGE_IDP_CORE\""
+  run bash -lc "export GITOPS_RENDER_CONTRACT_FILE='${contract_file}' ENABLE_HEADLAMP=true PREFER_EXTERNAL_PLATFORM_IMAGES=true EXTERNAL_PLATFORM_IMAGE_IDP_CORE='host.docker.internal:5002/platform/idp-core:env'; source '${SCRIPT}' 2>/dev/null; printf '%s\n' \"\$ENABLE_HEADLAMP\" \"\$PREFER_EXTERNAL_PLATFORM_IMAGES\" \"\$EXTERNAL_PLATFORM_IMAGE_IDP_CORE\""
 
   [ "${status}" -eq 0 ]
   [ "${output}" = "$(printf 'true\ntrue\nhost.docker.internal:5002/platform/idp-core:env')" ]
@@ -1143,7 +1131,7 @@ spec:
           image: localhost:30090/platform/chatgpt-sim:latest
 EOF
 
-  cat >"${contract_file}" <<'EOF'
+  full_render_contract "$(cat <<'EOF'
 {
   "prefer_external_images": true,
   "external_sentiment_api": "host.docker.internal:5002/platform/sentiment-api:golden",
@@ -1153,6 +1141,7 @@ EOF
   "external_platform_idp_core": "host.docker.internal:5002/platform/idp-core:golden"
 }
 EOF
+)" >"${contract_file}"
 
   run bash -lc "export GITOPS_RENDER_CONTRACT_FILE='${contract_file}'; source '${SCRIPT}'; apply_external_workload_images '${workload_file}'; apply_external_platform_images '${repo_dir}'; cat '${workload_file}' '${idp_manifest}' '${mcp_manifest}' '${chatgpt_manifest}'"
 
@@ -1209,13 +1198,14 @@ spec:
         - name: platform-mcp
           image: localhost:30090/platform/platform-mcp:latest
 EOF
-  cat >"${contract_file}" <<'EOF'
+  full_render_contract "$(cat <<'EOF'
 {
   "prefer_external_images": false,
   "prefer_external_platform": true,
   "external_platform_mcp": "host.docker.internal:5002/platform/platform-mcp:0.1.0"
 }
 EOF
+)" >"${contract_file}"
 
   run bash -lc "export GITOPS_RENDER_CONTRACT_FILE='${contract_file}'; source '${SCRIPT}'; apply_external_workload_images '${mcp_manifest}'; apply_external_platform_images '${repo_dir}'; cat '${mcp_manifest}'"
 
@@ -1279,12 +1269,12 @@ spec:
 __GRAFANA_PLUGINS_VALUES__
 EOF
 
-  run bash -lc "export PREFER_EXTERNAL_PLATFORM_IMAGES=true EXTERNAL_PLATFORM_IMAGE_GRAFANA='host.docker.internal:5002/platform/grafana-victorialogs:12.3.1-v0.31.0'; source '${SCRIPT}'; apply_external_platform_images '${repo_dir}'; render_grafana_application_manifest '${app_file}'"
+  run bash -lc "export PREFER_EXTERNAL_PLATFORM_IMAGES=true EXTERNAL_PLATFORM_IMAGE_GRAFANA='host.docker.internal:5002/platform/grafana-victorialogs:12.4.18-v0.36.1'; source '${SCRIPT}'; apply_external_platform_images '${repo_dir}'; render_grafana_application_manifest '${app_file}'"
 
   [ "${status}" -eq 0 ]
   grep -Fq "registry: host.docker.internal:5002" "${app_file}"
   grep -Fq "repository: platform/grafana-victorialogs" "${app_file}"
-  grep -Fq "tag: 12.3.1-v0.31.0" "${app_file}"
+  grep -Fq "tag: 12.4.18-v0.36.1" "${app_file}"
   grep -Fq "plugins: []" "${app_file}"
 }
 
@@ -1325,7 +1315,7 @@ EOF
   run bash -lc "export STACK_DIR='${REPO_ROOT}/terraform/kubernetes'; source '${SCRIPT}'; vendor_chart() { printf '%s\\t%s\\t%s\\n' \"\$1\" \"\$2\" \"\$3\"; }; rewrite_argocd_app_to_vendored_chart() { :; }; rewrite_external_argocd_apps_to_vendored_charts '${apps_dir}' '${vendor_dir}'"
 
   [ "${status}" -eq 0 ]
-  [ "${output}" = $'https://argoproj.github.io/argo-helm\targo-rollouts\t2.41.0' ]
+  [ "${output}" = $'https://argoproj.github.io/argo-helm\targo-rollouts\t2.44.1' ]
 }
 
 @test "external image render-input module maps contract defaults and manifest replacements" {
@@ -1497,14 +1487,12 @@ EOF
 }
 
 @test "Terraform refreshes repo-backed child apps in app-of-apps mode" {
-  locals_tf="${REPO_ROOT}/terraform/kubernetes/locals.tf"
-  app_names_block="$(awk '/argocd_gitops_repo_app_names = compact/{capture=1} capture{print} /^  \\)\\)/{if (capture) exit}' "${locals_tf}")"
+  rules="${REPO_ROOT}/terraform/kubernetes/component-rules.json"
 
-  [[ "${app_names_block}" == *'["app-of-apps"]'* ]]
-  [[ "${app_names_block}" == *'["cilium-policies"]'* ]]
-  [[ "${app_names_block}" == *'"platform-gateway-routes"'* ]]
-  [[ "${app_names_block}" != *'!var.enable_app_of_apps ? ["cilium-policies"]'* ]]
-  [[ "${app_names_block}" != *'!var.enable_app_of_apps ? ["platform-gateway-routes"]'* ]]
+  for app in app-of-apps cilium-policies platform-gateway-routes; do
+    jq -e --arg app "${app}" '.argocd_apps[] | select(.name == $app) | .refresh and ([.any_of[][]] | index("enable_app_of_apps") == (if $app == "app-of-apps" then 0 else null end))' "${rules}" >/dev/null || { echo "${app}"; return 1; }
+  done
+  grep -Fq 'for app in local.argocd_apps_needed : app.name if app.refresh' "${REPO_ROOT}/terraform/kubernetes/locals.tf"
 }
 
 @test "app-of-apps render prunes SSO children when SSO is disabled" {
@@ -1598,7 +1586,7 @@ metadata:
   name: gitea
 spec:
   hostnames:
-    - gitea.admin.apps.example.test
+    - gitea.admin.example.test
   rules:
     - matches:
         - path:
@@ -1609,7 +1597,7 @@ spec:
           requestHeaderModifier:
             set:
               - name: X-Forwarded-Host
-                value: gitea.admin.apps.example.test:8443
+                value: gitea.admin.example.test:8443
               - name: X-Forwarded-Port
                 value: "8443"
               - name: X-Forwarded-Proto
@@ -1636,6 +1624,83 @@ spec:
 0
 EOF
 )" ]
+}
+
+@test "admin hosts follow locals.tf when only the domains are given" {
+  local base admin expected
+  while IFS='|' read -r base admin expected; do
+    run env -u ARGOCD_PUBLIC_HOST -u APIM_PUBLIC_HOST bash -c "export PLATFORM_BASE_DOMAIN='${base}' PLATFORM_ADMIN_BASE_DOMAIN='${admin}'; source '${SCRIPT}'; echo \"\${ARGOCD_PUBLIC_HOST} \${APIM_PUBLIC_HOST}\""
+    [ "${status}" -eq 0 ]
+    [ "${output}" = "argocd.${expected} apim.${expected}" ] || { echo "${base}|${admin}: ${output}"; return 1; }
+  done <<'CASES'
+apps.example.test||admin.apps.example.test
+apps.example.test|ops.example.test|ops.example.test
+apps.example.test|apps.example.test|apps.example.test
+CASES
+}
+
+@test "a render contract settles the hosts, whatever admin domain it or the environment gives" {
+  local contract="${BATS_TEST_TMPDIR}/contract.json" env_admin contract_admin
+  for contract_admin in "" ops.example.test; do
+    full_render_contract "{\"platform_admin_base_domain\": \"${contract_admin}\", \"argocd_public_host\": \"argocd.applied.example.test\", \"keycloak_public_host\": \"keycloak.applied.example.test\"}" >"${contract}"
+    for env_admin in "" env.example.test; do
+      run env -u ARGOCD_PUBLIC_HOST -u KEYCLOAK_PUBLIC_HOST PLATFORM_ADMIN_BASE_DOMAIN="${env_admin}" GITOPS_RENDER_CONTRACT_FILE="${contract}" \
+        bash -c "source '${SCRIPT}' 2>/dev/null; echo \"\${ARGOCD_PUBLIC_HOST} \${KEYCLOAK_PUBLIC_HOST}\""
+      [ "${status}" -eq 0 ]
+      [ "${output}" = "argocd.applied.example.test keycloak.applied.example.test" ] || { echo "${contract_admin}|${env_admin}: ${output}"; return 1; }
+    done
+  done
+}
+
+@test "the renderer refuses a render contract with any key missing" {
+  local contract="${BATS_TEST_TMPDIR}/contract.json" partial="${BATS_TEST_TMPDIR}/partial.json" key
+  full_render_contract >"${contract}"
+  run env GITOPS_RENDER_CONTRACT_FILE="${contract}" bash -c "source '${SCRIPT}'; echo loaded"
+  [ "${output}" = "loaded" ] || { echo "${output}"; return 1; }
+
+  for key in argocd_public_host platform_admin_base_domain enable_sso prometheus_chart_version external_platform_idp_core; do
+    jq --arg key "${key}" 'del(.[$key])' "${contract}" >"${partial}"
+    run env GITOPS_RENDER_CONTRACT_FILE="${partial}" bash -c "source '${SCRIPT}'; echo loaded"
+    [ "${status}" -ne 0 ] || { echo "accepted without ${key}"; return 1; }
+    [[ "${output}" == *"does not give: ${key}."* && "${output}" != *loaded* ]] || { echo "${output}"; return 1; }
+    jq --arg key "${key}" '.[$key] = null' "${contract}" >"${partial}"
+    run env GITOPS_RENDER_CONTRACT_FILE="${partial}" bash -c "source '${SCRIPT}'; echo loaded"
+    [ "${status}" -ne 0 ] || { echo "accepted a null ${key}"; return 1; }
+  done
+
+  # An empty host would be derived again, which is what the contract prevents.
+  for key in $(jq -r 'keys[] | select(test("_public_(host|url)$"))' "${contract}"); do
+    jq --arg key "${key}" '.[$key] = ""' "${contract}" >"${partial}"
+    run env GITOPS_RENDER_CONTRACT_FILE="${partial}" bash -c "source '${SCRIPT}'; echo loaded"
+    [ "${status}" -ne 0 ] || { echo "accepted an empty ${key}"; return 1; }
+  done
+
+  for version in '1' '3' '"2x"' 'null'; do
+    jq --argjson version "${version}" '.schema_version = $version' "${contract}" >"${partial}"
+    run env GITOPS_RENDER_CONTRACT_FILE="${partial}" bash -c "source '${SCRIPT}'; echo loaded"
+    [[ "${status}" -ne 0 && "${output}" == *"schema_version"* ]] || { echo "accepted version ${version}"; return 1; }
+  done
+}
+
+@test "a push needs a render contract" {
+  run env -u GITOPS_RENDER_CONTRACT_FILE STACK_DIR="${REPO_ROOT}/terraform/kubernetes" bash "${SCRIPT}" --execute
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"GITOPS_RENDER_CONTRACT_FILE is required"* ]]
+}
+
+@test "prune keeps the observability namespace for the node agent alone" {
+  apps_dir="${BATS_TEST_TMPDIR}/agent-apps"
+  mkdir -p "${apps_dir}"
+  touch "${apps_dir}/80-observability.namespace.yaml" "${apps_dir}/100-otel-collector-agent.application.yaml"
+
+  run bash -c "export $(uat_apps_prune_env) ENABLE_OBSERVABILITY_AGENT=true; source '${SCRIPT}'; prune_argocd_app_manifests '${apps_dir}'"
+  [ "${status}" -eq 0 ]
+  [ -f "${apps_dir}/80-observability.namespace.yaml" ]
+  [ -f "${apps_dir}/100-otel-collector-agent.application.yaml" ]
+
+  run bash -c "export $(uat_apps_prune_env); source '${SCRIPT}'; prune_argocd_app_manifests '${apps_dir}'"
+  [ "${status}" -eq 0 ]
+  [ -z "$(ls "${apps_dir}")" ]
 }
 
 @test "render_repo golden prunes disabled SSO routes" {
@@ -1679,12 +1744,13 @@ EOF
   stack_dir="${BATS_TEST_TMPDIR}/stack-render"
   contract_file="${BATS_TEST_TMPDIR}/gitops-render-contract.json"
   create_minimal_policy_stack "${stack_dir}"
-  cat >"${contract_file}" <<'EOF'
+  full_render_contract "$(cat <<'EOF'
 {
   "enable_agentgateway_ai_gateway": true,
   "agentgateway_ai_gateway_public_host": "llm.apps.example.test"
 }
 EOF
+)" >"${contract_file}"
 
   run bash -lc "export STACK_DIR='${stack_dir}' GITOPS_RENDER_CONTRACT_FILE='${contract_file}'; source '${SCRIPT}'; render_repo '${BATS_TEST_TMPDIR}/render-out' >/dev/null; cat '${BATS_TEST_TMPDIR}/render-out/repo/apps/agentgateway-ai-gateway/all.yaml'; printf '%s\n' '---ROUTE---'; cat '${BATS_TEST_TMPDIR}/render-out/repo/apps/platform-gateway-routes/httproute-agentgateway-ai-gateway.yaml'"
 
@@ -1703,7 +1769,7 @@ EOF
   stack_dir="${BATS_TEST_TMPDIR}/stack-render"
   contract_file="${BATS_TEST_TMPDIR}/gitops-render-contract.json"
   create_minimal_policy_stack "${stack_dir}"
-  cat >"${contract_file}" <<'EOF'
+  full_render_contract "$(cat <<'EOF'
 {
   "enable_prometheus": true,
   "enable_grafana": true,
@@ -1718,6 +1784,7 @@ EOF
   "grafana_liveness_initial_delay_seconds": 77
 }
 EOF
+)" >"${contract_file}"
 
   run bash -lc "export STACK_DIR='${stack_dir}' GITOPS_RENDER_CONTRACT_FILE='${contract_file}'; source '${SCRIPT}'; render_repo '${BATS_TEST_TMPDIR}/render-out' >/dev/null; cat '${BATS_TEST_TMPDIR}/render-out/repo/apps/argocd-apps/95-grafana.application.yaml'"
 
@@ -2315,10 +2382,10 @@ EOF
 
   # The other direction is dead weight rather than a wrong value, but it is
   # still confusing: six keys were sent for a renderer that never read them.
-  # content_hash is the one deliberate exception, sent only so a changed stack
-  # directory redeploys.
+  # content_hash is sent only so a changed stack directory redeploys; the other
+  # three identify the contract, for require_complete_contract and sync-gitea.sh.
   unread="$(comm -13 <(printf '%s\n' "${registry_keys}") <(printf '%s\n' "${contract_keys}") |
-    grep -vx 'content_hash' || true)"
+    grep -vxE 'content_hash|schema_version|target|cluster_name' || true)"
   [ -z "${unread}" ] || {
     echo "Terraform contract keys no render input reads: ${unread}" >&2
     false

@@ -75,10 +75,14 @@ The stage ladder is cumulative:
 | If you want... | Go here | First command |
 | --- | --- | --- |
 | The reference local Kubernetes workflow | [`kubernetes/kind`](kubernetes/kind) | `make -C kubernetes/kind help` |
+| A much smaller cluster from plain YAML, with no stages or Terraform | [`minimal`](minimal) | `make -C minimal up` |
 | Best-effort Lima VM workflow, validated on demand | [`kubernetes/lima`](kubernetes/lima) | `make -C kubernetes/lima help` |
 | App and frontend work | [`apps`](apps) | `make -C apps help` |
 | Docker Compose experiments | [`docker/compose`](docker/compose) | `make -C docker/compose help` |
 | AKS-shaped Kind to external AI Foundry experiment | [`experiments/kind-aks-ai-foundry`](experiments/kind-aks-ai-foundry) | `make -C experiments/kind-aks-ai-foundry help` |
+
+[`minimal`](minimal) is separate from the staged platform. Compare them in
+[`sites/docs/content/concepts/minimal.mdx`](sites/docs/content/concepts/minimal.mdx).
 
 Kind is the reference substrate for this repository. Lima remains available as
 a best-effort path and is validated on demand rather than as the default local
@@ -180,9 +184,17 @@ The full setup and host-versus-container behavior are documented in
 ## Dependency Cooldown Policy
 
 This repo intentionally keeps dependency age gates in-repo so the same safety
-floor applies to host installs, container builds, and copied subtrees.
+floor applies on every machine and to a subtree copied out of the repo.
 
 - Bun roots use local `bunfig.toml` with `minimumReleaseAge = 604800`
 - npm roots use local `.npmrc` with `min-release-age=7`
 - `uv`-managed Python roots use `[tool.uv].exclude-newer = "7 days"`
-- Dockerfiles copy those local configs so image builds keep the same policy
+- `tests/check-version.bats` fails when a package root has none of these
+- A command that installs outside a package root carries the limit itself:
+  `uv tool install --exclude-newer "7 days"`, `npm install --global
+  --min-release-age=7`. A downloaded release has an exact version and a recorded
+  checksum
+- `tests/install-commands.bats` finds the install and download commands in every
+  script, Makefile, Dockerfile, devcontainer file and workflow, and fails on one
+  with neither. Homebrew, apt and pacman have no age limit to set, so
+  `scripts/install-tool-hints.sh` only prints those commands for you to run

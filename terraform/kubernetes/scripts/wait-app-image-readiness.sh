@@ -122,20 +122,6 @@ EOF
     git clone --quiet --depth=1 --branch main "${repo_url}" "${POLICIES_REPO_DIR}"
 }
 
-wait_for_gitea() {
-  local code i
-  for i in {1..120}; do
-    code="$(curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 \
-      "${GITEA_HTTP_BASE}/api/v1/version" 2>/dev/null || echo 000)"
-    if [[ "${code}" =~ ^[234][0-9][0-9]$ ]]; then
-      return 0
-    fi
-    echo "Waiting for Gitea API... (${i}/120)" >&2
-    sleep 2
-  done
-  fail "Gitea API not reachable at ${GITEA_HTTP_BASE}"
-}
-
 wait_for_namespace() {
   local ns="$1"
   local waited=0

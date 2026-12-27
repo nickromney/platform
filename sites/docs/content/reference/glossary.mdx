@@ -9,8 +9,8 @@ description: Terms used throughout the local platform docs.
   lightSrc="/diagrams/generated/reference-glossary-1-light.svg"
   darkSrc="/diagrams/generated/reference-glossary-1-dark.svg"
   alt="Glossary diagram"
-  width={1110}
-  height={266}
+  width={470}
+  height={804}
 />
 
 ## Stage
@@ -20,8 +20,14 @@ earlier stages; it is not an isolated final action.
 
 ## Target
 
-A focused runtime entrypoint such as `kubernetes/kind`, `kubernetes/lima`, or
-`kubernetes/lima`.
+A focused runtime entrypoint: `kubernetes/kind` or `kubernetes/lima`. The workflow
+script calls the same thing a variant.
+
+## Minimal Cluster
+
+The separate, smaller kind cluster in `minimal/`. It has no stages and no
+Terraform. It is not the `minimal` resource profile, which trims the full
+platform. See [Minimal and full](../concepts/minimal).
 
 ## Operator Surface
 
@@ -50,8 +56,8 @@ Cilium's visibility layer for network flows.
 ## SSO
 
 Single sign-on. Stage `900` uses Keycloak and `oauth2-proxy` for the local
-authenticated admin experience; Dex remains available for compact compose and
-compatibility paths.
+authenticated admin experience. The shared compose stack and the minimal cluster
+use Dex.
 
 ## Product RBAC
 
@@ -81,8 +87,9 @@ session client as the API audience.
 
 ## APIM Simulator
 
-A vendored subset of the separate APIM simulator project used by Subnetcalc
-paths that need API mediation behaviour.
+A small Go gateway in `apps/apim-simulator`, used by Subnetcalc paths that need
+API mediation. It shares a name and configuration shape with a separate, fuller
+project.
 
 <Callout type="warning">
   Terms such as Kind and Lima name runtime variants. They are not the

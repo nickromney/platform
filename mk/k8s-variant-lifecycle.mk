@@ -52,7 +52,12 @@ check-conflicting-clusters-stopped:
 GITEA_SYNC_KUBECONFIG_TARGET ?= check-kubeconfig
 GITEA_SYNC_ASSERT_TARGET ?=
 GITEA_LOCAL_ACCESS_MODE_DEFAULT ?= port-forward
-GITEA_SYNC_EXTRA_ENV ?=
+# A tfvars file whose image refs replace those of the last apply. Always passed,
+# empty or not, and taken only from a Makefile, so a value exported for another
+# cluster does not reach this one.
+ifneq ($(origin GITEA_SYNC_IMAGE_TFVARS),file)
+GITEA_SYNC_IMAGE_TFVARS :=
+endif
 .PHONY: gitea-sync
 gitea-sync: workflow-validate-stage
 	@set -euo pipefail; \
@@ -63,17 +68,10 @@ gitea-sync: workflow-validate-stage
 	script="$$stack_path/scripts/sync-gitea.sh"; \
 	if [ ! -x "$$script" ]; then echo "Missing $$script"; exit 1; fi; \
 	mode_flag="--execute"; \
-	sync_stage_file="$(abspath $(STAGE_FILE_REL_900))"; \
-	if [ "$(STAGE_SPECIFIED)" = "1" ] && [ -n "$(stage_file)" ] && [ -f "$(stage_file)" ]; then sync_stage_file="$(stage_var_file)"; fi; \
 	if [ "$(DRY_RUN)" = "1" ]; then mode_flag="--dry-run"; fi; \
-	GITEA_POLICIES_REMOTE="$${GITEA_POLICIES_REMOTE:-http://127.0.0.1:30090/platform/policies.git}" \
-	GITEA_BRANCH="$${GITEA_BRANCH:-main}" \
-	GITEA_USER="$${GITEA_USER:-gitea-admin}" \
-	GITEA_PASSWORD="$${GITEA_PASSWORD:-$${PLATFORM_ADMIN_PASSWORD}}" \
 	GITEA_LOCAL_ACCESS_MODE="$${GITEA_LOCAL_ACCESS_MODE:-$(GITEA_LOCAL_ACCESS_MODE_DEFAULT)}" \
-	GITEA_SYNC_TFVARS_FILE="$$sync_stage_file" \
-	$(GITEA_SYNC_EXTRA_ENV) \
+	GITEA_SYNC_TARGET_TFVARS_FILE="$(GITEA_SYNC_IMAGE_TFVARS)" \
 	STACK_DIR="$$stack_path" \
 	KUBECONFIG="$(KUBECONFIG_PATH)" \
 	KUBECONFIG_CONTEXT="$(KUBECONFIG_CONTEXT)" \
-	"$$script" "$$mode_flag"
+	"$$script" --target "$(STACK_RUNTIME_SCOPE)" "$$mode_flag"

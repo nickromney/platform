@@ -27,6 +27,17 @@ VARS
   '
   [ "$status" -eq 0 ]
 }
+@test "gateway images follow subnetcalc even when the APIM toggle is off" {
+  printf 'enable_argocd = true\nenable_sso = true\nenable_apim_simulator = false\nenable_app_repo_subnetcalc = true\nenable_agentgateway_ai_gateway = false\n' \
+    >"${BATS_TEST_TMPDIR}/subnetcalc.tfvars"
+  export IMAGE_BUILD_TFVARS_FILES="${BATS_TEST_TMPDIR}/subnetcalc.tfvars"
+  run bash -eu -c '
+    source "$REPO_ROOT/kubernetes/workflow/image-selection-lib.sh"
+    image_selection_enabled workload subnetcalc-apim-simulator
+    image_selection_enabled platform platform-mcp
+  '
+  [ "$status" -eq 0 ]
+}
 @test "selection applies later tfvars overrides and retains standalone defaults" {
   printf 'enable_sso = true\n' >"${BATS_TEST_TMPDIR}/base"
   printf 'enable_sso = false\n' >"${BATS_TEST_TMPDIR}/override"

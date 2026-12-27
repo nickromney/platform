@@ -33,7 +33,7 @@ kubeconfig_path="${KUBECONFIG_PATH:-${HOME}/.kube/kind-kind-local.yaml}"
 kubeconfig_context="${KUBECONFIG_CONTEXT:-kind-kind-local}"
 kind_cluster_name="${KIND_CLUSTER_NAME:-kind-local}"
 auth_chat_image="platform-auth-chat:kind-aks-ai-foundry"
-network_probe_image="docker.io/curlimages/curl:8.19.0"
+network_probe_image="docker.io/curlimages/curl:8.24.0"
 
 printf 'path: auth-chat-aks-sim -> agentgateway -> apim-simulator -> aifoundry-simulator\n'
 for command_name in docker docker-credential-platform-file kind kubectl make; do

@@ -44,7 +44,7 @@ run_make_in_tty() {
   [[ "${output}" == *"make docker"* ]]
   [[ "${output}" == *"make docker-safe-clean [AUTO_APPROVE=1]"* ]]
   [[ "${output}" == *"make apps"* ]]
-  [[ "${output}" == *"make clean-local-state [DRY_RUN=1] [INCLUDE_HOST_CACHES=1] [INCLUDE_KUBECONFIGS=1] [INCLUDE_DOCKER=1]"* ]]
+  [[ "${output}" == *"make clean-local-state [DRY_RUN=1] [INCLUDE_HOST_CACHES=1] [INCLUDE_KUBECONFIGS=1] [INCLUDE_DOCKER=1] [AUTO_APPROVE=1]"* ]]
   [[ "${output}" != *"make kubernetes-old-network-lab"* ]]
 }
 
@@ -272,7 +272,8 @@ EOF
     INCLUDE_HOST_CACHES=1 \
     INCLUDE_KUBECONFIGS=1 \
     INCLUDE_DOCKER=1 \
-    INCLUDE_DOCKER_VOLUMES=1
+    INCLUDE_DOCKER_VOLUMES=1 \
+    AUTO_APPROVE=1
 
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"reset local state"* ]]
@@ -280,7 +281,7 @@ EOF
   run cat "${log_file}"
 
   [ "${status}" -eq 0 ]
-  [ "${output}" = $'reset --dry-run --include-host-caches --include-kubeconfigs --include-docker --include-docker-volumes' ]
+  [ "${output}" = $'reset --dry-run --include-host-caches --include-kubeconfigs --include-docker --include-docker-volumes --auto-approve' ]
 }
 
 @test "root docker-safe-clean delegates to the kind conservative cleanup target" {

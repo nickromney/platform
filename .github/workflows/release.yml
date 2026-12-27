@@ -41,6 +41,11 @@ jobs:
       - name: Verify selected Node.js runtime floor
         run: node scripts/ci/check-node-floor.cjs
 
+      # The whole tree comes from scripts/ci/release/package-lock.json, and no
+      # package runs code before the step that holds the token.
+      - name: Install the locked release tools
+        run: npm ci --ignore-scripts --prefix scripts/ci/release
+
       - name: Run semantic-release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -51,10 +56,4 @@ jobs:
             extra_args=""
           fi
 
-          npx --yes \
-            --package semantic-release \
-            --package @semantic-release/commit-analyzer \
-            --package @semantic-release/release-notes-generator \
-            --package @semantic-release/github \
-            --package conventional-changelog-conventionalcommits \
-            semantic-release ${extra_args}
+          scripts/ci/release/node_modules/.bin/semantic-release ${extra_args}

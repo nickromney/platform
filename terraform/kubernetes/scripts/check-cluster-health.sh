@@ -38,59 +38,25 @@ fail_soft() { echo "${RED}✖${NC} $*" >&2; FAILURES=$((FAILURES + 1)); }
 warn() { echo "${YELLOW}⚠${NC} $*"; }
 ok() { echo "${GREEN}✔${NC} $*"; }
 
-# apps_when TOGGLE APP...: print the apps when the toggle is "true".
-apps_when() {
-  [[ "$1" == "true" ]] || return 0
-  shift
-  printf '%s\n' "$@"
-}
-
-any_true() {
-  [[ " $* " != *" true "* ]] || printf 'true'
-}
-
-expected_workload_apps() {
-  apps_when "$(any_true "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" dev
-  # enable_uat_apps defaults to true, and expected_from_tfvars reports
-  # "not reported" for a key the operator never set, so only an explicit
-  # false drops the app. The uat workspace itself -- namespace, SSO proxies,
-  # gateway routes -- is Terraform-owned and still expected either way.
-  if [[ "${EXPECT_UAT_APPS}" != "false" ]]; then
-    apps_when "$(any_true "${EXPECT_APP_REPO_SENTIMENT}" "${EXPECT_APP_REPO_SUBNET_CALC}")" uat
-  fi
-}
-
-expected_sso_apps() {
-  apps_when true idp oauth2-proxy-argocd oauth2-proxy-gitea oauth2-proxy-idp-core
-  apps_when "${EXPECT_HUBBLE}" oauth2-proxy-hubble
-  apps_when "${EXPECT_GRAFANA}" oauth2-proxy-grafana
-  apps_when "${EXPECT_APP_REPO_SENTIMENT}" oauth2-proxy-sentiment-dev oauth2-proxy-sentiment-uat
-  apps_when "${EXPECT_APP_REPO_SUBNET_CALC}" oauth2-proxy-subnetcalc-dev oauth2-proxy-subnetcalc-uat
-  apps_when "${EXPECT_APIM_EFFECTIVE}" oauth2-proxy-apim
+# expected_toggle enable_x prints this run's EXPECT_X, for the rules in
+# component-rules.json. "not reported" and unset both mean off, except for
+# enable_uat_apps, which is on unless an operator turned it off.
+expected_toggle() {
+  case "$1" in
+    enable_app_repo_subnetcalc) printf '%s\n' "${EXPECT_APP_REPO_SUBNET_CALC:-}" ;;
+    enable_uat_apps)
+      if [[ "${EXPECT_UAT_APPS:-}" == "false" ]]; then printf 'false\n'; else printf 'true\n'; fi
+      ;;
+    *)
+      local name
+      name="EXPECT_$(printf '%s' "${1#enable_}" | tr '[:lower:]' '[:upper:]')"
+      printf '%s\n' "${!name:-}"
+      ;;
+  esac
 }
 
 expected_argocd_apps() {
-  {
-    apps_when "${EXPECT_APP_OF_APPS}" app-of-apps
-    apps_when "${EXPECT_GITEA}" gitea
-    apps_when "${EXPECT_POLICIES}" kyverno kyverno-policies policy-reporter
-    [[ "${EXPECT_POLICIES}" != "true" ]] || apps_when "${EXPECT_CILIUM_POLICIES}" cilium-policies
-    apps_when "${EXPECT_GATEWAY_TLS}" cert-manager cert-manager-config platform-gateway platform-gateway-routes
-    apps_when "${EXPECT_ACTIONS_RUNNER}" gitea-actions-runner
-    apps_when "${EXPECT_PROMETHEUS}" prometheus
-    apps_when "${EXPECT_METRICS_SERVER}" metrics-server
-    apps_when "${EXPECT_EXTERNAL_SECRETS}" external-secrets eso-demo
-    apps_when "${EXPECT_PROGRESSIVE_DELIVERY}" argo-rollouts
-    apps_when "${EXPECT_GRAFANA}" grafana
-    apps_when "${EXPECT_VICTORIA_LOGS}" victoria-logs
-    apps_when "$(any_true "${EXPECT_PROMETHEUS}" "${EXPECT_GRAFANA}" "${EXPECT_VICTORIA_LOGS}")" otel-collector-prometheus
-    apps_when "${EXPECT_HEADLAMP}" headlamp
-    apps_when "${EXPECT_APIM_EFFECTIVE}" apim
-    apps_when "${EXPECT_AGENTGATEWAY_AI_GATEWAY}" agentgateway-crds agentgateway agentgateway-ai-gateway
-    expected_workload_apps
-    [[ "${EXPECT_SSO}" != "true" ]] || expected_sso_apps
-    apps_when "${EXPECT_MCP_EFFECTIVE}" mcp auth-chat chatgpt-sim oauth2-proxy-mcp-console oauth2-proxy-auth-chat oauth2-proxy-chatgpt-sim
-  } | sort -u
+  argocd_apps_needed expected_toggle | sort -u
 }
 
 # --- Argo CD Application snapshot -------------------------------------------
@@ -187,7 +153,7 @@ check_expected_argocd_app_inventory() {
   fi
 
   expected_file="$(mktemp)"
-  expected_argocd_apps >"${expected_file}"
+  expected_argocd_apps >"${expected_file}" || fail "cannot work out the expected Argo CD applications"
 
   while IFS= read -r live_app; do
     [[ -n "${live_app}" ]] || continue
@@ -941,7 +907,6 @@ EXPECT_ARGOCD=$(expected_from_tfvars enable_argocd)
 EXPECT_GITEA=$(expected_from_tfvars enable_gitea)
 EXPECT_POLICIES=$(expected_from_tfvars enable_policies)
 EXPECT_CILIUM_POLICIES=$(expected_from_tfvars enable_cilium_policies)
-EXPECT_APP_OF_APPS=$(expected_from_tfvars enable_app_of_apps)
 EXPECT_CILIUM_POLICY_AUDIT_MODE=$(expected_from_tfvars enable_cilium_policy_audit_mode)
 EXPECT_VICTORIA_LOGS=$(expected_from_tfvars enable_victoria_logs)
 EXPECT_HEADLAMP=$(expected_from_tfvars enable_headlamp)
@@ -955,27 +920,29 @@ EXPECT_EXTERNAL_SECRETS=$(expected_from_tfvars enable_external_secrets)
 EXPECT_PROGRESSIVE_DELIVERY=$(expected_from_tfvars enable_progressive_delivery)
 EXPECT_GRAFANA=$(expected_from_tfvars enable_grafana)
 EXPECT_ACTIONS_RUNNER=$(expected_from_tfvars enable_actions_runner)
-EXPECT_APIM_SIMULATOR=$(expected_from_tfvars enable_apim_simulator)
-EXPECT_SUBNETCALC_APIM_GATEWAY=$(tfvar_or_default enable_subnetcalc_apim_gateway true)
-EXPECT_AGENTGATEWAY_AI_GATEWAY=$(expected_from_tfvars enable_agentgateway_ai_gateway)
 EXPECT_APP_REPO_SUBNET_CALC=$(expected_from_tfvars enable_app_repo_subnetcalc)
 EXPECT_APP_REPO_SENTIMENT=$(expected_from_tfvars enable_app_repo_sentiment)
 EXPECT_UAT_APPS=$(expected_from_tfvars enable_uat_apps)
 # Cilium serves the Gateway from a generated Service.
 PLATFORM_GATEWAY_SERVICE="cilium-gateway-platform-gateway"
 EXPECT_PREFER_EXTERNAL_WORKLOAD_IMAGES=$(expected_from_tfvars prefer_external_workload_images)
+# shellcheck disable=SC2034  # expected_toggle reads these by name
+{
+  EXPECT_APP_OF_APPS=$(expected_from_tfvars enable_app_of_apps)
+  EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)
+  EXPECT_OTEL_GATEWAY=$(expected_from_tfvars enable_otel_gateway)
+  EXPECT_OBSERVABILITY_AGENT=$(expected_from_tfvars enable_observability_agent)
+  EXPECT_APIM_SIMULATOR=$(expected_from_tfvars enable_apim_simulator)
+  EXPECT_SUBNETCALC_APIM_GATEWAY=$(tfvar_or_default enable_subnetcalc_apim_gateway true)
+  EXPECT_AGENTGATEWAY_AI_GATEWAY=$(expected_from_tfvars enable_agentgateway_ai_gateway)
+}
 if [[ -z "${EXPECT_CILIUM_POLICIES}" || "${EXPECT_CILIUM_POLICIES}" == "not reported" ]]; then
   EXPECT_CILIUM_POLICIES="${EXPECT_POLICIES}"
 fi
 [[ -n "${EXPECT_CILIUM_POLICY_AUDIT_MODE}" ]] || EXPECT_CILIUM_POLICY_AUDIT_MODE="false"
-EXPECT_APIM_EFFECTIVE="${EXPECT_APIM_SIMULATOR}"
-if [[ "${EXPECT_APP_REPO_SUBNET_CALC}" == "true" && "${EXPECT_SUBNETCALC_APIM_GATEWAY}" == "true" ]]; then
-  EXPECT_APIM_EFFECTIVE="true"
-fi
-EXPECT_MCP_EFFECTIVE="false"
-if [[ "${EXPECT_SSO}" == "true" && ( "${EXPECT_APIM_EFFECTIVE}" == "true" || "${EXPECT_AGENTGATEWAY_AI_GATEWAY}" == "true" ) ]]; then
-  EXPECT_MCP_EFFECTIVE="true"
-fi
+EXPECT_APIM_EFFECTIVE="$(component_needed apim_simulator expected_toggle)"
+EXPECT_MCP_EFFECTIVE="$(component_needed mcp expected_toggle)"
+EXPECT_OBSERVABILITY_EFFECTIVE="$(component_needed observability expected_toggle)"
 CURRENT_STAGE=$(detect_stage_from_tfvars)
 
 ARGOCD_SERVER_NODE_PORT=$(tfvar_or_default argocd_server_node_port 30080)
@@ -988,15 +955,8 @@ GITEA_SSH_USERNAME=$(tfvar_or_default gitea_ssh_username git)
 GITEA_ADMIN_USERNAME=$(tfvar_or_default gitea_admin_username gitea-admin)
 GITEA_REPO_OWNER=$(tfvar_or_default gitea_repo_owner "${GITEA_ADMIN_USERNAME}")
 EXPECTED_CLUSTER_NAME=$(tfvar_or_default cluster_name kind-local)
-PLATFORM_BASE_DOMAIN=$(tfvar_or_default platform_base_domain 127.0.0.1.sslip.io)
 EXPOSE_ADMIN_NODEPORTS=$(tfvar_or_default expose_admin_nodeports true)
-PLATFORM_ADMIN_BASE_DOMAIN=$(tfvar_get platform_admin_base_domain)
-SEPARATE_ADMIN_DOMAIN=0
-if [[ -n "${PLATFORM_ADMIN_BASE_DOMAIN}" ]]; then
-  SEPARATE_ADMIN_DOMAIN=1
-else
-  PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN}"
-fi
+operator_facts_load_domains
 ADMIN_ROUTE_ALLOWLIST_ENABLED=0
 if [[ -n "$(tfvar_list_entries admin_route_allowlist_cidrs)" ]]; then
   ADMIN_ROUTE_ALLOWLIST_ENABLED=1
@@ -1005,15 +965,6 @@ ADMIN_GATEWAY_EXPECTED_CODES="200 302 303"
 if [[ "${ADMIN_ROUTE_ALLOWLIST_ENABLED}" == "1" ]]; then
   ADMIN_GATEWAY_EXPECTED_CODES="${ADMIN_GATEWAY_EXPECTED_CODES} 403"
 fi
-
-admin_host() {
-  local app="$1"
-  if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
-    printf '%s.%s\n' "${app}" "${PLATFORM_ADMIN_BASE_DOMAIN}"
-  else
-    printf '%s.admin.%s\n' "${app}" "${PLATFORM_BASE_DOMAIN}"
-  fi
-}
 
 keycloak_host() {
   printf 'keycloak.%s\n' "${PLATFORM_ADMIN_BASE_DOMAIN}"
@@ -1080,19 +1031,19 @@ print_gateway_urls() {
   if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
     echo "  • Admin zone: *.${PLATFORM_ADMIN_BASE_DOMAIN}"
   fi
-  echo "  • Argo CD:  https://$(admin_host argocd)${port_suffix}/"
-  echo "  • Gitea:    https://$(admin_host gitea)${port_suffix}/"
+  echo "  • Argo CD:  https://$(operator_facts_admin_host argocd)${port_suffix}/"
+  echo "  • Gitea:    https://$(operator_facts_admin_host gitea)${port_suffix}/"
   if [[ "${EXPECT_HUBBLE}" == "true" || ( "${show_all}" == "true" && "${EXPECT_HUBBLE}" != "false" ) ]]; then
-    echo "  • Hubble:   https://$(admin_host hubble)${port_suffix}/"
+    echo "  • Hubble:   https://$(operator_facts_admin_host hubble)${port_suffix}/"
   fi
   if [[ "${EXPECT_HEADLAMP}" == "true" || "${show_all}" == "true" ]]; then
-    echo "  • Headlamp: https://$(admin_host headlamp)${port_suffix}/"
+    echo "  • Headlamp: https://$(operator_facts_admin_host headlamp)${port_suffix}/"
   fi
   if [[ "${EXPECT_GRAFANA}" == "true" || "${show_all}" == "true" ]]; then
-    echo "  • Grafana:  https://$(admin_host grafana)${port_suffix}/"
+    echo "  • Grafana:  https://$(operator_facts_admin_host grafana)${port_suffix}/"
   fi
   if [[ "${EXPECT_POLICIES}" == "true" || "${show_all}" == "true" ]]; then
-    echo "  • Kyverno:  https://$(admin_host kyverno)${port_suffix}/"
+    echo "  • Kyverno:  https://$(operator_facts_admin_host kyverno)${port_suffix}/"
   fi
 
   if [[ "${EXPECT_SSO}" == "true" ]]; then
@@ -1388,7 +1339,7 @@ print_success_dashboard_hint() {
     return 0
   fi
 
-  grafana_url="https://$(admin_host grafana)"
+  grafana_url="https://$(operator_facts_admin_host grafana)"
   if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
     grafana_url="${grafana_url}:${GATEWAY_HTTPS_HOST_PORT}"
   fi
@@ -1560,7 +1511,7 @@ else
       if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
         gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
       fi
-      check_http_surface "Hubble admin gateway URL" "https://$(admin_host hubble)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Hubble admin gateway URL" "https://$(operator_facts_admin_host hubble)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
   else
     if [[ "${EXPECT_HUBBLE}" == "true" ]]; then
@@ -1591,7 +1542,7 @@ elif kubectl get ns "${ARGOCD_NS}" >/dev/null 2>&1; then
     if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
       gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
     fi
-    check_http_surface "Argo CD admin gateway URL" "https://$(admin_host argocd)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+    check_http_surface "Argo CD admin gateway URL" "https://$(operator_facts_admin_host argocd)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
   fi
 
   argocd_settle_timeout=60
@@ -1799,7 +1750,7 @@ elif kubectl get ns gitea >/dev/null 2>&1; then
     if [[ "${EXPECT_GATEWAY_TLS}" == "true" ]]; then
       gateway_port_suffix=""
       [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]] && gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
-      check_http_surface "Gitea HTTPS gateway" "https://$(admin_host gitea)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Gitea HTTPS gateway" "https://$(operator_facts_admin_host gitea)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
 
     if [[ "${EXPOSE_ADMIN_NODEPORTS}" == "true" ]]; then
@@ -1949,7 +1900,7 @@ elif kubectl get ns observability >/dev/null 2>&1; then
       if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
         gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
       fi
-      check_http_surface "Grafana admin gateway URL" "https://$(admin_host grafana)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Grafana admin gateway URL" "https://$(operator_facts_admin_host grafana)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
   else
     if [[ "${EXPECT_GRAFANA}" == "true" ]]; then
@@ -1997,7 +1948,7 @@ elif kubectl get ns observability >/dev/null 2>&1; then
     check_launchpad_tiles
   fi
 else
-  if [[ "${EXPECT_PROMETHEUS}" == "true" || "${EXPECT_GRAFANA}" == "true" || "${EXPECT_VICTORIA_LOGS}" == "true" ]]; then
+  if [[ "${EXPECT_OBSERVABILITY_EFFECTIVE}" == "true" ]]; then
     fail_soft "observability namespace not found (observability components enabled${tfvars_hint})"
   else
     ok "Observability namespace not detected"
@@ -2100,7 +2051,7 @@ elif kubectl get ns headlamp >/dev/null 2>&1; then
       if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
         gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
       fi
-      check_http_surface "Headlamp admin gateway URL" "https://$(admin_host headlamp)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Headlamp admin gateway URL" "https://$(operator_facts_admin_host headlamp)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
   fi
   if [[ "${EXPECT_GATEWAY_TLS}" == "true" && "${EXPECT_POLICIES}" == "true" ]]; then
@@ -2108,7 +2059,7 @@ elif kubectl get ns headlamp >/dev/null 2>&1; then
     if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
       gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
     fi
-    check_http_surface "Kyverno admin gateway URL" "https://$(admin_host kyverno)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+    check_http_surface "Kyverno admin gateway URL" "https://$(operator_facts_admin_host kyverno)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
   fi
 else
   if [[ "${EXPECT_HEADLAMP}" == "true" ]]; then

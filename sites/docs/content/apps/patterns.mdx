@@ -16,21 +16,20 @@ image builds, GitOps, and policy boundaries.
   lightSrc="/diagrams/generated/apps-patterns-1-light.svg"
   darkSrc="/diagrams/generated/apps-patterns-1-dark.svg"
   alt="Patterns diagram"
-  width={850}
-  height={1764}
+  width={470}
+  height={990}
 />
 
 ## Subnetcalc Patterns
 
-Subnetcalc demonstrates a matrix:
+Subnetcalc runs one Go binary in several arrangements:
 
-| Family | What it teaches |
+| Arrangement | What it teaches |
 | --- | --- |
-| Anonymous container-app path | Fast local feature loop with simple frontend/API split. |
-| Azure Function path | Function-style backend and JWT patterns. |
-| React/Vite/static/Flask frontends | Delivery model comparison without changing the core domain. |
-| OIDC + APIM path | Identity gate, API mediation, token checks, and backend forwarding. |
-| Easy Auth variants | Platform-managed identity headers and token exchange patterns. |
+| Anonymous (`make -C apps/subnetcalc up-direct`) | Fast local feature loop with a simple frontend/API split. |
+| Signed in (`make -C apps/subnetcalc up`) | An identity gate in front of the same frontend. |
+| Full platform, stage `900` | Identity gate, API mediation, token checks, and backend forwarding through APIM. |
+| [Minimal cluster](../concepts/minimal) | The same gate with Dex, and an API that checks the token itself. |
 
 The core domain is subnet analysis: CIDR parsing, IPv4/IPv6 behaviour, cloud
 reservation rules, RFC1918/RFC6598 handling, and Cloudflare range checks.
@@ -44,10 +43,11 @@ Sentiment is narrower:
 - Kubernetes stage `900` uses Keycloak for the representative IDP/RBAC path.
 - `oauth2-proxy` owns the browser session.
 - `edge` separates UI and `/api/*`.
-- the API owns model loading, warmup, and classification.
+- the API classifies text with a fixed word list, so the same input always gives
+  the same answer.
 
 That makes Sentiment a good testbed for auth/routing/telemetry behaviour without
-Subnetcalc's larger hosting matrix.
+Subnetcalc's extra arrangements.
 
 ## Kubernetes Pattern
 
@@ -75,15 +75,14 @@ APIM, Platform MCP, and the IDP API now sit beside the sample workloads:
 In compose, the same app concerns are faster to iterate:
 
 ```bash
-make -C apps/subnetcalc start-compose-happy
+make -C apps/subnetcalc up-direct
 make -C apps/sentiment up
 make -C docker/compose up-all
 ```
 
 <Callout type="warning">
-  Do not collapse every app variant into one "blessed" local stack. The point
-  of the app tree is to compare hosting and auth patterns while keeping the
-  domain behaviour recognisable.
+  Run one stack at a time. Several of these arrangements publish the same local
+  ports.
 </Callout>
 
 ## Related Pages

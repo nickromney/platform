@@ -274,6 +274,24 @@ PY
   done
 }
 
+@test "ADR 0010: only the workflow core declares the shape of options.json" {
+  # Top-level keys of the contract. A struct tag naming one means a surface is
+  # parsing the file itself again.
+  local tags='json:"(variants|stages|action_metadata|apps|preset_groups|presets|guided_surface_profiles|ui_rules|app_toggles)"'
+  local surface
+  for surface in tools/platform-tui tools/platform-workflow-ui; do
+    run bash -c "cd '${REPO_ROOT}' && git ls-files --cached --others --exclude-standard -- '${surface}' | grep -E '\.go$' | grep -Ev '_test\.go$' | xargs grep -nE '${tags}'"
+    [ "${status}" -eq 1 ] || {
+      echo "${surface} declares part of options.json itself:" >&2
+      echo "${output}" >&2
+      false
+    }
+  done
+
+  # ...and the core does declare it, so the check above is not vacuous.
+  grep -qE "${tags}" "${REPO_ROOT}/tools/platform-workflow-core/options.go"
+}
+
 @test "ADR 0010: no guided surface passes the action where the subcommand goes" {
   # The defect this ADR records: the browser UI put Selection.Action in the
   # positional subcommand slot. Every call site must name a real subcommand,

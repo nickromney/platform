@@ -19,6 +19,7 @@ mkdir -p "$1"
 out=$(cd "$1" && pwd)
 git -C "$root" rev-parse HEAD > "$out/revision.txt"
 shasum -a 256 "$root/terraform/kubernetes/scripts/sync-gitea-policies.sh" \
+  "$root/terraform/kubernetes/scripts/gitea-repo-lib.sh" \
   "$root/terraform/kubernetes/scripts/rewrite-gateway-route-filters.pl" \
   "$root/kubernetes/kind/stages/800-gateway-tls.tfvars" \
   "$root/kubernetes/kind/stages/900-sso.tfvars" \

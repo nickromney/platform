@@ -5,36 +5,6 @@ import (
 	"strings"
 )
 
-type ActionOption struct {
-	ID                 string
-	UsesAutoApprove    bool
-	SupportsAppToggles bool
-}
-
-type StageOption struct {
-	ID         string
-	AppToggles bool
-}
-
-type PresetOption struct {
-	Group   string
-	ID      string
-	Overlay map[string]any
-}
-
-type UIRules struct {
-	AppToggleStages  []string
-	AppToggleActions []string
-}
-
-type Options struct {
-	Stages         []StageOption
-	ActionMetadata []ActionOption
-	Apps           []string
-	Presets        []PresetOption
-	UIRules        UIRules
-}
-
 type Selection struct {
 	Variant string
 	Stage   string
@@ -73,17 +43,18 @@ func ActionUsesAutoApprove(options Options, action string) bool {
 }
 
 func HasAppToggles(options Options, stage string) bool {
-	for _, allowed := range options.UIRules.AppToggleStages {
-		if allowed == stage {
-			return true
+	return slices.Contains(AppToggleStages(options), stage)
+}
+
+// AppToggleStages returns the stages that offer app toggles, in ladder order.
+func AppToggleStages(options Options) []string {
+	var stages []string
+	for _, stage := range options.Stages {
+		if stage.AppToggles {
+			stages = append(stages, stage.ID)
 		}
 	}
-	for _, option := range options.Stages {
-		if option.ID == stage {
-			return option.AppToggles
-		}
-	}
-	return false
+	return stages
 }
 
 func AppDefault(options Options, sel Selection, app string) bool {

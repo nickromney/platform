@@ -284,8 +284,8 @@ def non_go_app_exception_contract_violations(repo_root: Path) -> tuple[str, ...]
     idp_sdk = apps_root / "idp-sdk"
     if (idp_sdk / "package.json").exists():
         package = json.loads((idp_sdk / "package.json").read_text(encoding="utf-8"))
-        if package.get("packageManager") != "npm@11.12.1":
-            violations.append("idp-sdk should pin npm@11.12.1")
+        if package.get("packageManager") != "npm@11.21.3":
+            violations.append("idp-sdk should pin npm@11.21.3")
         npmrc = (idp_sdk / ".npmrc").read_text(encoding="utf-8") if (idp_sdk / ".npmrc").exists() else ""
         if "min-release-age=7" not in npmrc:
             violations.append("idp-sdk should keep npm min-release-age=7")
@@ -1133,7 +1133,7 @@ def keycloak_optimized_image_contract_violations(repo_root: Path) -> tuple[str, 
     violations: list[str] = []
 
     for fragment in (
-        "FROM quay.io/keycloak/keycloak:26.6.4 AS builder",
+        "FROM quay.io/keycloak/keycloak:26.8.3 AS builder",
         "ENV KC_DB=postgres",
         "ENV KC_CACHE=local",
         "RUN /opt/keycloak/bin/kc.sh build",
@@ -1177,7 +1177,7 @@ def keycloak_optimized_image_contract_violations(repo_root: Path) -> tuple[str, 
     else:
         build = keycloak.get("build", {})
         expected_values = {
-            "default_tag": "26.6.4",
+            "default_tag": "26.8.3",
             "build.context": "apps/keycloak",
             "build.dockerfile": "Dockerfile",
         }
@@ -1201,7 +1201,7 @@ def keycloak_optimized_image_contract_violations(repo_root: Path) -> tuple[str, 
     for target, registry_host in target_registry_hosts.items():
         tfvars_path = repo_root / "kubernetes" / target / "targets" / f"{target}.tfvars"
         tfvars = tfvars_path.read_text(encoding="utf-8")
-        expected_image = f"{registry_host}/platform/keycloak:26.6.4"
+        expected_image = f"{registry_host}/platform/keycloak:26.8.3"
         if not re.search(
             rf'(?m)^\s*keycloak_image\s*=\s*"{re.escape(expected_image)}"\s*$',
             tfvars,
@@ -3590,8 +3590,7 @@ def local_platform_image_sync_contract_violations(repo_root: Path) -> tuple[str,
             "EXTERNAL_PLATFORM_IMAGE_IDP_CORE",
             "EXTERNAL_PLATFORM_IMAGE_PLATFORM_MCP",
             "EXTERNAL_PLATFORM_IMAGE_ARGO_ROLLOUTS_GATEWAYAPI_PLUGIN",
-            "export_resolved_bool_target_or_stage PREFER_EXTERNAL_WORKLOAD_IMAGES prefer_external_workload_images false",
-            "resolve_external_workload_image()",
+            "export_newer_image_refs",
         ),
         "policies sync script": (
             "EXTERNAL_PLATFORM_IMAGE_IDP_CORE",
@@ -3616,7 +3615,7 @@ def local_platform_image_sync_contract_violations(repo_root: Path) -> tuple[str,
             "external_platform_argo_rollouts_gatewayapi_plugin",
         ),
         "kind Makefile": (
-            'GITEA_SYNC_TARGET_TFVARS_FILE="$${GITEA_SYNC_TARGET_TFVARS_FILE:-$(KIND_OPERATOR_OVERRIDES_FILE)}"',
+            "GITEA_SYNC_IMAGE_TFVARS = $(KIND_OPERATOR_OVERRIDES_FILE)",
         ),
     }
     for label, fragments in required_fragments.items():
@@ -3763,7 +3762,7 @@ def grafana_plugin_catalog_build_input_contract_violations(repo_root: Path) -> t
     expected_build_fields: dict[str, Any] = {
         "grafana_base_image": {
             "source": "docker.io/grafana/grafana",
-            "tag": "12.3.1",
+            "tag": "12.4.18",
             "cache_repo": "platform-cache/grafana-grafana",
         },
         "plugin_fetch_image": {
@@ -3857,7 +3856,7 @@ def grafana_plugin_catalog_build_input_contract_violations(repo_root: Path) -> t
         violations.append(f"grafana-victorialogs fingerprint should not include app sources: {app_sources}")
 
     removed_defaults = (
-        'GRAFANA_IMAGE_TAG="${GRAFANA_IMAGE_TAG:-12.3.1}"',
+        'GRAFANA_IMAGE_TAG="${GRAFANA_IMAGE_TAG:-12.4.18}"',
         'PLUGIN_FETCH_IMAGE_SOURCE="${PLUGIN_FETCH_IMAGE_SOURCE:-docker.io/library/alpine:3.22}"',
         'GRAFANA_BASE_IMAGE_SOURCE="${GRAFANA_BASE_IMAGE_SOURCE:-docker.io/grafana/grafana:${GRAFANA_IMAGE_TAG}}"',
     )
@@ -5686,22 +5685,22 @@ def kubernetes_app_c4_go_runtime_docs_contract_violations(repo_root: Path) -> tu
 def external_runtime_image_ref_expectations() -> dict[str, dict[str, int]]:
     return {
         "apps/sentiment/app/Dockerfile": {
-            "FROM dhi.io/static:20260413-alpine3.23": 1,
+            "FROM dhi.io/static:20261020-alpine3.23": 1,
         },
         "apps/sentiment/compose.yml": {
-            "image: quay.io/keycloak/keycloak:26.6.4": 1,
-            "image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.3@sha256:10a1165743a192e1940b4708fb9647027185ce11a681a1c5519b442ff7f1f561": 1,
+            "image: quay.io/keycloak/keycloak:26.8.3": 1,
+            "image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6@sha256:c3415e8660af553f5e18f5d90db050614c02493c0ac6260ac59442f6d9b12048": 1,
         },
         "apps/subnetcalc/app/Dockerfile": {
-            "FROM dhi.io/static:20260413-alpine3.23": 1,
+            "FROM dhi.io/static:20261020-alpine3.23": 1,
         },
         "terraform/kubernetes/apps/gitea-actions-runner/deployment.yaml": {
-            "image: docker:29.4.3-cli": 1,
+            "image: docker:29.10.2-cli": 1,
             "image: gitea/act_runner:0.4.1": 2,
             "image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5": 1,
         },
         "terraform/kubernetes/scripts/check-security.sh": {
-            'POLICY_PROBE_IMAGE="curlimages/curl:8.19.0"': 1,
+            'POLICY_PROBE_IMAGE="curlimages/curl:8.24.0"': 1,
         },
     }
 
@@ -5735,14 +5734,14 @@ def preload_image_snapshot_files() -> tuple[str, ...]:
 
 def preload_image_required_refs() -> tuple[str, ...]:
     return (
-        "docker:29.4.3-cli",
+        "docker:29.10.2-cli",
         "gitea/act_runner:0.4.1",
         "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
-        "mcr.microsoft.com/playwright:v1.58.2-noble",
+        "mcr.microsoft.com/playwright:v1.66.1-noble",
         "dhi.io/golang:1.26-alpine3.23-dev",
-        "dhi.io/static:20260413-alpine3.23",
-        "docker.io/curlimages/curl:8.19.0",
-        "curlimages/curl:8.19.0",
+        "dhi.io/static:20261020-alpine3.23",
+        "docker.io/curlimages/curl:8.24.0",
+        "curlimages/curl:8.24.0",
     )
 
 
@@ -5761,13 +5760,71 @@ def preload_image_retired_refs() -> tuple[str, ...]:
 
 def preload_image_lock_refs() -> tuple[str, ...]:
     return (
-        "docker:29.4.3-cli",
+        "docker:29.10.2-cli",
         "gitea/act_runner:0.4.1",
         "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5",
-        "mcr.microsoft.com/playwright:v1.58.2-noble",
-        "docker.io/curlimages/curl:8.19.0",
-        "curlimages/curl:8.19.0",
+        "mcr.microsoft.com/playwright:v1.66.1-noble",
+        "docker.io/curlimages/curl:8.24.0",
+        "curlimages/curl:8.24.0",
     )
+
+
+PRELOAD_IMAGE_LOCK_FILE = "terraform/kubernetes/scripts/preload-images.linux-arm64.lock"
+
+# Repositories (no tag) a variant's list may hold that the other lists do not.
+# A version bump never edits this; adding or dropping a variant-only image does.
+PRELOAD_IMAGE_VARIANT_ONLY: dict[str, frozenset[str]] = {
+    "kubernetes/kind/preload-images.txt": frozenset(
+        {
+            "dhi.io/argocd",
+            "registry.k8s.io/metrics-server/metrics-server",
+            "ghcr.io/external-secrets/external-secrets",
+            "quay.io/argoproj/argo-rollouts",
+        }
+    ),
+    "kubernetes/lima/preload-images.txt": frozenset({"quay.io/argoproj/argocd"}),
+    "kubernetes/docker-desktop/preload-images.txt": frozenset({"quay.io/argoproj/argocd"}),
+}
+
+def preload_image_refs(repo_root: Path, relative_path: str) -> frozenset[str]:
+    text = (repo_root / relative_path).read_text(encoding="utf-8")
+    return frozenset(line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#"))
+
+
+def preload_image_repository(image_ref: str) -> str:
+    return re.sub(r":[^/:]*$", "", image_ref.partition("@")[0])
+
+
+def preload_image_drift(repo_root: Path) -> frozenset[str]:
+    """Where the three lists, the digest lock and the Playwright pin disagree, and lock rows with no digest."""
+    lists = {path: preload_image_refs(repo_root, path) for path in preload_image_snapshot_files()}
+    shared = frozenset.intersection(*lists.values())
+    listed = frozenset.union(*lists.values())
+    found: set[str] = set()
+
+    for path, refs in lists.items():
+        own = {preload_image_repository(ref) for ref in refs - shared}
+        for repository in sorted(own ^ PRELOAD_IMAGE_VARIANT_ONLY[path]):
+            found.add(f"{path} differs from the other lists in {repository}, which PRELOAD_IMAGE_VARIANT_ONLY does not say")
+
+    lock_text = (repo_root / PRELOAD_IMAGE_LOCK_FILE).read_text(encoding="utf-8")
+    rows = [line.partition("\t")[::2] for line in lock_text.splitlines() if line.strip()]
+    locked = frozenset(ref for ref, _ in rows)
+    found.update(
+        f"preload-images.linux-arm64.lock does not pin {ref} to a digest of its own repository"
+        for ref, pinned in rows
+        if not re.fullmatch(re.escape(preload_image_repository(ref)) + r"@sha256:[0-9a-f]{64}", pinned)
+    )
+    found.update(f"preload-images.linux-arm64.lock has more than one row for {ref}" for ref in locked if [r for r, _ in rows].count(ref) > 1)
+    found.update(f"preload-images.linux-arm64.lock has no row for {ref}" for ref in listed - locked)
+    found.update(f"preload-images.linux-arm64.lock has a row for {ref}, which no list holds" for ref in locked - listed)
+
+    package = json.loads((repo_root / "tests/kubernetes/sso/package.json").read_text(encoding="utf-8"))
+    pin = {**package.get("dependencies", {}), **package.get("devDependencies", {})}["playwright-core"]
+    playwright = f"mcr.microsoft.com/playwright:v{pin}-noble"
+    if playwright not in listed:
+        found.add(f"preload lists do not hold {playwright}, the playwright-core pin of tests/kubernetes/sso")
+    return frozenset(found)
 
 
 def preload_image_artifact_contract_violations(repo_root: Path) -> tuple[str, ...]:
@@ -5793,6 +5850,7 @@ def preload_image_artifact_contract_violations(repo_root: Path) -> tuple[str, ..
         if f"{image_ref}\t" in lock_file:
             violations.append(f"preload-images.linux-arm64.lock should not include retired {image_ref}")
 
+    violations.extend(sorted(preload_image_drift(repo_root)))
     return tuple(violations)
 
 

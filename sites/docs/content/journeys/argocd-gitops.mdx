@@ -15,14 +15,13 @@ repository.
   darkSrc="/diagrams/generated/journeys-argocd-gitops-1-dark.svg"
   alt="GitOps journey from Terraform bootstrap through Argo CD Applications, Gitea repository content, sync waves, and live namespaces"
   priority
-  width={1300}
-  height={760}
+  width={1680}
+  height={470}
 />
 
 ## Run
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 400 apply AUTO_APPROVE=1
 kubectl -n argocd get deploy,svc
 
@@ -55,9 +54,10 @@ find terraform/kubernetes/apps/argocd-apps -maxdepth 1 -type f | sort
 find terraform/kubernetes/apps/dev terraform/kubernetes/apps/uat -maxdepth 2 -type f
 ```
 
-The platform currently uses direct Terraform-created Argo CD Applications by
-default. The app-of-apps directory exists as an optional path, but stage `900`
-sets `enable_app_of_apps = false`.
+On Kind, stages `500` to `900` set `enable_app_of_apps = true`: Terraform creates
+one root Application, and Argo CD creates the rest from the `argocd-apps`
+directory. On Lima, and in the `local-idp-16gb` profile, the setting is `false`
+and Terraform creates each Application itself.
 
 ## Source
 
@@ -67,9 +67,9 @@ sets `enable_app_of_apps = false`.
 | [`kubernetes/kind/stages/500-gitea.tfvars`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/stages/500-gitea.tfvars) | Enables Gitea and full Argo CD controllers. |
 | [`terraform/kubernetes/argocd.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/argocd.tf) | Argo CD Helm release. |
 | [`terraform/kubernetes/gitops.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/gitops.tf) | Seeds the policies repo into Gitea. |
-| [`terraform/kubernetes/policies.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/policies.tf) | Creates policy-related Argo CD Applications. |
-| [`terraform/kubernetes/workload-apps.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/workload-apps.tf) | Creates `apim`, `dev`, and `uat` Applications. |
-| [`terraform/kubernetes/app-of-apps.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/app-of-apps.tf) | Optional app-of-apps root Application. |
+| [`terraform/kubernetes/policies.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/policies.tf) | Creates policy-related Argo CD Applications when app-of-apps is off. |
+| [`terraform/kubernetes/workload-apps.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/workload-apps.tf) | Creates `apim`, `dev`, and `uat` Applications when app-of-apps is off. |
+| [`terraform/kubernetes/app-of-apps.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/app-of-apps.tf) | The app-of-apps root Application, used on Kind. |
 
 ## Try One Change
 
@@ -98,29 +98,30 @@ changes desired state; Argo CD reconciles live cluster state to match.
 
 ## Closure Slice
 
-Use `hello-platform` as the promotion example. It now has separate dev and UAT
-image patch files:
+Dev and UAT build from the same workload base and differ only in their overlays.
+Use that to see how a change reaches one environment before the other:
 
 | Artifact | Purpose |
 | --- | --- |
-| [`terraform/kubernetes/apps/dev/hello-platform-image-patch.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/dev/hello-platform-image-patch.yaml) | Dev image reference. |
-| [`terraform/kubernetes/apps/uat/hello-platform-image-patch.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/uat/hello-platform-image-patch.yaml) | UAT image reference. |
-| [`terraform/kubernetes/apps/dev/kustomization.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/dev/kustomization.yaml) | Includes the dev promotion patch. |
-| [`terraform/kubernetes/apps/uat/kustomization.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/uat/kustomization.yaml) | Includes the UAT promotion patch. |
+| [`terraform/kubernetes/apps/workloads/base`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/apps/workloads/base) | Workloads both environments share. |
+| [`terraform/kubernetes/apps/dev/kustomization.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/dev/kustomization.yaml) | The dev overlay: the base and nothing else. |
+| [`terraform/kubernetes/apps/uat/kustomization.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/uat/kustomization.yaml) | The UAT overlay: the base plus stricter security contexts. |
 
-The dev commit proves the new version. The UAT commit proves promotion. Both
-are visible in Gitea and in Argo CD history once synced.
+As an exercise, add a patch to the dev overlay that changes one harmless field,
+such as a replica count. Sync it, check it in dev, then add the same patch to the
+UAT overlay. The first commit proves the change; the second is the promotion.
 
 ### Acceptance Checks
 
 ```bash
+make -C kubernetes/kind gitea-sync AUTO_APPROVE=1
 kubectl -n argocd get app dev uat -o wide
-kubectl -n dev get deploy hello-platform -o jsonpath='{.spec.template.spec.containers[0].image}'
-kubectl -n uat get deploy hello-platform -o jsonpath='{.spec.template.spec.containers[0].image}'
+kubectl -n dev get deploy sentiment-router -o jsonpath='{.spec.replicas}'
+kubectl -n uat get deploy sentiment-router -o jsonpath='{.spec.replicas}'
 ```
 
-Finish by reverting the UAT promotion commit and observing Argo CD return UAT
-to the previous image.
+Finish by removing the UAT patch, syncing again, and watching Argo CD return UAT
+to its previous state.
 
 ## Related Pages
 

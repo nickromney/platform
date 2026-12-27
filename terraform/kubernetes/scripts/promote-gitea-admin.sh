@@ -38,11 +38,6 @@ source "${SCRIPT_DIR}/gitea-local-access.sh"
 body_file=""
 trap 'rm -f "${body_file:-}"; gitea_local_access_cleanup || true' EXIT
 
-wait_for_gitea() {
-  gitea_wait_until_reachable "${GITEA_WAIT_MAX_SECONDS}" ||
-    fail "Gitea API not reachable at ${GITEA_HTTP_BASE} after ${GITEA_WAIT_MAX_SECONDS}s"
-}
-
 urlencode_basic() {
   local s="$1"
   s=${s//@/%40}

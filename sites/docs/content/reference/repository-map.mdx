@@ -24,8 +24,12 @@ than by one application package.
     <FileTree.Folder name="kubernetes">
       <FileTree.Folder name="kind" />
       <FileTree.Folder name="lima" />
-      <FileTree.Folder name="lima" />
     </FileTree.Folder>
+    <FileTree.Folder name="minimal" />
+    <FileTree.Folder name="docker">
+      <FileTree.Folder name="compose" />
+    </FileTree.Folder>
+    <FileTree.Folder name="experiments" />
     <FileTree.Folder name="terraform">
       <FileTree.Folder name="kubernetes">
         <FileTree.Folder name="apps">
@@ -52,6 +56,7 @@ than by one application package.
     <FileTree.Folder name="schemas" />
     <FileTree.Folder name="scripts" />
     <FileTree.Folder name="tests" />
+    <FileTree.Folder name="tools" />
   </FileTree.Folder>
 </FileTree>
 
@@ -61,10 +66,11 @@ than by one application package.
 | --- | --- |
 | `kubernetes/kind` | Default Docker-backed platform runtime. |
 | `kubernetes/lima` | VM-backed k3s runtime. |
-| `kubernetes/lima` | Optional Lima microVM runtime. |
+| `minimal` | Separate, smaller kind cluster with its own Makefile. See [Minimal reference](./minimal). |
 | `terraform/kubernetes` | Shared in-cluster platform resources. |
 | `terraform/kubernetes/apps/gitea-actions-runner` | In-cluster Gitea Actions runner and review-environment RBAC. |
 | `terraform/kubernetes/cluster-policies` | Cilium and Kyverno policy source. |
+| `docker/compose` | Shared compose stack with Dex, APIM, and Subnetcalc. |
 | `apps/idp-core` | Product API for catalog, runtime, environments, deployments, secrets, and actions. |
 | `templates/platform-service` | Starter service repository rendered into Gitea by `make -C kubernetes/kind scaffold-service`. |
 | `apps/idp-sdk` | TypeScript client for the IDP API. |
@@ -77,6 +83,8 @@ than by one application package.
 | `docs/adr` | Design decisions. |
 | `docs/ddd` | Domain language and context maps. |
 | `scripts` | Root operator and validation helpers. |
+| `tools/platform-tui`, `tools/platform-workflow-ui` | The two guided interfaces. |
+| `experiments` | Self-contained trials that the stages do not use. |
 | `tests` | Bats and workflow-level regression checks. |
 
 ## How To Navigate

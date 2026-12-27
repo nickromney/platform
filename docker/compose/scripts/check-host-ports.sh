@@ -137,15 +137,15 @@ print_docker_publishers() {
 case "${MODE}" in
   current)
     checks=(
-      "edge-http|0.0.0.0|${COMPOSE_EDGE_HTTP_PORT}|80"
-      "edge-https|0.0.0.0|${COMPOSE_EDGE_HTTPS_PORT}|443"
-      "dex-debug|0.0.0.0|${COMPOSE_DEX_DEBUG_PORT}|5556"
-      "apim-health|0.0.0.0|${COMPOSE_APIM_HEALTH_PORT}|8000"
+      "edge-http|127.0.0.1|${COMPOSE_EDGE_HTTP_PORT}|80"
+      "edge-https|127.0.0.1|${COMPOSE_EDGE_HTTPS_PORT}|443"
+      "dex-debug|127.0.0.1|${COMPOSE_DEX_DEBUG_PORT}|5556"
+      "apim-health|127.0.0.1|${COMPOSE_APIM_HEALTH_PORT}|8000"
     )
     ;;
   https-443)
     checks=(
-      "edge-https|0.0.0.0|443|443"
+      "edge-https|127.0.0.1|443|443"
     )
     ;;
   *)

@@ -1,0 +1,88 @@
+---
+title: Minimal And Full
+description: What the minimal cluster is, how it differs from the full platform, and when to choose each.
+---
+
+# Minimal And Full
+
+`minimal/` is a second, much smaller way to bring up the teaching cluster. One
+`make` command creates a single-node kind cluster, installs Cilium and Argo CD,
+and lets Argo CD deliver everything else from plain YAML in this repo.
+
+It sits beside the full platform and does not replace it. The two share the
+Subnetcalc source, copies of most of the same Kyverno policies, and many of the
+same upstream projects. They share no cluster, state, kubeconfig, or Make targets.
+
+<ThemeImage
+  lightSrc="/diagrams/generated/concepts-minimal-1-light.svg"
+  darkSrc="/diagrams/generated/concepts-minimal-1-dark.svg"
+  alt="The minimal make command installs Cilium and Argo CD with Helm and publishes a snapshot of the working tree to an in-cluster git server; Argo CD reads that snapshot and delivers the applications"
+  priority
+  width={830}
+  height={824}
+/>
+
+## Which One To Choose
+
+Choose minimal when you want to:
+
+- read a whole working platform, from cluster to dashboards, in plain YAML
+- see GitOps, sign-on, network policy, and admission policy already working
+- try a chart or policy change without a Terraform plan
+
+Choose the full platform when you want to:
+
+- learn one capability at a time through the [stage ladder](./stage-ladder)
+- learn Terraform, OpenTofu, or Terragrunt
+- work with Keycloak, the IDP API, the APIM simulator, MCP, or Sentiment
+- follow a push from a self-hosted Git server through to a deployment
+- run on Lima as well as kind
+
+The [learning journeys](../journeys) and most operations pages describe the full
+platform.
+
+## Side By Side
+
+| | Minimal | Full platform |
+| --- | --- | --- |
+| Entry point | `make -C minimal` | `make -C kubernetes/kind <stage> apply` |
+| Runtime | kind, one node | kind or Lima |
+| Steps | One; Argo CD retries until everything settles | Cumulative stages `100` to `900` |
+| Infrastructure as code | None. Helm installs two charts, Argo CD does the rest | OpenTofu or Terraform through Terragrunt |
+| Where Argo CD reads from | A read-only snapshot of your working tree | A policies repo in Gitea |
+| Gitea | An application to sign in to | The Git source for the cluster |
+| Identity provider | Dex, with two users and two groups | Keycloak, with platform and app groups |
+| Network | Cilium, Hubble, Gateway API, WireGuard on | Cilium, Hubble, Gateway API, WireGuard on from stage `600` on kind and off on Lima |
+| Policy | Kyverno and Cilium | Kyverno and Cilium |
+| Observability | Prometheus, Grafana, VictoriaLogs; metrics kept 4 hours, logs 1 day | Prometheus, Grafana, VictoriaLogs; Alertmanager on kind |
+| Secrets demo | External Secrets reads a vault namespace | External Secrets at stage `900` on kind |
+| Sample apps | Subnetcalc in dev and UAT | Subnetcalc and Sentiment in dev and UAT, APIM, MCP, IDP API |
+| Image builds | Subnetcalc, on the host | Workload images, on the host or in Gitea Actions |
+| Checks | `smoke` and `e2e` | Health, URL, SSO, RBAC, and security checks |
+
+Minimal installs the Argo Rollouts and agentgateway controllers, but no rollout or
+AI route uses them yet.
+
+## What Minimal Does Not Tell You
+
+Nobody has recorded how long minimal takes to start or how much memory it needs;
+[issue 287](https://github.com/nickromney/platform/issues/287) tracks that.
+The first run downloads every chart and image; later runs read images from local
+caches. Do not assume it fits a machine that is too small for the full platform.
+
+<Callout type="warning">
+  The full platform also has a [resource profile](../operations/guided-workflows#presets)
+  named `minimal`. That profile turns off services in the Terraform stack. It has
+  nothing to do with the `minimal/` directory.
+</Callout>
+
+Both clusters use local demo users with throwaway passwords, and both listen on
+`127.0.0.1` only. Neither is a starting point for a public deployment.
+
+## Related Pages
+
+- [Run the minimal cluster](../tutorials/first-minimal-cluster)
+- [Run and maintain minimal](../operations/minimal)
+- [Minimal reference](../reference/minimal)
+- [Run the Kind stack](../tutorials/first-kind-stack)
+- [Local runtimes](./local-runtimes)

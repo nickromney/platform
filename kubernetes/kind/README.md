@@ -189,6 +189,37 @@ Image preloading is explicit. The preload helper still stays opt-in:
 - `KIND_PRELOAD_IMAGES_MODE=auto|on` tells `apply` to run the existing
   `preload-images` step before Terraform.
 
+Every image in the preload list is locked to a digest in
+`terraform/kubernetes/scripts/preload-images.linux-arm64.lock`. Both routes into
+the cluster pull that digest and never a tag: the preload, and
+`sync-image-cache`, which the default `registry` mode runs in every `apply` from
+stage `200`. If a locked digest cannot be pulled, the run stops, and so does the
+`apply` it belongs to. The message names each image, the reason, and the command
+to run next: the reasons are not signed in, digest mismatch, timeout and network.
+
+Only the images the configuration uses are pulled. The rest are listed as
+skipped, with what each is for. `terraform/kubernetes/preload-image-rules.json`
+holds the rules. The `dhi.io` images need `docker login dhi.io`; without
+Argo CD's hardened image (`prefer_hardened_component_images = false`), the first
+stage that uses one is `600`.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS` | `600` | The longest wait for one pull. |
+| `PRELOAD_ALLOW_MISSING` | none | Images to go without, separated by commas, exactly as the list spells them. For working offline: the run names them in a warning and succeeds if nothing else is missing. |
+
+To refresh the lock, sign in, run the command below, and read the diff before you
+commit it. An image it cannot look up keeps its old digest and prints a warning.
+
+```bash
+terraform/kubernetes/scripts/preload-images.sh --execute --pull-only --refresh-lock
+```
+
+`make -C kubernetes/kind gitea-sync` works from the files that the last `apply`
+wrote to `terraform/kubernetes/.run/kind`: the operator facts, the render
+contract, and the deploy key. It stops before it changes anything when one is
+missing, unreadable, or for another cluster. Run an `apply` to write them again.
+
 Kind now also has an operator-facing image distribution knob. The default is the faster Docker Desktop path:
 
 - `KIND_IMAGE_DISTRIBUTION_MODE=registry` is the default. It disables `kind load`, disables the in-cluster Actions runner path, mirrors the hot image set into the shared host registry on `127.0.0.1:5002`, and points workload manifests at `host.docker.internal:5002/...`.
@@ -197,6 +228,8 @@ Kind now also has an operator-facing image distribution knob. The default is the
 - `KIND_IMAGE_DISTRIBUTION_MODE=baked` disables `kind load` and uses `KIND_BAKED_NODE_IMAGE=<image-ref>`, while leaving the later-stage in-cluster Actions path intact.
 
 The registry path is intentionally the portable cache model. The same host-side registry can be reused by other targets; `kind` just consumes it through `host.docker.internal:5002`.
+
+The registry has no login, so `ensure-image-cache` publishes it only on this machine's own addresses: loopback under Docker Desktop, and loopback plus the Docker bridge and `kind` network gateways with any other daemon. It replaces a registry container that an earlier version opened to the network; the images are in a named volume and stay. If nodes cannot pull from it, `CACHE_BIND_ADDRESS=0.0.0.0 make -C kubernetes/kind ensure-image-cache` opens it to the network again; `::` does the same over IPv6. Any `CACHE_BIND_ADDRESS` but `0.0.0.0` also needs `KIND_LOCAL_IMAGE_CACHE_PUSH_HOST=<address>:5002`, which for `::` is `[::1]:5002`. In the devcontainer that variable is `host.docker.internal:5002`, and the registry has to be published where the name leads: loopback under Docker Desktop, the Docker bridge with any other daemon. The addresses are tested against a fake Docker; image pulls by kind nodes, Lima guests, OrbStack, Colima and Docker Engine have not been tried since this changed.
 
 ### Local image signing
 
@@ -276,8 +309,8 @@ make -C kubernetes/kind gitea-sync AUTO_APPROVE=1
 Then hard-refresh or wait for the `dev` Argo CD app. Argo CD applies the Rollout
 spec; Argo Rollouts owns the stepwise promotion and Gateway API weights.
 
-Reviewer notes: chart `argo-rollouts` is pinned at `2.41.0`, controller image
-`quay.io/argoproj/argo-rollouts:v1.9.0` is preloaded when the toggle is true,
+Reviewer notes: chart `argo-rollouts` is pinned at `2.44.1`, controller image
+`quay.io/argoproj/argo-rollouts:v1.11.0` is preloaded when the toggle is true,
 and the Gateway API traffic-router plugin is pinned to `v0.5.0`. The local
 platform image builder mirrors the plugin binary into
 `platform/argo-rollouts-gatewayapi-plugin:v0.5.0`, and the chart initContainer
@@ -696,5 +729,5 @@ make reset AUTO_APPROVE=1
 ## Useful troubleshooting command
 
 ```bash
-../../terraform/kubernetes/scripts/preload-images.sh --cluster kind-local --parallelism 4 --image-list ./preload-images.txt 2>&1 | tee /tmp/preload.log
+make preload-images STAGE=900 2>&1 | tee ../../.run/preload.log
 ```

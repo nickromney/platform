@@ -3,19 +3,21 @@ package tui
 import (
 	"reflect"
 	"testing"
+
+	workflowcore "github.com/nickromney/platform/tools/platform-workflow-core"
 )
 
 func TestWorkflowSelectionBuildsPreviewArgs(t *testing.T) {
 	selection := WorkflowSelection{
-		Options: workflowOptions{
-			Stages: []stageOption{
+		Options: workflowcore.Options{
+			Stages: []workflowcore.StageOption{
 				{ID: "900", Label: "sso", AppToggles: true},
 			},
-			ActionMetadata: []actionOption{
+			ActionMetadata: []workflowcore.ActionOption{
 				{ID: "apply", Label: "apply", UsesAutoApprove: true, SupportsAppToggles: true},
 			},
 			Apps: []string{"sentiment", "subnetcalc"},
-			Presets: []presetOption{
+			Presets: []workflowcore.PresetOption{
 				{
 					ID:    "minimal",
 					Group: "app_set",
@@ -56,11 +58,11 @@ func TestWorkflowSelectionBuildsPreviewArgs(t *testing.T) {
 
 func TestWorkflowSelectionSkipsAppOverridesBeforeAppToggleStage(t *testing.T) {
 	selection := WorkflowSelection{
-		Options: workflowOptions{
-			Stages: []stageOption{
+		Options: workflowcore.Options{
+			Stages: []workflowcore.StageOption{
 				{ID: "100", Label: "cluster"},
 			},
-			ActionMetadata: []actionOption{
+			ActionMetadata: []workflowcore.ActionOption{
 				{ID: "plan", Label: "plan", SupportsAppToggles: true},
 			},
 			Apps: []string{"sentiment"},

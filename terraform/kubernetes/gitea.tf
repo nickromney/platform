@@ -92,7 +92,7 @@ ${var.expose_admin_nodeports ? "            nodePort: ${var.gitea_ssh_node_port}
         ingress:
           enabled: false
         image:
-          tag: "1.27.0"
+          tag: "28.5.0"
         strategy:
           type: Recreate
         resources:
@@ -209,13 +209,14 @@ resource "null_resource" "gitea_promote_admin" {
   for_each = toset(local.gitea_admin_promote_users_effective)
 
   triggers = {
-    user         = each.value
-    script_sha   = filesha256("${local.stack_dir}/scripts/promote-gitea-admin.sh")
-    gitea_http   = tostring(var.gitea_http_node_port)
-    gitea_access = local.gitea_local_access_mode_effective
-    gitea_ns_uid = kubernetes_namespace_v1.gitea[0].metadata[0].uid
-    admin_user   = var.gitea_admin_username
-    admin_pwd    = sha1(var.gitea_admin_pwd)
+    user           = each.value
+    script_sha     = filesha256("${local.stack_dir}/scripts/promote-gitea-admin.sh")
+    access_lib_sha = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
+    gitea_http     = tostring(var.gitea_http_node_port)
+    gitea_access   = local.gitea_local_access_mode_effective
+    gitea_ns_uid   = kubernetes_namespace_v1.gitea[0].metadata[0].uid
+    admin_user     = var.gitea_admin_username
+    admin_pwd      = sha1(var.gitea_admin_pwd)
   }
 
   provisioner "local-exec" {
@@ -255,6 +256,7 @@ resource "null_resource" "gitea_org" {
     admin_user        = var.gitea_admin_username
     admin_pwd         = sha1(var.gitea_admin_pwd)
     script_sha        = filesha256("${local.stack_dir}/scripts/ensure-gitea-org.sh")
+    access_lib_sha    = filesha256("${local.stack_dir}/scripts/gitea-local-access.sh")
   }
 
   provisioner "local-exec" {

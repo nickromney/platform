@@ -55,7 +55,7 @@ spec:
           image:
             registry: quay.io
             repository: argoproj/argo-rollouts
-            tag: v1.9.0
+            tag: v1.11.0
           initContainers:
             - name: install-gatewayapi-plugin
               image: ${local.argo_rollouts_gatewayapi_plugin_image_effective}

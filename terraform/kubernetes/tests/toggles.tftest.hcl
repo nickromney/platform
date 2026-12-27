@@ -1,3 +1,22 @@
+# SSO reads the nodes of whatever cluster the kubeconfig points at. Stubbed, so
+# these plans need no cluster and one failed lookup cannot skip the runs after it.
+override_data {
+  target = data.kubernetes_nodes.platform_gateway_alias
+  values = {
+    nodes = [{
+      metadata = []
+      spec     = []
+      status = [{
+        addresses   = [{ type = "InternalIP", address = "172.18.0.2" }]
+        allocatable = {}
+        capacity    = {}
+        conditions  = []
+        node_info   = []
+      }]
+    }]
+  }
+}
+
 run "cilium_enabled" {
   command = plan
 

@@ -38,7 +38,7 @@ STACK_DIR=$(cd "${SCRIPT_DIR}/.." && pwd)
 IMAGE_REGISTRY_POLICY_FILE="${STACK_DIR}/cluster-policies/kyverno/shared/restrict-image-registries.yaml"
 POLICY_PROBE_NAMESPACE="uat"
 POLICY_PROBE_POD="policy-probe"
-POLICY_PROBE_IMAGE="curlimages/curl:8.19.0"
+POLICY_PROBE_IMAGE="curlimages/curl:8.24.0"
 POLICY_PROBE_LABELS="app=sentiment,project=kindlocal,team=dolphin,tier=backend,role=backend,app.kubernetes.io/name=sentiment-api,app.kubernetes.io/component=backend"
 POLICY_PROBE_CREATED=0
 
@@ -70,15 +70,6 @@ done
 
 operator_facts_load
 
-admin_host() {
-  local app="$1"
-  if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
-    printf '%s.%s\n' "${app}" "${PLATFORM_ADMIN_BASE_DOMAIN}"
-  else
-    printf '%s.admin.%s\n' "${app}" "${PLATFORM_BASE_DOMAIN}"
-  fi
-}
-
 KIND_GATEWAY_PROBE_PORT=""
 KIND_GATEWAY_PROBE_PID=""
 KIND_GATEWAY_PROBE_LOG=""
@@ -97,7 +88,7 @@ cleanup_kind_gateway_probe() {
 wait_for_kind_gateway_tls_probe() {
   local local_port="$1"
   local host
-  host="$(admin_host argocd)"
+  host="$(operator_facts_admin_host argocd)"
 
   have_cmd openssl || return 0
 
@@ -117,7 +108,7 @@ wait_for_kind_gateway_tls_probe() {
 gateway_port_has_tls13() {
   local local_port="$1"
   local host
-  host="$(admin_host argocd)"
+  host="$(operator_facts_admin_host argocd)"
 
   have_cmd openssl || return 1
 
@@ -245,7 +236,7 @@ platform_gateway_headers() {
   local probe_port port_suffix=""
   probe_port="$(gateway_https_probe_port)"
   [[ "${probe_port}" != "443" ]] && port_suffix=":${probe_port}"
-  curl -skI "https://$(admin_host argocd)${port_suffix}/" 2>/dev/null || true
+  curl -skI "https://$(operator_facts_admin_host argocd)${port_suffix}/" 2>/dev/null || true
 }
 
 platform_gateway_headers_ready() {
@@ -279,19 +270,11 @@ EXPECT_CILIUM_POLICIES=$(tfvar_bool enable_cilium_policies)
 EXPECT_CILIUM_POLICY_AUDIT_MODE=$(tfvar_bool enable_cilium_policy_audit_mode)
 EXPECT_KIND_PROVISIONING=$(tfvar_bool provision_kind_cluster)
 GATEWAY_HTTPS_HOST_PORT=$(tfvar_get gateway_https_host_port)
-PLATFORM_BASE_DOMAIN=$(tfvar_get platform_base_domain)
-PLATFORM_ADMIN_BASE_DOMAIN=$(tfvar_get platform_admin_base_domain)
 [[ -z "${GATEWAY_HTTPS_HOST_PORT}" ]] && GATEWAY_HTTPS_HOST_PORT=443
 [[ -z "${EXPECT_KIND_PROVISIONING}" ]] && EXPECT_KIND_PROVISIONING=false
 [[ -n "${EXPECT_CILIUM_POLICIES}" ]] || EXPECT_CILIUM_POLICIES="${EXPECT_POLICIES}"
 [[ -n "${EXPECT_CILIUM_POLICY_AUDIT_MODE}" ]] || EXPECT_CILIUM_POLICY_AUDIT_MODE=false
-[[ -z "${PLATFORM_BASE_DOMAIN}" ]] && PLATFORM_BASE_DOMAIN="127.0.0.1.sslip.io"
-SEPARATE_ADMIN_DOMAIN=0
-if [[ -n "${PLATFORM_ADMIN_BASE_DOMAIN}" ]]; then
-  SEPARATE_ADMIN_DOMAIN=1
-else
-  PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN}"
-fi
+operator_facts_load_domains
 
 echo "=== Security checks ==="
 echo ""
@@ -335,7 +318,7 @@ if [[ "${EXPECT_GATEWAY_TLS}" == "true" ]]; then
   if have_cmd openssl; then
     tls_info=$(echo | openssl s_client \
       -connect "127.0.0.1:${probe_port}" \
-      -servername "$(admin_host argocd)" \
+      -servername "$(operator_facts_admin_host argocd)" \
       -tls1_3 2>&1 || true)
 
     if echo "${tls_info}" | grep -q "TLSv1.3"; then
@@ -354,7 +337,7 @@ if [[ "${EXPECT_GATEWAY_TLS}" == "true" ]]; then
   # Check HTTP/2 ALPN
   if have_cmd curl; then
     h2_check=$(curl -sk --http2 -o /dev/null -w '%{http_version}' \
-      "https://$(admin_host argocd)${port_suffix}/" 2>/dev/null || true)
+      "https://$(operator_facts_admin_host argocd)${port_suffix}/" 2>/dev/null || true)
     if [[ "${h2_check}" == "2" ]]; then
       ok "HTTP/2 negotiated via ALPN"
     else

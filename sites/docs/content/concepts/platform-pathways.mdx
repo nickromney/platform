@@ -5,8 +5,9 @@ description: Current observability and identity paths.
 
 # Platform Pathways
 
-The Kubernetes stack keeps one current observability and identity path so the
-local test matrix stays small.
+The full Kubernetes stack keeps one current observability and identity path so the
+local test matrix stays small. The [minimal cluster](./minimal) makes one
+different choice: it signs users in through Dex instead of Keycloak.
 
 ## Pathway Map
 
@@ -70,4 +71,3 @@ make -C kubernetes/kind check-app APP=grafana
 - [Version management](./version-management)
 - [Identity and access](./identity-and-access)
 - [Hardening choices](../security/hardening-choices)
-- [Source cleanup plan](../reference/source-repo-cleanup-plan)

@@ -18,8 +18,9 @@ Use this page as a pre-debug checklist.
 | --- | --- | --- |
 | Stage `100` looks unhealthy | This is expected before Cilium arrives. | Continue to stage `200` or read [Stage ladder](../concepts/stage-ladder). |
 | Stage `900` takes a long time | Gateway, TLS, GitOps, SSO, and browser checks converge slowly. | Keep the apply running and use `check-health` in another shell. |
-| Lima refuses to start | Another local runtime owns conflicting ports or state. | Run the target-specific `check-*-stopped` preflight. |
-| Lima bootstrap fails on storage | Host Lima config may not match the validated disk shape. | Read [Lima walkthrough](../tutorials/lima-walkthrough). |
+| Lima refuses to start | Another local runtime owns conflicting ports or state. | Run `make -C kubernetes/lima check-kind-stopped`. |
+| The minimal cluster and the Kind stack will not run together | Both bind `127.0.0.1:443`. | Stop one first; see [Run and maintain minimal](./minimal#port-443-is-taken). |
+| `make -n` refuses `plan` or `apply` | GNU Make runs recipe lines that contain `$(MAKE)` even with `-n`, so a dry run would be a real one. | Use `make -C kubernetes/kind 900 plan`. |
 
 ```bash
 make -C kubernetes/kind check-health
@@ -39,7 +40,7 @@ This repo prefers split kubeconfigs:
 ```text
 ~/.kube/kind-kind-local.yaml
 ~/.kube/limavm-k3s.yaml
-~/.kube/lima-k3s.yaml
+minimal/.state/kubeconfig
 ```
 
 If a helper cannot find the current context, pass both kubeconfig and context
@@ -79,7 +80,6 @@ help before debugging an image pull:
 
 ```bash
 make -C kubernetes/kind help
-make -C kubernetes/lima help
 make -C kubernetes/lima help
 ```
 

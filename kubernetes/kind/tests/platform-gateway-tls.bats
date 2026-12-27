@@ -245,8 +245,9 @@ PY
 # expected_apps_with NAME=VALUE...: the apps the health check expects when only
 # these toggles are set. It runs the script's own functions, not its main path.
 expected_apps_with() {
-  env -i PATH="${PATH}" "$@" bash -c '
-    eval "$(sed -n "/^apps_when() {/,/^# --- Argo CD Application snapshot/p" "$1")"
+  env -i PATH="${PATH}" "$@" bash --norc -c '
+    source "${1%/*}/operator-facts.sh"
+    eval "$(sed -n "/^expected_toggle() {/,/^# --- Argo CD Application snapshot/p" "$1")"
     expected_argocd_apps
   ' _ "${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 }
@@ -267,6 +268,24 @@ expected_apps_with() {
   [ "$(expected_apps_with EXPECT_POLICIES=true EXPECT_CILIUM_POLICIES=true | xargs)" = "cilium-policies kyverno kyverno-policies policy-reporter" ]
   [ -z "$(expected_apps_with EXPECT_CILIUM_POLICIES=true)" ]
   grep -Fq 'EXPECT_CILIUM_POLICIES="${EXPECT_POLICIES}"' "${script}"
+}
+
+@test "cluster health expects cert-manager for either toggle that installs it" {
+  # Stages 600 and 700 turn cert-manager on with gateway TLS still off.
+  script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
+
+  grep -Fq 'EXPECT_CERT_MANAGER=$(expected_from_tfvars enable_cert_manager)' "${script}"
+  [ "$(expected_apps_with EXPECT_CERT_MANAGER=true EXPECT_GATEWAY_TLS=false)" = "cert-manager" ]
+  [ "$(expected_apps_with EXPECT_CERT_MANAGER=false EXPECT_GATEWAY_TLS=true | xargs)" = "cert-manager cert-manager-config platform-gateway platform-gateway-routes" ]
+  [ "$(expected_apps_with EXPECT_GATEWAY_TLS=true | xargs)" = "cert-manager cert-manager-config platform-gateway platform-gateway-routes" ]
+  [ -z "$(expected_apps_with EXPECT_CERT_MANAGER=false EXPECT_GATEWAY_TLS=false)" ]
+}
+
+@test "cluster health expects the collectors for every toggle that installs them" {
+  for toggle in EXPECT_OTEL_GATEWAY EXPECT_PROMETHEUS EXPECT_GRAFANA EXPECT_VICTORIA_LOGS; do
+    expected_apps_with "${toggle}=true" | grep -Fxq otel-collector-prometheus || { echo "${toggle}"; return 1; }
+  done
+  [ "$(expected_apps_with EXPECT_OBSERVABILITY_AGENT=true)" = "otel-collector-agent" ]
 }
 
 @test "cluster health expected inventory includes metrics-server when enabled" {
@@ -300,8 +319,8 @@ expected_apps_with() {
 @test "cluster health expected inventory includes APIM SSO proxy app when APIM is enabled" {
   script="${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster-health.sh"
 
-  [ "$(expected_apps_with EXPECT_APIM_EFFECTIVE=true)" = "apim" ]
-  expected_apps_with EXPECT_APIM_EFFECTIVE=true EXPECT_SSO=true | grep -Fxq oauth2-proxy-apim
+  [ "$(expected_apps_with EXPECT_APIM_SIMULATOR=true)" = "apim" ]
+  expected_apps_with EXPECT_APIM_SIMULATOR=true EXPECT_SSO=true | grep -Fxq oauth2-proxy-apim
   grep -Fq 'sso_apps+=(oauth2-proxy-apim)' "${script}"
 }
 

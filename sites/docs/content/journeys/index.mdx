@@ -15,9 +15,13 @@ change.
   darkSrc="/diagrams/generated/journeys-index-1-dark.svg"
   alt="Learning journey map from platform foundation through networking, policy, GitOps, identity, APIs, AI, and closure artifacts"
   priority
-  width={1300}
-  height={900}
+  width={2640}
+  height={290}
 />
+
+These journeys use the full platform, because each stage adds one capability to
+study. If you want a finished cluster to look around in, start with
+[minimal](../tutorials/first-minimal-cluster) instead.
 
 ## Pick A Path
 
@@ -31,7 +35,7 @@ change.
 | Learn version control that is not GitHub | [Gitea](/journeys/gitea-version-control) | `500` and `700` |
 | Learn SSO with Keycloak and Dex | [SSO](/journeys/sso-dex-keycloak) | `900` |
 | Learn APIs with APIM simulator | [APIs with APIM simulator](/journeys/apis-apim-simulator) | `700` through `900` |
-| Learn self-hosted AI with SST | [Self-hosted AI](/journeys/self-hosted-ai-sentiment) | Sentiment app and `900` |
+| See the whole shape in a small cluster | [Minimal](../concepts/minimal) | No stages |
 | Find concrete closure artifacts | [Journey closure index](/journeys/gaps) | Applies across all stages |
 
 ## Baseline Loop
@@ -39,7 +43,6 @@ change.
 Most journeys assume the same local baseline:
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 900 apply AUTO_APPROVE=1
 make -C kubernetes/kind check-health
 ```
@@ -65,7 +68,7 @@ Each page uses the same shape:
 - **Outcome:** what you should understand by the end.
 - **Run:** the smallest useful command sequence.
 - **Inspect:** concrete `kubectl`, `argocd`, `git`, or app commands.
-- **Source:** files in `~/Developer/personal/platform` that define the behaviour.
+- **Source:** files in the repo that define the behaviour.
 - **Try one change:** a small exercise that teaches the boundary.
 - **Closure slice:** the concrete artifact or follow-on exercise to inspect.
 

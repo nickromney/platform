@@ -33,6 +33,10 @@ GITEA_REPO_NAME="${GITEA_REPO_NAME:-policies}"
 
 # shellcheck source=/dev/null
 source "${SCRIPT_DIR}/tf-defaults.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/gitea-repo-lib.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/operator-facts.sh"
 
 require_gitea_runtime_env() {
   : "${GITEA_ADMIN_USERNAME:?GITEA_ADMIN_USERNAME is required}"
@@ -73,6 +77,10 @@ contract_default() {
   local current=""
   eval "current=\"\${${env_name}:-}\""
   if [[ -n "${current}" ]]; then
+    # The value may be a secret, so only the name is printed.
+    if contract_has_key "${contract_key}" && [[ "${current}" != "$(contract_value "${contract_key}")" ]]; then
+      warn "${env_name} in the environment replaces ${contract_key} of the render contract"
+    fi
     return 0
   fi
 
@@ -117,12 +125,13 @@ string|GITEA_REPO_OWNER|repo_owner|$GITEA_REPO_OWNER
 bool|GITEA_REPO_OWNER_IS_ORG|repo_is_org|false
 bool|ENABLE_HUBBLE|enable_hubble|true
 bool|ENABLE_POLICIES|enable_policies|true
+bool|ENABLE_CILIUM_POLICIES|enable_cilium_policies|true
 bool|ENABLE_IMAGE_SIGNING|enable_image_signing|false
 string|IMAGE_SIGNING_PUBLIC_KEY|image_signing_public_key|
 bool|ENABLE_GATEWAY_TLS|enable_gateway_tls|true
 string|GATEWAY_HTTPS_HOST_PORT|gateway_https_host_port|443
 string|PLATFORM_BASE_DOMAIN|platform_base_domain|127.0.0.1.sslip.io
-string|PLATFORM_ADMIN_BASE_DOMAIN|platform_admin_base_domain|$PLATFORM_BASE_DOMAIN
+string|PLATFORM_ADMIN_BASE_DOMAIN|platform_admin_base_domain|
 string|POLICIES_REPO_URL_CLUSTER|policies_repo_url_cluster|
 string|ARGOCD_PUBLIC_HOST|argocd_public_host|
 string|SSO_PUBLIC_URL|sso_public_url|
@@ -203,9 +212,6 @@ gitops_render_input_fallback() {
     '$GITEA_REPO_OWNER')
       printf '%s\n' "${GITEA_REPO_OWNER}"
       ;;
-    '$PLATFORM_BASE_DOMAIN')
-      printf '%s\n' "${PLATFORM_BASE_DOMAIN:-127.0.0.1.sslip.io}"
-      ;;
     *)
       if [[ "${input_type}" == "chart" || "${input_type}" == "tfvar" ]]; then
         tf_default_from_variables "${fallback}"
@@ -226,6 +232,24 @@ load_gitops_render_input_contract_defaults() {
   done < <(render_gitops_render_inputs)
 }
 
+RENDER_CONTRACT_SCHEMA_VERSION=2
+
+# require_complete_contract FILE: refuse a contract Terraform did not write for
+# this renderer. Falling back for a missing key would render hosts and versions
+# the cluster does not have. A host may not be empty either.
+require_complete_contract() {
+  local file="$1" version missing
+  version="$(jq -r '.schema_version // "none"' "${file}")"
+  [[ "${version}" == "${RENDER_CONTRACT_SCHEMA_VERSION}" ]] ||
+    fail "the render contract has schema_version ${version}, not ${RENDER_CONTRACT_SCHEMA_VERSION}; run an apply to write a new one: ${file}"
+
+  missing="$({ render_gitops_render_inputs; render_external_image_inputs; } | cut -d '|' -f 3 | jq -Rrn --slurpfile contract "${file}" '
+    [inputs | select(. as $key | $contract[0][$key] == null
+      or ($contract[0][$key] == "" and ($key | test("_public_(host|url)$|_base_domain$|_chart_version$|^policies_repo_url_cluster$|^repo_owner$|^keycloak_realm$") and . != "platform_admin_base_domain")))]
+    | join(" ")')"
+  [[ -z "${missing}" ]] || fail "the render contract does not give: ${missing}. Run an apply to write a new one: ${file}"
+}
+
 load_gitops_render_contract_defaults() {
   local file="${GITOPS_RENDER_CONTRACT_FILE:-}"
 
@@ -234,6 +258,8 @@ load_gitops_render_contract_defaults() {
   fi
   [[ -f "${file}" ]] || fail "GITOPS_RENDER_CONTRACT_FILE not found: ${file}"
   command -v jq >/dev/null 2>&1 || fail "jq not found"
+  jq -e 'type == "object"' "${file}" >/dev/null || fail "GITOPS_RENDER_CONTRACT_FILE is not a JSON object: ${file}"
+  require_complete_contract "${file}"
 
   load_gitops_render_input_contract_defaults
   load_external_image_contract_defaults
@@ -241,28 +267,44 @@ load_gitops_render_contract_defaults() {
 
 load_gitops_render_contract_defaults
 
+# render_toggle enable_x prints this run's ENABLE_X, for the rules in
+# component-rules.json. The renderer only ever runs against a Gitea that exists,
+# for an app-of-apps cluster, so those two are not inputs.
+render_toggle() {
+  local env_name
+  case "$1" in
+    enable_gitea|enable_app_of_apps) printf 'true\n'; return 0 ;;
+  esac
+  env_name="$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')"
+  printf '%s\n' "${!env_name?}"
+}
+
 POLICIES_REPO_URL_CLUSTER="${POLICIES_REPO_URL_CLUSTER:-ssh://${GITEA_SSH_USERNAME}@gitea-ssh.gitea.svc.cluster.local:22/${GITEA_REPO_OWNER}/${GITEA_REPO_NAME}.git}"
 GITEA_REPO_OWNER_IS_ORG="${GITEA_REPO_OWNER_IS_ORG:-false}"
 GITEA_REPO_OWNER_FALLBACK="${GITEA_REPO_OWNER_FALLBACK:-}"
 ENABLE_HUBBLE="${ENABLE_HUBBLE:-true}"
 ENABLE_POLICIES="${ENABLE_POLICIES:-true}"
+ENABLE_CILIUM_POLICIES="${ENABLE_CILIUM_POLICIES:-true}"
 ENABLE_IMAGE_SIGNING="${ENABLE_IMAGE_SIGNING:-false}"
 IMAGE_SIGNING_PUBLIC_KEY="${IMAGE_SIGNING_PUBLIC_KEY:-}"
 ENABLE_GATEWAY_TLS="${ENABLE_GATEWAY_TLS:-true}"
 GATEWAY_HTTPS_HOST_PORT="${GATEWAY_HTTPS_HOST_PORT:-443}"
 PLATFORM_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN:-127.0.0.1.sslip.io}"
+# Read before the fallback below, which hides whether an admin domain was given.
+# The contract row above has no fallback of its own for the same reason.
+configured_admin_domain="${PLATFORM_ADMIN_BASE_DOMAIN:-}"
 PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_ADMIN_BASE_DOMAIN:-${PLATFORM_BASE_DOMAIN}}"
-ARGOCD_PUBLIC_HOST="${ARGOCD_PUBLIC_HOST:-argocd.admin.${PLATFORM_BASE_DOMAIN}}"
-GITEA_PUBLIC_HOST="${GITEA_PUBLIC_HOST:-gitea.admin.${PLATFORM_BASE_DOMAIN}}"
-GRAFANA_PUBLIC_HOST="${GRAFANA_PUBLIC_HOST:-grafana.admin.${PLATFORM_BASE_DOMAIN}}"
-HEADLAMP_PUBLIC_HOST="${HEADLAMP_PUBLIC_HOST:-headlamp.admin.${PLATFORM_BASE_DOMAIN}}"
-HUBBLE_PUBLIC_HOST="${HUBBLE_PUBLIC_HOST:-hubble.admin.${PLATFORM_BASE_DOMAIN}}"
-KYVERNO_PUBLIC_HOST="${KYVERNO_PUBLIC_HOST:-kyverno.admin.${PLATFORM_BASE_DOMAIN}}"
+ARGOCD_PUBLIC_HOST="${ARGOCD_PUBLIC_HOST:-$(platform_admin_host argocd "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
+GITEA_PUBLIC_HOST="${GITEA_PUBLIC_HOST:-$(platform_admin_host gitea "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
+GRAFANA_PUBLIC_HOST="${GRAFANA_PUBLIC_HOST:-$(platform_admin_host grafana "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
+HEADLAMP_PUBLIC_HOST="${HEADLAMP_PUBLIC_HOST:-$(platform_admin_host headlamp "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
+HUBBLE_PUBLIC_HOST="${HUBBLE_PUBLIC_HOST:-$(platform_admin_host hubble "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
+KYVERNO_PUBLIC_HOST="${KYVERNO_PUBLIC_HOST:-$(platform_admin_host kyverno "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
 SENTIMENT_DEV_PUBLIC_HOST="${SENTIMENT_DEV_PUBLIC_HOST:-sentiment.dev.${PLATFORM_BASE_DOMAIN}}"
 SENTIMENT_UAT_PUBLIC_HOST="${SENTIMENT_UAT_PUBLIC_HOST:-sentiment.uat.${PLATFORM_BASE_DOMAIN}}"
 SUBNETCALC_DEV_PUBLIC_HOST="${SUBNETCALC_DEV_PUBLIC_HOST:-subnetcalc.dev.${PLATFORM_BASE_DOMAIN}}"
 SUBNETCALC_UAT_PUBLIC_HOST="${SUBNETCALC_UAT_PUBLIC_HOST:-subnetcalc.uat.${PLATFORM_BASE_DOMAIN}}"
-APIM_PUBLIC_HOST="${APIM_PUBLIC_HOST:-apim.admin.${PLATFORM_BASE_DOMAIN}}"
+APIM_PUBLIC_HOST="${APIM_PUBLIC_HOST:-$(platform_admin_host apim "${PLATFORM_BASE_DOMAIN}" "${configured_admin_domain}")}"
 KEYCLOAK_PUBLIC_HOST="${KEYCLOAK_PUBLIC_HOST:-keycloak.${PLATFORM_ADMIN_BASE_DOMAIN}}"
 KEYCLOAK_REALM="${KEYCLOAK_REALM:-platform}"
 SSO_PUBLIC_URL="${SSO_PUBLIC_URL:-https://${KEYCLOAK_PUBLIC_HOST}/realms/${KEYCLOAK_REALM}}"
@@ -276,7 +318,10 @@ ADMIN_ROUTE_ALLOWLIST_CIDRS="${ADMIN_ROUTE_ALLOWLIST_CIDRS:-}"
 # and Cilium's Gateway API surface has no equivalent knob. Kept plumbed so the
 # gap is visible rather than silently dropped from the operator contract.
 GATEWAY_TRUSTED_PROXY_CIDRS="${GATEWAY_TRUSTED_PROXY_CIDRS:-}"
+# Whatever supplied the toggle (environment, contract or default), what matters
+# from here on is whether cert-manager is needed.
 ENABLE_CERT_MANAGER="${ENABLE_CERT_MANAGER:-true}"
+ENABLE_CERT_MANAGER="$(component_needed cert_manager render_toggle)" || fail "cannot work out whether cert-manager is needed"
 ENABLE_ACTIONS_RUNNER="${ENABLE_ACTIONS_RUNNER:-true}"
 ENABLE_APP_REPO_SENTIMENT="${ENABLE_APP_REPO_SENTIMENT:-false}"
 ENABLE_APP_REPO_SUBNETCALC="${ENABLE_APP_REPO_SUBNETCALC:-false}"
@@ -367,31 +412,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cleanup_tmp() {
-  local d="${tmp:-}"
-  if [[ -n "$d" && -d "$d" ]]; then
-    rm -rf "$d"
-  fi
-  tmp=""
-  return 0
-}
-
 parse_args() {
   :
-}
-
-wait_for_gitea() {
-  local code
-  for i in {1..120}; do
-    code="$(curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 \
-      "${GITEA_HTTP_BASE}/api/v1/version" 2>/dev/null || echo 000)"
-    if [[ "${code}" =~ ^[234][0-9][0-9]$ ]]; then
-      return 0
-    fi
-    echo "Waiting for Gitea API... ($i/120)" >&2
-    sleep 2
-  done
-  fail "Gitea API not reachable at ${GITEA_HTTP_BASE}"
 }
 
 gitea_git_ssh_command() {
@@ -414,20 +436,18 @@ refresh_gitea_git_access() {
   wait_for_gitea
 }
 
-is_true() {
-  case "${1}" in
-    true|TRUE|1|yes|YES|y|Y) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
+# These ask the shared rules about this run's toggles. A rule that cannot be
+# read stops the run: "off" would prune what the cluster is using.
 apim_effective() {
-  is_true "${ENABLE_APIM_SIMULATOR}" || { is_true "${ENABLE_APP_REPO_SUBNETCALC}" && is_true "${ENABLE_SUBNETCALC_APIM_GATEWAY}"; }
+  local needed
+  needed="$(component_needed apim_simulator render_toggle)" || fail "cannot work out whether APIM is needed"
+  is_true "${needed}"
 }
 
-# Keep this aligned with enable_mcp_effective in terraform/kubernetes/locals.tf.
 mcp_effective() {
-  is_true "${ENABLE_SSO}" && { apim_effective || is_true "${ENABLE_AGENTGATEWAY_AI_GATEWAY}"; }
+  local needed
+  needed="$(component_needed mcp render_toggle)" || fail "cannot work out whether the MCP apps are needed"
+  is_true "${needed}"
 }
 
 IMAGE_REPO_OWNER="${GITEA_REPO_OWNER}"
@@ -1364,7 +1384,7 @@ remove_observability_targetref_route() {
 
 render_otel_gateway_manifest() {
   local apps_dir="$1"
-  local gateway_enabled="false"
+  local gateway_enabled
   local prom_fanout="false"
   local victoria_logs_fanout="false"
   local destination="${apps_dir}/96-otel-collector-prometheus.application.yaml"
@@ -1375,9 +1395,7 @@ render_otel_gateway_manifest() {
   local metrics_exporters_csv=""
   local logs_exporters_csv=""
 
-  if is_true "${ENABLE_OTEL_GATEWAY}" || is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}" || is_true "${ENABLE_VICTORIA_LOGS}"; then
-    gateway_enabled="true"
-  fi
+  gateway_enabled="$(component_needed otel_gateway render_toggle)" || fail "cannot work out whether the collector is needed"
 
   if is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}"; then
     prom_fanout="true"
@@ -1966,126 +1984,57 @@ render_gateway_routes_for_cilium() {
   done
 }
 
+# Remove the manifest of every app the toggles do not call for. A manifest is
+# named NN-APP.application.yaml; tests/component-rules.bats holds each file name
+# to the app inside it and to a rule.
+prune_unneeded_argocd_apps() {
+  local apps_dir="$1" needed known app manifest
+  needed="$(argocd_apps_needed render_toggle)" || fail "cannot work out which Argo CD apps are needed"
+  known="$(argocd_apps_known)" || fail "cannot read the Argo CD app list"
+
+  while IFS= read -r app; do
+    for manifest in "${apps_dir}"/[0-9]*-"${app}".application.yaml; do
+      # The glob for "mcp" would also take 80-chat-mcp; the app's name starts
+      # straight after the number.
+      [[ "${manifest##*/}" =~ ^[0-9]+-"${app}"\.application\.yaml$ ]] || continue
+      remove_if_present "${manifest}"
+    done
+  done < <(grep -Fxv -f <(printf '%s\n' "${needed}") <<<"${known}")
+}
+
 prune_argocd_app_manifests() {
   local apps_dir="$1"
-  local otel_gateway_enabled="false"
-  local observability_enabled="false"
-
-  if is_true "${ENABLE_OTEL_GATEWAY}" || is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}" || is_true "${ENABLE_VICTORIA_LOGS}"; then
-    otel_gateway_enabled="true"
-  fi
-
-  if is_true "${otel_gateway_enabled}" || is_true "${ENABLE_PROMETHEUS}" || is_true "${ENABLE_GRAFANA}" || is_true "${ENABLE_VICTORIA_LOGS}"; then
-    observability_enabled="true"
-  fi
+  local observability_enabled
+  observability_enabled="$(component_needed observability render_toggle)" || fail "cannot work out whether the observability namespace is needed"
 
   render_otel_gateway_manifest "${apps_dir}"
   render_headlamp_application_manifest "${apps_dir}"
   render_platform_gateway_routes_application_manifest "${apps_dir}"
 
-  if ! is_true "${ENABLE_POLICIES}"; then
-    remove_if_present "${apps_dir}/31-policy-reporter.application.yaml"
-    remove_if_present "${apps_dir}/20-kyverno.application.yaml"
-    remove_if_present "${apps_dir}/30-kyverno-policies.application.yaml"
-    remove_if_present "${apps_dir}/40-cilium-policies.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_CERT_MANAGER}"; then
-    remove_if_present "${apps_dir}/001-cert-manager.application.yaml"
-  fi
-
   # Cilium owns Gateway API; NGF is intentionally absent from every render.
-  # Unconditional, so the ENABLE_GATEWAY_TLS branch below does not repeat it.
   remove_if_present "${apps_dir}/002-nginx-gateway-fabric.application.yaml"
 
-  if ! is_true "${ENABLE_GATEWAY_TLS}"; then
-    remove_if_present "${apps_dir}/003-platform-gateway.application.yaml"
-    remove_if_present "${apps_dir}/10-cert-manager-config.application.yaml"
-    remove_if_present "${apps_dir}/50-platform-gateway-routes.application.yaml"
-  fi
+  # The uat workspace itself -- namespace, SSO proxies, gateway routes, OIDC
+  # redirect URIs, resource bounds -- is Terraform-owned, so it survives when
+  # enable_uat_apps drops the uat app and stays ready to deploy into. Argo's
+  # resources-finalizer prunes the workloads it synced, not the namespace.
+  prune_unneeded_argocd_apps "${apps_dir}"
 
-  if ! is_true "${ENABLE_ACTIONS_RUNNER}"; then
-    remove_if_present "${apps_dir}/60-gitea-actions-runner.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_SSO}"; then
-    remove_if_present "${apps_dir}/78-idp.application.yaml"
-  fi
-
-  if ! mcp_effective; then
-    remove_if_present "${apps_dir}/79-mcp.application.yaml"
-    remove_if_present "${apps_dir}/80-auth-chat.application.yaml"
-    remove_if_present "${apps_dir}/80-chatgpt-sim.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_APP_REPO_SENTIMENT}" && ! is_true "${ENABLE_APP_REPO_SUBNETCALC}"; then
-    remove_if_present "${apps_dir}/74-dev.application.yaml"
-    remove_if_present "${apps_dir}/76-uat.application.yaml"
-  elif ! is_true "${ENABLE_UAT_APPS}"; then
-    # Drop only the uat workload sync. The uat workspace itself -- namespace,
-    # SSO proxies, gateway routes, OIDC redirect URIs, resource bounds -- is
-    # Terraform-owned, so it survives and stays ready to deploy into. Argo's
-    # resources-finalizer prunes the workloads it synced, not the namespace.
-    remove_if_present "${apps_dir}/76-uat.application.yaml"
-  fi
-
-  if ! apim_effective; then
-    remove_if_present "${apps_dir}/72-apim.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_AGENTGATEWAY_AI_GATEWAY}"; then
-    remove_if_present "${apps_dir}/68-agentgateway-crds.application.yaml"
-    remove_if_present "${apps_dir}/69-agentgateway.application.yaml"
-    remove_if_present "${apps_dir}/73-agentgateway-ai-gateway.application.yaml"
-  fi
-
+  # What is left are the files that go with an app without being one.
   if ! is_true "${observability_enabled}"; then
     remove_if_present "${apps_dir}/80-observability.namespace.yaml"
-    remove_if_present "${apps_dir}/90-prometheus.application.yaml"
-    remove_if_present "${apps_dir}/92-victoria-logs.application.yaml"
-    remove_if_present "${apps_dir}/95-grafana.application.yaml"
-    remove_if_present "${apps_dir}/96-otel-collector-prometheus.application.yaml"
-    remove_if_present "${apps_dir}/110-grafana-ui-nodeport.service.yaml"
-  fi
-
-  if ! is_true "${ENABLE_PROMETHEUS}"; then
-    remove_if_present "${apps_dir}/90-prometheus.application.yaml"
   fi
 
   if ! is_true "${ENABLE_GRAFANA}"; then
-    remove_if_present "${apps_dir}/95-grafana.application.yaml"
     remove_if_present "${apps_dir}/110-grafana-ui-nodeport.service.yaml"
   fi
 
-  if ! is_true "${ENABLE_VICTORIA_LOGS}"; then
-    remove_if_present "${apps_dir}/92-victoria-logs.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_OBSERVABILITY_AGENT}"; then
-    remove_if_present "${apps_dir}/100-otel-collector-agent.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_HEADLAMP}"; then
-    remove_if_present "${apps_dir}/85-headlamp.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_METRICS_SERVER}"; then
-    remove_if_present "${apps_dir}/88-metrics-server.application.yaml"
-  fi
-
   if ! is_true "${ENABLE_EXTERNAL_SECRETS}"; then
-    remove_if_present "${apps_dir}/86-external-secrets.application.yaml"
-    remove_if_present "${apps_dir}/87-eso-demo.application.yaml"
     rm -rf "$(dirname "${apps_dir}")/eso-demo"
   fi
 
   if ! is_true "${ENABLE_PROGRESSIVE_DELIVERY}"; then
     remove_if_present "${apps_dir}/86-argo-rollouts.namespace.yaml"
-    remove_if_present "${apps_dir}/87-argo-rollouts.application.yaml"
-  fi
-
-  if ! is_true "${ENABLE_OTEL_GATEWAY}" && ! is_true "${ENABLE_PROMETHEUS}" && ! is_true "${ENABLE_GRAFANA}" && ! is_true "${ENABLE_VICTORIA_LOGS}" && ! is_true "${ENABLE_OBSERVABILITY_AGENT}"; then
-    remove_if_present "${apps_dir}/80-observability.namespace.yaml"
   fi
 }
 
@@ -2359,229 +2308,6 @@ EOF
   fi
 }
 
-repo_exists_for_owner() {
-  local owner="$1"
-  local code
-  code=$(curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    "${GITEA_HTTP_BASE}/api/v1/repos/${owner}/${GITEA_REPO_NAME}" || echo 000)
-  [[ "$code" == "200" ]]
-}
-
-ensure_org_exists() {
-  if ! is_true "${GITEA_REPO_OWNER_IS_ORG}"; then
-    return 0
-  fi
-
-  local code payload
-  code=$(curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    "${GITEA_HTTP_BASE}/api/v1/orgs/${GITEA_REPO_OWNER}" || echo 000)
-
-  if [[ "${code}" == "200" ]]; then
-    return 0
-  fi
-
-  payload=$(cat <<EOF
-{"username":"${GITEA_REPO_OWNER}"}
-EOF
-)
-
-  echo "Gitea org '${GITEA_REPO_OWNER}' is missing; creating it before syncing repos" >&2
-  code=$(curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    -H "Content-Type: application/json" \
-    -d "${payload}" \
-    "${GITEA_HTTP_BASE}/api/v1/orgs" || echo 000)
-
-  if [[ "${code}" != "201" && "${code}" != "409" && "${code}" != "422" ]]; then
-    fail "create org '${GITEA_REPO_OWNER}' returned HTTP ${code}"
-  fi
-
-  code=$(curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    "${GITEA_HTTP_BASE}/api/v1/orgs/${GITEA_REPO_OWNER}" || echo 000)
-  [[ "${code}" == "200" ]] || fail "organization '${GITEA_REPO_OWNER}' is still unavailable after create attempt (HTTP ${code})"
-}
-
-transfer_repo_if_needed() {
-  if ! is_true "${GITEA_REPO_OWNER_IS_ORG}"; then
-    return 0
-  fi
-
-  if [[ -z "${GITEA_REPO_OWNER_FALLBACK}" ]]; then
-    return 0
-  fi
-
-  if repo_exists_for_owner "${GITEA_REPO_OWNER}"; then
-    return 0
-  fi
-
-  if ! repo_exists_for_owner "${GITEA_REPO_OWNER_FALLBACK}"; then
-    return 0
-  fi
-
-  local payload code
-  payload=$(cat <<EOF
-{"new_owner":"${GITEA_REPO_OWNER}"}
-EOF
-)
-
-  code=$(curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    -H "Content-Type: application/json" \
-    -d "${payload}" \
-    "${GITEA_HTTP_BASE}/api/v1/repos/${GITEA_REPO_OWNER_FALLBACK}/${GITEA_REPO_NAME}/transfer" || echo 000)
-
-  if [[ "${code}" != "202" && "${code}" != "201" && "${code}" != "409" ]]; then
-    fail "Transfer repo returned HTTP $code"
-  fi
-}
-
-create_repo_if_missing() {
-  if repo_exists_for_owner "${GITEA_REPO_OWNER}"; then
-    return 0
-  fi
-
-  ensure_org_exists
-
-  transfer_repo_if_needed
-  if repo_exists_for_owner "${GITEA_REPO_OWNER}"; then
-    return 0
-  fi
-
-  local payload code
-  payload=$(cat <<EOF
-{"name":"${GITEA_REPO_NAME}","private":true,"auto_init":false,"default_branch":"main"}
-EOF
-)
-
-  local create_url
-  if is_true "${GITEA_REPO_OWNER_IS_ORG}"; then
-    create_url="${GITEA_HTTP_BASE}/api/v1/orgs/${GITEA_REPO_OWNER}/repos"
-  else
-    create_url="${GITEA_HTTP_BASE}/api/v1/user/repos"
-  fi
-
-  code=$(curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    -H "Content-Type: application/json" \
-    -d "${payload}" \
-    "${create_url}" || echo 000)
-
-  if [[ "$code" != "201" && "$code" != "409" ]]; then
-    fail "Create repo returned HTTP $code"
-  fi
-}
-
-deploy_keys_url() {
-  printf '%s/api/v1/repos/%s/%s/keys' "${GITEA_HTTP_BASE}" "${GITEA_REPO_OWNER}" "${GITEA_REPO_NAME}"
-}
-
-deploy_public_key_identity() {
-  local key_type key_body rest
-  read -r key_type key_body rest <<<"${DEPLOY_PUBLIC_KEY}"
-  [[ -n "${key_type}" && -n "${key_body}" ]] || return 1
-  printf '%s %s\n' "${key_type}" "${key_body}"
-}
-
-list_repo_deploy_keys() {
-  curl -fsS \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    "$(deploy_keys_url)"
-}
-
-repo_has_current_deploy_key() {
-  local keys_json="$1"
-  local key_identity
-  key_identity="$(deploy_public_key_identity)" || fail "DEPLOY_PUBLIC_KEY is not a valid SSH public key"
-
-  jq -e --arg title "${DEPLOY_KEY_TITLE}" --arg key "${key_identity}" '
-    [.[] | select(
-      .title == $title
-      and ((.key // "" | split(" ")[0:2] | join(" ")) == $key)
-      and (.read_only == false)
-    )] | length > 0
-  ' <<<"${keys_json}" >/dev/null
-}
-
-repo_deploy_key_id_by_title() {
-  local keys_json="$1"
-  jq -er --arg title "${DEPLOY_KEY_TITLE}" '.[] | select(.title == $title) | .id' <<<"${keys_json}" | head -n 1
-}
-
-delete_repo_deploy_key() {
-  local key_id="$1"
-  local code
-  code=$(curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    -X DELETE \
-    "$(deploy_keys_url)/${key_id}" || echo 000)
-
-  if [[ "${code}" != "204" && "${code}" != "404" ]]; then
-    fail "Delete stale deploy key returned HTTP ${code}"
-  fi
-}
-
-post_repo_deploy_key() {
-  local key_identity payload
-  key_identity="$(deploy_public_key_identity)" || fail "DEPLOY_PUBLIC_KEY is not a valid SSH public key"
-  payload=$(cat <<EOF
-{"title":"${DEPLOY_KEY_TITLE}","key":"${key_identity}","read_only":false}
-EOF
-)
-
-  curl -sS -o /dev/null -w "%{http_code}" \
-    -u "${GITEA_ADMIN_USERNAME}:${GITEA_ADMIN_PWD}" \
-    -H "Content-Type: application/json" \
-    -d "${payload}" \
-    "$(deploy_keys_url)" || echo 000
-}
-
-ensure_deploy_key() {
-  command -v jq >/dev/null 2>&1 || fail "jq not found"
-
-  local code keys_json key_id attempt
-  for attempt in 1 2 3 4 5; do
-    code="$(post_repo_deploy_key)"
-
-    if [[ "${code}" == "201" ]]; then
-      return 0
-    fi
-
-    if [[ "${code}" != "422" && "${code}" != "409" ]]; then
-      fail "Add deploy key returned HTTP ${code}"
-    fi
-
-    keys_json="$(list_repo_deploy_keys)" || fail "Add deploy key returned HTTP ${code}; could not list deploy keys"
-    if repo_has_current_deploy_key "${keys_json}"; then
-      return 0
-    fi
-
-    key_id="$(repo_deploy_key_id_by_title "${keys_json}" || true)"
-    if [[ -n "${key_id}" ]]; then
-      echo "Replacing stale Gitea deploy key '${DEPLOY_KEY_TITLE}' for ${GITEA_REPO_OWNER}/${GITEA_REPO_NAME}" >&2
-      delete_repo_deploy_key "${key_id}"
-
-      code="$(post_repo_deploy_key)"
-      if [[ "${code}" == "201" ]]; then
-        keys_json="$(list_repo_deploy_keys)" || fail "Could not list deploy keys after replacing stale key"
-        repo_has_current_deploy_key "${keys_json}" && return 0
-      fi
-      if [[ "${code}" != "422" && "${code}" != "409" ]]; then
-        fail "Add deploy key returned HTTP ${code} after replacing stale key"
-      fi
-    fi
-
-    if [[ "${attempt}" == "5" ]]; then
-      fail "Add deploy key returned HTTP ${code}, but the current key is not attached to ${GITEA_REPO_OWNER}/${GITEA_REPO_NAME}"
-    fi
-
-    echo "Gitea deploy key '${DEPLOY_KEY_TITLE}' was not attached after HTTP ${code}; retrying... (${attempt}/5)" >&2
-    sleep 2
-  done
-}
-
 render_policy_repo_tree() {
   local root_dir="$1"
   local repo_dir="${root_dir}/repo"
@@ -2713,6 +2439,8 @@ main() {
   local rendered_dir=""
 
   parse_args "$@"
+  # Sourcing this file without a contract is for tests; a push has one to follow.
+  : "${GITOPS_RENDER_CONTRACT_FILE:?GITOPS_RENDER_CONTRACT_FILE is required: the contract file an apply writes}"
   require_gitea_runtime_env
   load_gitea_local_access
   gitea_local_access_setup both

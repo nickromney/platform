@@ -6,14 +6,14 @@
       "id": "grafana-victorialogs",
       "hcl_key": "grafana",
       "image_name": "grafana-victorialogs",
-      "default_tag": "12.3.1-v0.31.0",
+      "default_tag": "12.4.18-v0.36.1",
       "build": {
         "context": "generated-grafana-victorialogs",
         "dockerfile": "Dockerfile",
         "tag": "grafana-plugin-version",
         "grafana_base_image": {
           "source": "docker.io/grafana/grafana",
-          "tag": "12.3.1",
+          "tag": "12.4.18",
           "cache_repo": "platform-cache/grafana-grafana"
         },
         "plugin_fetch_image": {
@@ -101,7 +101,7 @@
       "id": "keycloak",
       "hcl_key": "keycloak",
       "image_name": "keycloak",
-      "default_tag": "26.6.4",
+      "default_tag": "26.8.3",
       "external_ref": false,
       "build": {
         "context": "apps/keycloak",

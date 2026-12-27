@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://argoproj.github.io/argo-helm
     chart: argo-rollouts
-    targetRevision: 2.41.0
+    targetRevision: 2.44.1
     helm:
       releaseName: argo-rollouts
       values: |
@@ -23,7 +23,7 @@ spec:
           image:
             registry: quay.io
             repository: argoproj/argo-rollouts
-            tag: v1.9.0
+            tag: v1.11.0
           initContainers:
             - name: install-gatewayapi-plugin
               image: host.docker.internal:5002/platform/argo-rollouts-gatewayapi-plugin:v0.5.0

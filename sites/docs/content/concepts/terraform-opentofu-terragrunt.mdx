@@ -70,7 +70,6 @@ For an explicit Terraform run, use the Make wrapper and override Terragrunt's
 binary selection:
 
 ```bash
-cd ~/Developer/personal/platform
 TG_TF_PATH=terraform make -C kubernetes/kind 900 plan
 ```
 
@@ -106,9 +105,9 @@ remote_state {
 }
 ```
 
-Second, each runtime Makefile sets a runtime-specific state path. Kind, Lima,
-and Lima all call the same `terraform/kubernetes` stack, but they do not
-share the same state file:
+Second, each runtime Makefile sets a runtime-specific state path. Kind and Lima
+both call the same `terraform/kubernetes` stack, but they do not share a state
+file:
 
 ```make filename="kubernetes/lima/Makefile"
 STACK_DIR := ../../terraform/kubernetes
@@ -122,16 +121,19 @@ Third, the shared Make helper centralises Terragrunt invocation:
 ```make filename="mk/k8s-terragrunt.mk"
 TG ?= terragrunt
 TG_INIT_FLAGS ?= -reconfigure
-TG_ENV_PREFIX = TG_STATE_PATH="$(TG_STATE_PATH)" TG_LOG_SHOW_ABS_PATHS=$(TG_LOG_SHOW_ABS_PATHS)
+TG_ENV_PREFIX = $(if $(TF_PLUGIN_CACHE_DIR),TF_PLUGIN_CACHE_DIR="$(TF_PLUGIN_CACHE_DIR)" ,)TG_STATE_PATH="$(TG_STATE_PATH)" TG_LOG_SHOW_ABS_PATHS=$(TG_LOG_SHOW_ABS_PATHS)
 
 define tg_stack_apply
-cd "$(STACK_DIR)" && $(TG_ENV_PREFIX) $(TG) apply $(TG_APPLY_FLAGS) $(strip $(1))
+$(tg_plugin_cache_prepare)cd "$(STACK_DIR)" && $(TG_ENV_PREFIX) $(TG) apply $(TG_APPLY_FLAGS) $(strip $(1))
 endef
 ```
 
+The provider plugin cache in `.run/tofu-plugin-cache` survives a reset, so a
+rebuild does not download every provider again. Set `TF_PLUGIN_CACHE_DIR=` to
+opt out.
+
 The target Makefiles decide when to call this helper. Terragrunt does not
-decide whether Docker is running, whether Lima is booted, or whether Lima has
-host forwards.
+decide whether Docker is running or whether Lima is booted.
 
 ## Input Layering
 
@@ -139,10 +141,11 @@ The platform uses a consistent input order:
 
 1. stage tfvars, such as `kubernetes/kind/stages/900-sso.tfvars`
 2. target tfvars, such as `kubernetes/kind/targets/kind.tfvars`
-3. optional base override file from `PLATFORM_BASE_TFVARS`
-4. optional operator override file from `PLATFORM_TFVARS`
-5. runtime-specific generated operator overrides where the target needs them
-6. direct `-var` arguments for values such as kubeconfig path and context
+3. on Kind, an optional profile file from `KIND_PROFILE_TFVARS`
+4. optional base override file from `PLATFORM_BASE_TFVARS`
+5. optional operator override file from `PLATFORM_TFVARS`
+6. on Kind, the generated `.run/kind/operator-overrides.tfvars`
+7. direct `-var` arguments for values such as kubeconfig path and context
 
 `kubernetes/scripts/build-tfvar-args.sh` is the small helper that turns that
 ordered list into Terragrunt/OpenTofu arguments. It only includes files that
@@ -170,6 +173,11 @@ Later files override earlier files in normal Terraform/OpenTofu fashion. That
 is why target files can specialise a shared stage, and operator override files
 can make local changes without editing the checked-in stage definitions.
 
+Overlap between files is fine, but one file cannot assign the same key twice:
+OpenTofu rejects that as `Attribute redefined`. When the guided workflow writes
+one tfvars file from several overlapping presets, it keeps a single assignment
+per key, and the later layer wins.
+
 ## HCL and Template Flow
 
 The HCL stack is split by platform concern under `terraform/kubernetes`:
@@ -195,21 +203,26 @@ resource "local_file" "kind_config" {
   filename = local.kind_config_path_expanded
 
   content = templatefile("${local.stack_dir}/templates/kind-config.yaml.tpl", {
-    workers         = local.kind_workers
-    ports           = local.extra_port_mappings
-    extra_mounts    = local.kind_extra_mounts
-    api_server_port = var.kind_api_server_port
+    workers                              = local.kind_workers
+    ports                                = local.extra_port_mappings
+    extra_mounts                         = local.kind_extra_mounts
+    api_server_port                      = var.kind_api_server_port
+    control_plane_kubeadm_config_patches = local.kind_control_plane_kubeadm_config_patches
+    kube_proxy_mode                      = var.cilium_kube_proxy_replacement ? "none" : "iptables"
+    disable_default_cni                  = local.kind_disable_default_cni
   })
 }
 ```
 
-The template then emits YAML from HCL data:
+The template then emits YAML from HCL data. This excerpt leaves out the kubeadm
+patches, mounts, and workers:
 
 ```yaml filename="terraform/kubernetes/templates/kind-config.yaml.tpl"
 networking:
   apiServerAddress: "127.0.0.1"
   apiServerPort: ${api_server_port}
   disableDefaultCNI: ${disable_default_cni}
+  kubeProxyMode: "${kube_proxy_mode}"
 nodes:
   - role: control-plane
 %{ if length(ports) > 0 ~}
@@ -217,6 +230,10 @@ nodes:
 %{ for port in ports ~}
       - containerPort: ${port.container_port}
         hostPort: ${port.host_port}
+%{ if try(port.listen_address, "") != "" ~}
+        listenAddress: "${port.listen_address}"
+%{ endif ~}
+        protocol: ${port.protocol}
 %{ endfor ~}
 %{ endif ~}
 ```
@@ -250,13 +267,13 @@ Local state is intentionally repo-owned and disposable:
 | --- | --- |
 | `terraform/.run/kubernetes-kind/terraform.tfstate` | Kind target state. |
 | `terraform/.run/kubernetes-lima/terraform.tfstate` | Lima target state. |
-| `terraform/.run/kubernetes-lima/terraform.tfstate` | Lima target state. |
+| `.run/tofu-plugin-cache/` | Shared provider downloads, kept across resets. |
 | `terraform/kubernetes/backend.tf` | Generated by Terragrunt from `remote_state`. |
 | `terraform/kubernetes/.terraform/` | Provider/plugin working directory. |
 | `terraform/kubernetes/.terragrunt-cache/` | Terragrunt working cache. |
 
-`make clean-local-state` and target `clean` rules can remove these generated
-paths. Do not treat local state as a deployment artefact.
+`make clean-local-state` removes these generated paths, and
+`make -C kubernetes/kind reset` removes the state and working caches of one target. Do not treat local state as a deployment artefact.
 
 ## Source References
 

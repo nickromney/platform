@@ -1,0 +1,183 @@
+---
+title: Run And Maintain Minimal
+description: Daily use, reset, upgrades, and troubleshooting for the minimal cluster.
+---
+
+# Run And Maintain Minimal
+
+These are the routine tasks for the cluster in `minimal/`. To create it for the
+first time, follow [the tutorial](../tutorials/first-minimal-cluster).
+
+## Daily Use
+
+```bash
+make -C minimal up
+make -C minimal status
+make -C minimal push
+make -C minimal smoke
+```
+
+| When you have changed | Run |
+| --- | --- |
+| Anything Argo CD reads: `apps`, `manifests`, `values`, `workloads` | `make -C minimal push` |
+| Subnetcalc source, or `images/hardened.txt` | `make -C minimal images push` |
+| `bootstrap`, or the Cilium or Argo CD version | `make -C minimal up` |
+| `kind.yaml` or the node image | `make -C minimal down`, then `make -C minimal up` |
+
+`push` publishes your working tree as it stands, committed or not. It writes to a
+repository inside `minimal/.state/`, never to a branch or to GitHub.
+
+<Callout type="warning">
+  `images` can edit a tracked file. When the Subnetcalc source has changed, it
+  writes a new tag to `minimal/workloads/subnetcalc/kustomization.yaml`. Commit
+  that line with the source change.
+</Callout>
+
+## Check A Change Without A Cluster
+
+```bash
+make -C minimal check
+```
+
+This lints the YAML, renders every chart at its pinned version, builds every
+manifest directory, compares the rendered images with `images/hardened.txt`, and
+runs the Kyverno policy tests. It needs the internet to fetch charts, and it needs
+`yamllint` and `kyverno` as well as the usual tools.
+
+## Browser Tests
+
+`smoke` uses `curl`. `e2e` signs in with a real browser as the admin and the
+viewer, and does one real thing in each interface:
+
+```bash
+(cd minimal/e2e && bun install --frozen-lockfile && bunx playwright install chromium)
+make -C minimal e2e
+```
+
+The first line is needed once per machine. Traces and screenshots from failures go
+to `minimal/.state/e2e-results`.
+
+## Stop And Reset
+
+| Command | Deletes | Keeps |
+| --- | --- | --- |
+| `make -C minimal down` | The cluster and everything stored in it | Image caches, the local registry, `minimal/.state/` |
+| `make -C minimal cache-down` | The image caches and the local registry | The cluster |
+
+Neither asks for confirmation. Metrics, logs, and Gitea repositories live in the
+cluster, so `down` removes them.
+
+To start again from nothing, run `down`, then `cache-down`. The next `up` copies
+and downloads every image again.
+
+## Upgrade Pinned Versions
+
+```bash
+make -C minimal versions
+```
+
+This lists each chart with its pinned and newest version. To take the updates:
+
+```bash
+bash minimal/versions.sh --write
+git diff minimal
+make -C minimal check
+```
+
+`--write` edits `minimal/apps/charts.yaml`, and the Cilium and Argo CD lines in
+`minimal/Makefile`. It leaves any row with a `hold` reason alone. It takes the
+newest release whatever its age, so check release dates yourself if you follow the
+repo's seven-day [cooldown](../concepts/version-management).
+
+A chart can bring a new image version. The hardened image tags are pinned
+separately, so finish the job by hand:
+
+1. Update the image tag in `minimal/values/` to match the new chart.
+2. Update the same image in `minimal/images/hardened.txt`.
+3. Run `make -C minimal check` until it reports `ok    images/hardened.txt`.
+4. Run `make -C minimal up`, wait for `status`, then run `smoke`.
+
+`versions` does not cover the node image, the Gateway API release, or the
+agentgateway definitions. Edit those in `minimal/Makefile`. `AGENTGATEWAY` must
+match the agentgateway row in `minimal/apps/charts.yaml`.
+
+## When Something Goes Wrong
+
+Start with the application that is not healthy:
+
+```bash
+export KUBECONFIG="$PWD/minimal/.state/kubeconfig"
+make -C minimal status
+kubectl -n argocd describe application grafana
+kubectl get events -A --sort-by=.lastTimestamp | tail -20
+```
+
+### Port 443 Is Taken
+
+`kind create cluster` fails because something else holds `127.0.0.1:443`. It is
+often the full Kind stack or the Lima gateway proxy. Find it, then stop it:
+
+```bash
+lsof -nP -iTCP:443 -sTCP:LISTEN
+make -C kubernetes/kind stop-kind
+```
+
+### Could Not Copy A Hardened Image
+
+`FAIL  could not copy dhi.io/...` means the copy to the local registry failed. The
+usual cause is a missing login. The script hides Docker's own message, so if a
+login does not help, repeat one copy by hand to see it:
+
+```bash
+docker login dhi.io
+docker buildx imagetools inspect dhi.io/dex:2.46.0-debian13
+```
+
+### Applications Stay Unhealthy
+
+Argo CD tries each application up to 30 times, waiting between 15 seconds and 2
+minutes. Give it time while others are still settling. If one has stopped trying,
+fix the cause and run `make -C minimal push`; a new snapshot starts it again.
+
+### The Git Server Does Not Start
+
+`up` waits 180 seconds for the in-cluster Git server and Argo CD. The Git server
+installs one package from the Alpine mirror each time it starts, so it needs the
+internet:
+
+```bash
+kubectl -n argocd logs deployment/git
+```
+
+Run `make -C minimal up` again once the network is back.
+
+### Argo Rollouts On An AMD64 Machine
+
+`minimal/values/argo-rollouts.yaml` downloads a plugin built for ARM. On an AMD64
+machine, change the end of its address from `linux-arm64` to `linux-amd64`, then
+run `make -C minimal push`.
+
+### The Browser Rejects The Certificate
+
+The certificates come from your mkcert authority. Run `mkcert -install`, restart
+the browser, and try again. If you created a new authority after the cluster, run
+`make -C minimal down` and then `make -C minimal up`.
+
+### A Host Name Does Not Resolve
+
+Names such as `argocd.admin.127.0.0.1.sslip.io` resolve through public DNS to
+`127.0.0.1`. Some routers and company resolvers block answers like that. Check
+with:
+
+```bash
+dig +short argocd.admin.127.0.0.1.sslip.io
+```
+
+If the answer is empty, use another resolver.
+
+## Related Pages
+
+- [Minimal reference](../reference/minimal)
+- [Minimal and full](../concepts/minimal)
+- [Reset and cleanup](./reset-and-cleanup)
+- [Footguns](./footguns)

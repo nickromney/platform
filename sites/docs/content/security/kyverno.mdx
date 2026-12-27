@@ -21,6 +21,9 @@ terraform/kubernetes/cluster-policies/kyverno
 | `shared/protect-default-deny.yaml` | Blocks deletion of generated default-deny policies. |
 | `shared/require-app-labels-application-namespaces.yaml` | Enforces app boundary labels in application namespaces. |
 | `shared/restrict-image-registries.yaml` | Audits image registry sources against an allowlist. |
+| `shared/audit-platform-runtime-baseline.yaml` | Audits a runtime security baseline on platform workloads. |
+| `shared/audit-platform-workload-labels.yaml` | Audits labels on platform workloads. |
+| `shared/verify-local-registry-signatures.yaml` | Audits signatures on images from the local registry. |
 | `uat/uat-restrict-capabilities.yaml` | Audits capability and host-namespace restrictions in UAT. |
 
 ## Generated Default Deny
@@ -49,12 +52,12 @@ both the `Deployment` object and its pod template in any namespace labelled:
 platform.publiccloudexperiments.net/namespace-role=application
 ```
 
-Required labels include:
+Required labels are:
 
-- `app`
+- `app`, with any value
 - `project=kindlocal`
-- `team=dolphin`
-- `tier`
+- `team`, with any value. The sample apps use `team=dolphin`
+- `tier`, with any value
 
 This matters because Cilium selectors, ownership views, and future policy
 composition depend on stable workload identity. A deployment label that does

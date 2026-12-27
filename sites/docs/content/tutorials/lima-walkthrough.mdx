@@ -26,15 +26,14 @@ shared Terraform platform root.
 ## Prerequisites
 
 ```bash
-brew install lima jq kubernetes-cli make opentofu terragrunt
-brew install bun node
+brew install lima k3sup jq yq kubernetes-cli make opentofu terragrunt
+brew install bun go node
 ```
 
 Run the repo check:
 
 ```bash
-cd ~/Developer/personal/platform
-cp .env.example .env
+make init-env
 make -C kubernetes/lima prereqs
 ```
 
@@ -54,7 +53,8 @@ make -C kubernetes/lima 900 check-health
 make -C kubernetes/lima show-urls
 ```
 
-Keep the browser SSO check explicit on Lima:
+The stage-900 apply ends with cluster health, gateway URL, and browser SSO
+checks, as it does on Kind. To repeat the browser check later:
 
 ```bash
 make -C kubernetes/lima check-sso-e2e
@@ -90,9 +90,8 @@ make -C kubernetes/lima exercise-k3s-oidc-recovery OIDC_RECOVERY_FORMAT=json
 ```
 
 <Callout type="warning">
-  Lima stage `900` checks cluster health before returning success, but browser
-  SSO remains a separate post-apply smoke check. Do not assume raw Terragrunt
-  applies include either behaviour.
+  The post-apply checks belong to the Make wrapper. A raw Terragrunt apply runs
+  none of them.
 </Callout>
 
 ## Reset Path

@@ -22,9 +22,10 @@ The same general shape exists for Lima:
 ```bash
 make -C kubernetes/lima 900 check-health
 make -C kubernetes/lima show-urls
-make -C kubernetes/lima 900 check-health
-make -C kubernetes/lima show-urls
 ```
+
+The minimal cluster has its own checks: `make -C minimal status`, then
+`make -C minimal smoke`. See [Minimal reference](../reference/minimal).
 
 ## What Gets Checked
 

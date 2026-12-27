@@ -29,7 +29,7 @@ write_go_app_fixture() {
   mkdir -p "${root}/apps/${name}/app"
   printf 'module platform.local/%s\n\ngo 1.26\n' "${name}" >"${root}/apps/${name}/app/go.mod"
   cat >"${root}/apps/${name}/app/Dockerfile" <<EOF
-FROM dhi.io/static:20260413-alpine3.23
+FROM dhi.io/static:20261020-alpine3.23
 COPY --chown=65532:65532 .run/zz-test /zz-test
 ${user_line}
 ENTRYPOINT ["/zz-test"]
@@ -1317,7 +1317,7 @@ contract_lines = [
 assert callable(external_runtime_image_ref_contract_violations)
 assert "external_runtime_image_ref_contract_violations" in content
 assert not any("expected_counts =" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
-assert not any("dhi.io/static:20260413-alpine3.23" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
+assert not any("dhi.io/static:20261020-alpine3.23" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
 assert not any("gitea/act_runner:0.4.1" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
 assert not any("POLICY_PROBE_IMAGE" in line for line in contract_lines), "external runtime image ref policy should move to tests/app_contracts.py"
 
@@ -1407,6 +1407,69 @@ PY
   [[ "${output}" == *"validated 3 preload image snapshot(s) and 6 lock entry(ies)"* ]]
 }
 
+# preload_drift_after EDIT...: the drift the contract reports for a copy of the
+# lists and lock after each sed EDIT ("FILE:EXPRESSION") is applied to it.
+preload_drift_after() {
+  local copy="${BATS_TEST_TMPDIR}/preload-copy-${BATS_TEST_NUMBER}-${RANDOM}" edit file
+  mkdir -p "${copy}/terraform/kubernetes/scripts" "${copy}/tests/kubernetes/sso"
+  for file in kind lima docker-desktop; do
+    mkdir -p "${copy}/kubernetes/${file}"
+    cp "${REPO_ROOT}/kubernetes/${file}/preload-images.txt" "${copy}/kubernetes/${file}/"
+  done
+  cp "${REPO_ROOT}/terraform/kubernetes/scripts/preload-images.linux-arm64.lock" "${copy}/terraform/kubernetes/scripts/"
+  cp "${REPO_ROOT}/tests/kubernetes/sso/package.json" "${copy}/tests/kubernetes/sso/"
+  for edit in "$@"; do
+    sed -i.bak -e "${edit#*:}" "${copy}/${edit%%:*}"
+  done
+  PRELOAD_COPY="${copy}" uv run --locked --project "${REPO_ROOT}" python - <<'PY'
+import os
+from pathlib import Path
+
+from tests.app_contracts import preload_image_drift
+
+print("\n".join(sorted(preload_image_drift(Path(os.environ["PRELOAD_COPY"])))) or "none")
+PY
+}
+
+@test "preload image lists, the digest lock and the Playwright pin agree" {
+  run preload_drift_after
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "none" ]
+}
+
+@test "preload image drift is reported: a bump in one list, a lost lock row, a variant-only image" {
+  run preload_drift_after 'kubernetes/lima/preload-images.txt:s|^docker:.*-cli$|docker:99.0.0-cli|'
+  [[ "${output}" == *"preload-images.linux-arm64.lock has no row for docker:99.0.0-cli"* ]]
+  [[ "${output}" == *"kubernetes/lima/preload-images.txt differs from the other lists in docker,"* ]]
+
+  run preload_drift_after 'terraform/kubernetes/scripts/preload-images.linux-arm64.lock:/^gitea\/act_runner:/d'
+  [[ "${output}" == *"preload-images.linux-arm64.lock has no row for gitea/act_runner:"* ]]
+
+  run preload_drift_after 'kubernetes/kind/preload-images.txt:/^gitea\/act_runner:/d'
+  [[ "${output}" == *"kubernetes/lima/preload-images.txt differs from the other lists in gitea/act_runner,"* ]]
+
+  run preload_drift_after 'kubernetes/kind/preload-images.txt:/^quay.io\/argoproj\/argo-rollouts:/d'
+  [[ "${output}" == *"kubernetes/kind/preload-images.txt differs from the other lists in quay.io/argoproj/argo-rollouts,"* ]]
+  [[ "${output}" == *"has a row for quay.io/argoproj/argo-rollouts:"*", which no list holds"* ]]
+
+  run preload_drift_after 'tests/kubernetes/sso/package.json:s|"playwright-core": ".*"|"playwright-core": "99.0.0"|'
+  [ "${output}" = "preload lists do not hold mcr.microsoft.com/playwright:v99.0.0-noble, the playwright-core pin of tests/kubernetes/sso" ]
+}
+
+@test "a lock row that does not pin its own image to a digest is reported" {
+  local lock=terraform/kubernetes/scripts/preload-images.linux-arm64.lock row
+  for row in '-' '' 'gitea/act_runner:0.4.1' 'gitea/act_runner@sha256:abc' \
+    "docker.io/other@sha256:$(printf 'a%.0s' {1..64})"; do
+    run preload_drift_after "${lock}:s#^\\(gitea/act_runner:[^	]*\\)	.*#\\1	${row}#"
+    [[ "${output}" == "preload-images.linux-arm64.lock does not pin gitea/act_runner:"*" to a digest of its own repository" ]] ||
+      { echo "row '${row}' gave: ${output}"; false; }
+  done
+
+  run preload_drift_after "${lock}:s#^gitea/act_runner:.*#&\\
+&#"
+  [[ "${output}" == "preload-images.linux-arm64.lock has more than one row for gitea/act_runner:"* ]]
+}
+
 @test "app runtime tests share preload image artifact helpers" {
   run uv run --locked --project "${REPO_ROOT}" python - <<'PY'
 from __future__ import annotations
@@ -1434,7 +1497,7 @@ assert "preload_image_artifact_contract_violations" in content
 assert not any("required_lines =" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 assert not any("retired_lines =" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 assert not any("lock_expectations =" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
-assert not any("dhi.io/static:20260413-alpine3.23" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
+assert not any("dhi.io/static:20261020-alpine3.23" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 assert not any("oven/bun:1.3.13" in line for line in contract_lines), "preload image artifact policy should move to tests/app_contracts.py"
 
 print("validated shared preload image artifact helper usage")

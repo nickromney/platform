@@ -5,6 +5,11 @@ setup() {
   setup_repo_root
 }
 
+ci_download() {
+  bash -c 'source "$1/toolchain-versions.sh"; source "$1/toolchain-downloads.sh"; toolchain_download "$2" "$3" "$4" | cut -f1' \
+    _ "${REPO_ROOT}/.devcontainer" "$@"
+}
+
 @test "local Lefthook gate owns all verification and GitHub retains only release publishing" {
   run uv run --locked --project "${REPO_ROOT}" python - "${REPO_ROOT}" <<'PYTEST'
 from pathlib import Path
@@ -53,13 +58,9 @@ PYTEST
   [ "${status}" -eq 0 ]
   [ "${output}" -ge 1 ]
 
-  # Installed from the pin, not inherited from the runner image. The archive
-  # name is parameterized by OS so the same installer can grow a macOS job
-  # later; CI today only runs this on Linux.
-  run grep -cE 'shellcheck-\$\{SHELLCHECK_VERSION\}\.\$\{os_name\}' "${REPO_ROOT}/scripts/ci/install-ci-toolchain.sh"
-
-  [ "${status}" -eq 0 ]
-  [ "${output}" -ge 1 ]
+  # Installed from the pin, not inherited from the runner image.
+  grep -Fxq 'download shellcheck' "${REPO_ROOT}/scripts/ci/install-ci-toolchain.sh"
+  [[ "$(ci_download shellcheck linux amd64)" == *"/v0.11.0/shellcheck-v0.11.0.linux.x86_64.tar.xz" ]]
 }
 
 @test "no lint tool is installed in CI without a version" {
@@ -102,8 +103,7 @@ PYTEST
   grep -Fq 'ruff==${RUFF_VERSION}' "${installer}"
   grep -Fq 'markdownlint-cli2@${MARKDOWNLINT_CLI2_VERSION}' "${installer}"
   grep -Fq '@biomejs/biome@${BIOME_VERSION}' "${installer}"
-  grep -Fq 'deno_version="${DENO_VERSION#v}"' "${installer}"
-  grep -Eq '^bats_version="[0-9]+\.[0-9]+\.[0-9]+"' "${installer}"
+  grep -Fxq 'source .devcontainer/toolchain-downloads.sh' "${installer}"
   grep -Fq 'could not parse uv version from .devcontainer/Dockerfile' "${installer}"
 }
 
@@ -261,9 +261,8 @@ PYTEST
   [ "${output}" -eq 1 ]
 
   # Fetched from the pin in CI.
-  run grep -Fn 'https://github.com/BurntSushi/ripgrep/releases/download/${RIPGREP_VERSION}/${ripgrep_dir}.tar.gz' "${REPO_ROOT}/scripts/ci/install-ci-toolchain.sh"
-
-  [ "${status}" -eq 0 ]
+  grep -Fxq 'download ripgrep' "${REPO_ROOT}/scripts/ci/install-ci-toolchain.sh"
+  [[ "$(ci_download ripgrep linux amd64)" == "https://github.com/BurntSushi/ripgrep/releases/download/"* ]]
 
   # And never from apt, which is the regression this replaced.
   run bash -lc "

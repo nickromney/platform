@@ -10,7 +10,7 @@ dhi.io/cert-manager-startupapicheck:1.21.3-debian13
 dhi.io/cert-manager-webhook:1.21.3-debian13
 dhi.io/dex:2.46.0-debian13
 dhi.io/external-secrets:2.15.0-debian13
-dhi.io/grafana:12.3.1-debian13
+dhi.io/grafana:12.4.18-debian13
 dhi.io/headlamp:0.46.0-debian13
 dhi.io/k8s-sidecar:2.5.0-debian13
 dhi.io/kube-state-metrics:2.21.0-debian13
@@ -20,7 +20,7 @@ dhi.io/kyverno-init:1.18.2-debian13
 dhi.io/kyverno-reports-controller:1.18.2-debian13
 dhi.io/kyverno:1.18.2-debian13
 dhi.io/metrics-server:0.9.0-debian13
-dhi.io/nginx:1.29.5-debian13
+dhi.io/nginx:1.31.11-debian13
 dhi.io/node-exporter:1.13.1-debian13
 dhi.io/oauth2-proxy:7.15.6-debian13
 dhi.io/prometheus-config-reloader:0.95.2-debian13

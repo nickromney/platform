@@ -14,8 +14,8 @@ frontend/API separation, and a simple sentiment-classification API.
   lightSrc="/diagrams/generated/apps-sentiment-1-light.svg"
   darkSrc="/diagrams/generated/apps-sentiment-1-dark.svg"
   alt="Sentiment diagram"
-  width={1110}
-  height={266}
+  width={830}
+  height={814}
 />
 
 The app-local compose path can run Keycloak for OIDC experiments. The
@@ -29,49 +29,45 @@ Docker Compose platform slice keeps Dex for the smaller compatibility path.
 | Keycloak | App-local OIDC provider and realm. | Login redirects, issuer metadata, users. |
 | `oauth2-proxy` | Browser session and protected upstream. | Cookies, callbacks, auth headers. |
 | `edge` | Internal app router. | `/` versus `/api/*` routing. |
-| static UI | Browser experience. | Build output and API calls. |
-| sentiment API | Classification and recent results. | Model loading, warmup, latency, labels. |
+| static UI | Browser experience, embedded in the Go binary. | API calls. |
+| sentiment API | Classification and recent results. | Labels, confidence, latency. |
 
-The backend loads the classifier in-process. That makes the runtime easy to
-operate locally, but it also means API startup and warmup behaviour matter.
-
-<ThemeImage
-  lightSrc="/diagrams/generated/apps-sentiment-2-light.svg"
-  darkSrc="/diagrams/generated/apps-sentiment-2-dark.svg"
-  alt="Sentiment 2 diagram"
-  width={760}
-  height={266}
-/>
+The classifier is a word list compiled into the Go binary. It downloads no model
+and calls no other service. The
+[model card](https://github.com/nickromney/platform/blob/main/apps/sentiment/MODEL_CARD.md)
+says what it can and cannot do, and
+[`evaluation.jsonl`](https://github.com/nickromney/platform/blob/main/apps/sentiment/evaluation.jsonl)
+holds the examples it is checked against.
 
 ## Local Compose Loop
 
 ```bash
-cd ~/Developer/personal/platform/apps/sentiment
-cp ../../.env.example ../../.env
-make up
+make init-env
+make -C apps/sentiment up
 ```
 
-Optional TLS front door:
+Optional TLS front door, at `https://localhost:8443`. The first run creates a local
+certificate authority and server certificate, which needs the `step` CLI:
 
 ```bash
-docker compose --env-file ../../.env -f compose.yml -f compose.tls.yml up
+make -C apps/sentiment up-tls
 ```
 
 ## Verification Path
 
 ```bash
-cd ~/Developer/personal/platform
-cd apps/sentiment/api-sentiment && bun run test
-cd ../frontend-react-vite/sentiment-auth-ui && bun run test && bun run build
-cd ~/Developer/personal/platform && make -C apps compose-smoke-sentiment
+make -C apps/sentiment test
+make -C apps compose-smoke-sentiment
 ```
 
 Use the TLS test only when you changed reverse-proxy or ingress behaviour:
 
 ```bash
-cd ~/Developer/personal/platform/apps/sentiment
-./tests/test-tls.sh --execute
+apps/sentiment/tests/test-tls.sh --execute
 ```
+
+`make -C apps/sentiment certs` creates or renews the certificates without
+starting anything.
 
 ## When To Use It
 
@@ -80,11 +76,11 @@ Use Sentiment when you want a smaller app to test:
 - login and logout behaviour
 - edge routing between UI and API
 - API telemetry and latency
-- simple domain behaviour without Subnetcalc's hosting matrix
+- simple domain behaviour without Subnetcalc's extra arrangements
 
 <Callout type="warning">
-  The sentiment API depends on local model/runtime behaviour. Treat missing host
-  runtime prerequisites as setup failures, not as platform policy failures.
+  The classifier exists to give the platform something to route, protect, and
+  observe. Do not use its labels as real sentiment analysis.
 </Callout>
 
 ## Related Pages

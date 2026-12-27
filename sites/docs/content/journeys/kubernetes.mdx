@@ -14,8 +14,8 @@ objects and objects reconciled by controllers.
   darkSrc="/diagrams/generated/journeys-kubernetes-1-dark.svg"
   alt="Kubernetes journey from Kind nodes through namespaces, workloads, services, gateway routes, and health checks"
   priority
-  width={1300}
-  height={760}
+  width={2280}
+  height={262}
 />
 
 ## Run
@@ -24,7 +24,6 @@ Start with the smallest useful cluster, then compare it with the complete
 platform:
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 100 apply AUTO_APPROVE=1
 kubectl get nodes -o wide
 kubectl get ns
@@ -64,17 +63,16 @@ PVCs for local state, and HTTPRoutes to attach app traffic to the gateway.
 | [`kubernetes/kind/stages/100-cluster.tfvars`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/stages/100-cluster.tfvars) | The bare Kind cluster inputs. |
 | [`kubernetes/kind/stages/900-sso.tfvars`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/stages/900-sso.tfvars) | The full local platform inputs. |
 | [`terraform/kubernetes/namespaces.tf`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/namespaces.tf) | Namespace creation and labels. |
-| [`terraform/kubernetes/apps/workloads/base/all.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/workloads/base/all.yaml) | Dev and UAT sample workloads. |
+| [`terraform/kubernetes/apps/workloads/base`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/apps/workloads/base) | Dev and UAT sample workloads. |
 | [`terraform/kubernetes/apps/platform-gateway`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/apps/platform-gateway) | Gateway API platform front door. |
 | [`terraform/kubernetes/apps/platform-gateway-routes-sso`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/apps/platform-gateway-routes-sso) | SSO-protected HTTPRoutes. |
 
 ## Try One Change
 
-Find the `sentiment-router` deployment in `apps/workloads/base/all.yaml` and
-answer these questions before editing anything:
+Find the `sentiment-router` deployment in the workloads base and answer these questions before editing anything:
 
 ```bash
-rg -n "name: sentiment-router|proxy_pass|containerPort" terraform/kubernetes/apps/workloads/base/all.yaml
+rg -n "name: sentiment-router|proxy_pass|containerPort" terraform/kubernetes/apps/workloads/base/sentiment.yaml
 ```
 
 - Which service receives traffic from the HTTPRoute?
@@ -90,23 +88,22 @@ rg -n "name: sentiment-router|proxy_pass|containerPort" terraform/kubernetes/app
 
 ## Follow-On Journey
 
-The follow-on exercise uses a tiny checked-in `hello-platform` workload that
-follows the same platform path as the sample apps. Trace the deployment,
-service, route, labels, service account, reference grant, and starter policy
-from source to live cluster state.
+In the follow-on exercise you write a tiny `hello-platform` workload that follows
+the same platform path as the sample apps. It is not in the repo: the files below
+are yours to create on a branch. Build the deployment, service, route, labels,
+service account, reference grant, and starter policy, then trace them from source
+to live cluster state.
 
 ### Target Shape
 
-| Artifact | What it teaches |
+| File you create | What it teaches |
 | --- | --- |
-| [`terraform/kubernetes/apps/workloads/hello-platform`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/apps/workloads/hello-platform) | Base Kubernetes objects: ServiceAccount, Deployment, Service, and ReferenceGrant. |
-| [`terraform/kubernetes/apps/dev/hello-platform-image-patch.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/dev/hello-platform-image-patch.yaml) | Environment-specific image override for dev. |
-| [`terraform/kubernetes/apps/uat/hello-platform-image-patch.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/uat/hello-platform-image-patch.yaml) | Environment-specific image override for UAT. |
-| [`terraform/kubernetes/apps/platform-gateway-routes-sso/httproute-hello-platform-dev.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/platform-gateway-routes-sso/httproute-hello-platform-dev.yaml) | Gateway API route for the dev host. |
-| [`terraform/kubernetes/apps/platform-gateway-routes-sso/httproute-hello-platform-uat.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/platform-gateway-routes-sso/httproute-hello-platform-uat.yaml) | Gateway API route for the UAT host. |
-| [`terraform/kubernetes/cluster-policies/cilium/projects/hello-platform`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/cluster-policies/cilium/projects/hello-platform) | Starter Cilium ingress policy for the workload. |
+| `terraform/kubernetes/apps/workloads/hello-platform` | Base Kubernetes objects: ServiceAccount, Deployment, Service, and ReferenceGrant. |
+| `terraform/kubernetes/apps/platform-gateway-routes-sso/httproute-hello-platform-dev.yaml` | Gateway API route for the dev host. |
+| `terraform/kubernetes/apps/platform-gateway-routes-sso/httproute-hello-platform-uat.yaml` | Gateway API route for the UAT host. |
+| `terraform/kubernetes/cluster-policies/cilium/projects/hello-platform` | Starter Cilium ingress policy for the workload. |
 
-The app should expose `/healthz` and `/`, carry the labels Kyverno expects, and
+The app should answer on `/healthz` and `/`, carry the labels Kyverno expects, and
 be reachable through Gateway API in both dev and UAT.
 
 ### Workload Skeleton
@@ -156,6 +153,7 @@ spec:
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
+        runAsUser: 65532
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -234,15 +232,20 @@ resources:
 Then include it from dev and UAT overlays:
 
 ```yaml filename="terraform/kubernetes/apps/dev/kustomization.yaml"
+namespace: dev
 resources:
   - ../workloads/base
   - ../workloads/hello-platform
 ```
 
 ```yaml filename="terraform/kubernetes/apps/uat/kustomization.yaml"
+namespace: uat
 resources:
   - ../workloads/base
   - ../workloads/hello-platform
+patches:
+  - path: security-context-patches-sentiment.yaml
+  - path: security-context-patches-subnetcalc.yaml
 ```
 
 ### Gateway Route
@@ -300,24 +303,25 @@ spec:
       "k8s:tier": frontend
       "k8s:app.kubernetes.io/name": hello-platform
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": platform-gateway
-            "k8s:app.kubernetes.io/name": nginx-gateway
+    - fromEntities:
+        - ingress
       toPorts:
         - ports:
             - port: "8080"
               protocol: TCP
 ```
 
-Wire that project policy into the `dev` and `uat` Cilium overlays after the
-basic deployment works. That sequencing matters: first prove the Kubernetes
-object path, then add runtime policy and use Hubble to inspect the traffic.
+`ingress` is the identity Cilium gives traffic that comes through its Gateway.
+
+Give the project directory a `kustomization.yaml` that lists the file, then add
+the directory to the `dev` and `uat` Cilium overlays. Both namespaces deny
+traffic by default, so the Deployment becomes ready without this policy but the
+route does not answer. Apply once without it to see the drops in Hubble, then
+add it.
 
 ### Apply And Inspect
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 900 apply AUTO_APPROVE=1
 
 kubectl -n dev get deploy,svc,sa | rg hello-platform
@@ -326,11 +330,11 @@ kubectl -n gateway-routes get httproute | rg hello-platform
 kubectl -n dev describe deploy hello-platform
 ```
 
-Then test the route:
+Then test the route, once the policy is in place:
 
 ```bash
-curl -kI https://hello-platform.dev.127.0.0.1.sslip.io
-curl -kI https://hello-platform.uat.127.0.0.1.sslip.io
+curl -k https://hello-platform.dev.127.0.0.1.sslip.io
+curl -k https://hello-platform.uat.127.0.0.1.sslip.io
 ```
 
 ### Acceptance Checks
@@ -341,8 +345,8 @@ kubectl -n uat get deploy,svc,sa | rg hello-platform
 kubectl -n gateway-routes get httproute hello-platform-dev
 kubectl -n gateway-routes get httproute hello-platform-uat
 kubectl -n dev get ciliumnetworkpolicy | rg hello-platform
-curl -kI https://hello-platform.dev.127.0.0.1.sslip.io
-curl -kI https://hello-platform.uat.127.0.0.1.sslip.io
+curl -k https://hello-platform.dev.127.0.0.1.sslip.io
+curl -k https://hello-platform.uat.127.0.0.1.sslip.io
 ```
 
 The learning outcome is not "the app runs." The outcome is that a learner can

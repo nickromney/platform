@@ -219,6 +219,11 @@ is_serial_only() {
   printf '%s\n' "${SERIAL_ONLY_FILES}" | grep -qxF "$1"
 }
 
+# Bash reads ~/.bashrc for a plain `bash -c` when its stdin is a socket, which
+# is what some terminals and agents hand down. A test then sees the output of
+# the caller's own startup files, so no test inherits the caller's stdin.
+exec </dev/null
+
 if [[ "${resolved_jobs}" -le 1 ]]; then
   echo "INFO running ${#bats_files[@]} Bats file(s) serially"
   exec "${BATS_BIN}" "${bats_files[@]}"

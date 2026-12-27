@@ -26,7 +26,10 @@ fi
 #                expect_failures -- the module's input contract, and the only
 #                place it is enforced. 42.3s / 16 runs.
 #   smoke        the module still plans at all. 1.0s / 1 run.
-# Together 43s, +6% on the gate. Everything else is behavioural depth that an
+#   effective_toggles
+#                what the module tells the sync scripts is installed. A wrong
+#                value makes the next sync remove a running component. 14s / 11 runs.
+# Together about 57s. Everything else is behavioural depth that an
 # unrelated edit is unlikely to break, and is covered by the full tier.
 #
 # Membership is asserted complete by tests/opentofu-tier.bats: every tracked
@@ -35,6 +38,7 @@ fi
 FAST_TIER=(
   tests/validations.tftest.hcl
   tests/smoke.tftest.hcl
+  tests/effective_toggles.tftest.hcl
 )
 # shellcheck disable=SC2034  # read by tests/opentofu-tier.bats, not by this script
 FULL_ONLY_TIER=(

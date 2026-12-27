@@ -25,11 +25,12 @@ local service owns the same port, the target preflight should fail before a
 costly apply.
 
 ```bash
-make -C kubernetes/kind 900 apply DRY_RUN=1
+make -C kubernetes/kind check-kind-host-ports
 make status
 ```
 
-Stop the conflicting stack or override the relevant tfvars intentionally.
+A running minimal cluster also holds `127.0.0.1:443`. Stop the conflicting stack
+or override the relevant tfvars intentionally.
 
 ## Wrong Cluster Context
 
@@ -38,12 +39,12 @@ you think it does before running raw `kubectl` commands.
 
 ```bash
 kubectl config current-context
-ls ~/.kube/*kind* ~/.kube/*lima* ~/.kube/*lima* 2>/dev/null
+ls ~/.kube/*kind* ~/.kube/*lima* 2>/dev/null
 ```
 
 ## SSO Does Not Recover
 
-Stage `900` configures API server OIDC trust for k3s-backed targets. Use the
+Stage `900` configures API server OIDC trust on both runtimes. Use the
 explicit recovery drills when you are testing that path.
 
 ```bash
@@ -60,6 +61,7 @@ make -C kubernetes/lima check-sso-e2e
 
 ## Related Pages
 
+- [Run and maintain minimal](./minimal)
 - [Health and URLs](./health-and-urls)
 - [Identity and access](../concepts/identity-and-access)
 - [Commands](../reference/commands)

@@ -22,12 +22,168 @@ setup() {
   [ "${status}" -eq 0 ]
 }
 
-@test "docs site treats app-of-apps as optional, not the default" {
-  run grep -R "app-of-apps" "${DOCS_CONTENT}"
+@test "docs site describes app-of-apps as each runtime sets it" {
+  run grep -E '^enable_app_of_apps[[:space:]]*=[[:space:]]*true' "${REPO_ROOT}/kubernetes/kind/stages/900-sso.tfvars"
+  [ "${status}" -eq 0 ]
+  run grep -E '^enable_app_of_apps[[:space:]]*=[[:space:]]*false' "${REPO_ROOT}/kubernetes/lima/stages/900-sso.tfvars"
   [ "${status}" -eq 0 ]
 
-  run grep -R "app-of-apps.*default" "${DOCS_CONTENT}"
+  # Pages that explain the switch must name both runtimes.
+  local page
+  for page in journeys/argocd-gitops.mdx reference/contracts.mdx; do
+    run grep -q "On Kind\|on Kind" "${DOCS_CONTENT}/${page}"
+    [ "${status}" -eq 0 ]
+    run grep -q "On Lima\|on Lima" "${DOCS_CONTENT}/${page}"
+    [ "${status}" -eq 0 ]
+  done
+
+  run grep -R "enable_app_of_apps = false" "${DOCS_CONTENT}"
   [ "${status}" -ne 0 ]
+}
+
+@test "docs site names only repo paths, targets, links, and pins that exist" {
+  run node "${REPO_ROOT}/sites/docs/scripts/check-repo-references.mjs"
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  # A run that checked nothing is silent.
+  [[ "${output}" == *"repo references are current in "* ]]
+}
+
+# docs_check_copy: a clone of the repo with the checker as it is here, which may
+# not be committed yet. Prints the clone.
+docs_check_copy() {
+  local site="${BATS_TEST_TMPDIR}/repo"
+  git clone --quiet --no-hardlinks --shared "${REPO_ROOT}" "${site}"
+  cp "${REPO_ROOT}"/sites/docs/scripts/* "${site}/sites/docs/scripts/"
+  cp -R "${REPO_ROOT}/sites/docs/content" "${site}/sites/docs/"
+  cp "${REPO_ROOT}/pyproject.toml" "${REPO_ROOT}/uv.lock" "${site}/"
+  # The packages are the ones this run already has.
+  printf '%s\n' "${site}"
+}
+
+# expect_reports TEXT...: the check fails and says each TEXT.
+expect_reports() {
+  UV_PROJECT_ENVIRONMENT="${REPO_ROOT}/.venv" run node "${site}/sites/docs/scripts/check-repo-references.mjs"
+  [ "${status}" -ne 0 ]
+  local expected
+  for expected in "$@"; do
+    [[ "${output}" == *"${expected}"* ]] || { echo "missing: ${expected}"; echo "${output}"; return 1; }
+  done
+}
+
+@test "the docs reference check reports each kind of mistake" {
+  local site
+  site="$(docs_check_copy)"
+  cat >>"${site}/sites/docs/content/operations/footguns.mdx" <<'PAGE'
+
+See `sd-wan/lima/README.md`, `sd-wan/`, and `gone-script.sh`.
+Argo CD 3.6.1 runs here.
+Run `scripts/audit-docker-builds.sh --execute --gone-flag`.
+Stage `951` listens on port `4999`, at https://gone.admin.127.0.0.1.sslip.io.
+See https://argocd.admin.127.0.0.1.sslip.io:9443 and gone-svc.argocd.svc.cluster.local:80.
+
+```bash
+scripts/audit-docker-builds.sh
+kubectl get cm x -o jsonpath='{.data.config\\.json}'
+go run ./tools/platform-tui/cmd/platform-tui
+```
+
+<<<<<<< HEAD
+PAGE
+
+  expect_reports \
+    "path is not in the repo: sd-wan/lima/README.md" \
+    "nothing in the repo is named sd-wan" \
+    "nothing in the repo is named gone-script.sh" \
+    "argocd is not pinned to 3.6.1" \
+    "scripts/audit-docker-builds.sh has no --gone-flag" \
+    "there is no stage 951" \
+    "nothing this page describes uses port 4999" \
+    "the platform has no host gone.admin" \
+    "argocd.admin does not answer on port 9443" \
+    "nothing in the repo uses gone-svc.argocd.svc.cluster.local:80" \
+    "scripts/audit-docker-builds.sh only previews without --execute" \
+    "a doubled backslash in a jsonpath matches nothing" \
+    "go run needs a go.mod" \
+    "conflict marker"
+}
+
+@test "the docs reference check finds a wrong command however the page writes it" {
+  local site
+  site="$(docs_check_copy)"
+  cat >>"${site}/sites/docs/content/tutorials/lima-walkthrough.mdx" <<'PAGE'
+
+```console
+$ make -C kubernetes/lima gone-prompt
+```
+
+~~~bash
+sudo make -C kubernetes/lima gone-tilde-sudo
+time make -C kubernetes/lima gone-time
+if true; then make -C kubernetes/lima gone-then; fi
+bash -c 'make -C kubernetes/lima gone-inner'
+result="$(make -C kubernetes/lima gone-substitution)"
+make -C kubernetes/lima \
+  gone-continued
+(cd kubernetes/lima && make gone-subshell)
+pushd kubernetes/lima && make gone-pushd; popd
+make -C kubernetes/lima gone-popd
+find . -name x -exec make -C kubernetes/lima gone-exec \;
+export KIND_PRELOAD_IMAGES_MODE=on
+f() { make --directory=kubernetes/lima gone-function; }
+eval "make --directory=kubernetes/lima gone-eval"
+make -C kubernetes/lima status # or make -C kubernetes/lima gone-comment
+$REPO_ROOT/scripts/gone-variable.sh
+make -C kubernetes/lima apply STAGE=950
+TG_GONE=1 make -C kubernetes/lima 900 plan
+make -C kubernetes/lima 900 apply KIND_WORKER_COUNT=1
+~~~
+
+```
+make -C kubernetes/lima gone-untagged
+```
+
+Indented:
+
+    make -C kubernetes/lima gone-indented
+
+- In a list:
+
+  ```bash
+  make -C kubernetes/lima gone-list
+  ```
+
+Set `KIND_WORKER_COUNT=1`, or run `make -C kubernetes/lima gone-inline`.
+Without code marks, make -C kubernetes/lima gone-prose is still a command.
+<Command run="make -C kubernetes/lima gone-attribute" />
+Stages from 100 to 960 use port number 4777.
+PAGE
+
+  local goal
+  local -a expected=()
+  for goal in prompt tilde-sudo time then inner substitution continued subshell pushd popd exec function eval comment attribute prose untagged indented list inline; do
+    expected+=("no target \"gone-${goal}\" in kubernetes/lima/Makefile")
+  done
+  expect_reports "${expected[@]}" \
+    'path is not in the repo: $REPO_ROOT/scripts/gone-variable.sh' \
+    "there is no stage 950" \
+    "kubernetes/lima/Makefile does not read TG_GONE" \
+    "kubernetes/lima/Makefile does not read KIND_WORKER_COUNT" \
+    "there is no stage 960" \
+    "nothing this page describes uses port 4777" \
+    "KIND_PRELOAD_IMAGES_MODE is read by" \
+    "KIND_WORKER_COUNT is read by"
+}
+
+@test "docs site passes its reference rule tests and TypeScript version guard" {
+  cd "${REPO_ROOT}/sites/docs"
+  run node --test tests/repo-references.test.mjs tests/toolchain.test.mjs
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+}
+
+@test "docs site passes its diagram and navigation integrity check" {
+  cd "${REPO_ROOT}/sites/docs"
+  run node scripts/check-docs-integrity.mjs
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
 }
 
 @test "docs site has no references to removed generated media" {
@@ -351,4 +507,43 @@ PY
   [[ "${output}" == *"GitOps Gotchas"* ]]
   [[ "${output}" == *"Route And Auth Gotchas"* ]]
   [[ "${output}" == *"Docs Gotchas"* ]]
+}
+
+@test "docs pages pass the site's own content lint" {
+  # Part of make -C sites/docs test, which no gate runs: it installs packages.
+  command -v node >/dev/null || skip "node is not installed"
+  cd "${REPO_ROOT}/sites/docs"
+  run node scripts/content-lint.mjs
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+}
+
+@test "the diagram check ignores how D2 spells its version, but not a change" {
+  command -v node >/dev/null || skip "node is not installed"
+  local site="${BATS_TEST_TMPDIR}/site" bin="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${site}/diagrams/d2" "${site}/public" "${bin}"
+  printf '# @light public/a-light.svg\n# @dark public/a-dark.svg\n# @layout elk\n# @pad 64\nx\n' >"${site}/diagrams/d2/a.d2"
+  cat >"${bin}/d2" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in
+  version) echo "${FAKE_D2_VERSION}" ;;
+  validate) ;;
+  *) printf '<svg data-d2-version="%s">%s</svg>\n' "${FAKE_D2_VERSION}" "${FAKE_D2_BODY}" ;;
+esac
+STUB
+  chmod +x "${bin}/d2"
+  export PATH="${bin}:${PATH}" FAKE_D2_VERSION=0.7.1 FAKE_D2_BODY=drawing
+  local script="${REPO_ROOT}/sites/docs/scripts/generate-d2-diagrams.mjs"
+  cd "${site}"
+  node "${script}"
+
+  FAKE_D2_VERSION=v0.7.1 run node "${script}" --check
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+
+  FAKE_D2_BODY=other run node "${script}" --check
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"public/a-light.svg is stale"* ]]
+
+  FAKE_D2_VERSION=0.12.0 FAKE_D2_BODY=other run node "${script}" --check
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"D2 0.7.1 is required and 0.12.0 was found"* ]]
 }

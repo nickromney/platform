@@ -11,9 +11,9 @@ target. Choose Kind unless the Lima VM boundary is the behaviour under test.
 <ThemeImage
   lightSrc="/diagrams/runtime-variants.svg"
   darkSrc="/diagrams/runtime-variants-dark.svg"
-  alt="Kind and Lima feed the same stage 200 to 900 platform model while changing the host runtime underneath"
-  width={1810}
-  height={322}
+  alt="Kind and Lima feed the same stage 100 to 900 platform model while changing the host runtime underneath"
+  width={830}
+  height={628}
 />
 
 | Runtime | Use when | Stage-100 behaviour |
@@ -21,13 +21,9 @@ target. Choose Kind unless the Lima VM boundary is the behaviour under test.
 | Kind | You want the reference local platform path. | Creates a Docker-backed kind cluster. |
 | Lima | You are validating the VM-backed k3s path on demand. | Starts Lima VM(s), installs k3s, writes kubeconfig. |
 
-<ThemeImage
-  lightSrc="/diagrams/generated/concepts-local-runtimes-1-light.svg"
-  darkSrc="/diagrams/generated/concepts-local-runtimes-1-dark.svg"
-  alt="Local Runtimes diagram"
-  width={760}
-  height={266}
-/>
+The [minimal cluster](./minimal) is a third local cluster, built with kind but
+outside this ladder. It is called `platform-min` and keeps its own kubeconfig.
+It also binds `127.0.0.1:443`, so stop one before you start the other.
 
 ## Kind
 
@@ -59,5 +55,6 @@ make -C kubernetes/lima 900 apply AUTO_APPROVE=1
 
 ## Related Pages
 
+- [Minimal and full](./minimal)
 - [Reset and cleanup](../operations/reset-and-cleanup)
 - [Commands](../reference/commands)

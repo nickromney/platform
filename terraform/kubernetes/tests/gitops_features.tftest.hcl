@@ -1,3 +1,22 @@
+# SSO reads the nodes of whatever cluster the kubeconfig points at. Stubbed, so
+# these plans need no cluster and one failed lookup cannot skip the runs after it.
+override_data {
+  target = data.kubernetes_nodes.platform_gateway_alias
+  values = {
+    nodes = [{
+      metadata = []
+      spec     = []
+      status = [{
+        addresses   = [{ type = "InternalIP", address = "172.18.0.2" }]
+        allocatable = {}
+        capacity    = {}
+        conditions  = []
+        node_info   = []
+      }]
+    }]
+  }
+}
+
 variables {
   gitea_admin_pwd       = "test-admin-password"
   gitea_member_user_pwd = "test-member-password"
@@ -212,6 +231,16 @@ run "gateway_tls_enabled" {
   assert {
     condition     = length(kubectl_manifest.argocd_app_cert_manager) == 1
     error_message = "Expected kubectl_manifest.argocd_app_cert_manager to exist when enable_gateway_tls=true"
+  }
+
+  assert {
+    condition     = contains(local.argocd_gitops_repo_app_names, "cert-manager")
+    error_message = "Expected the Argo refresh list to name cert-manager when enable_gateway_tls installs it"
+  }
+
+  assert {
+    condition     = local.policies_repo_render_contract.enable_cert_manager
+    error_message = "Expected the render contract to keep the cert-manager child app when enable_gateway_tls=true"
   }
 
   assert {

@@ -1,0 +1,156 @@
+{
+  "schema_version": 1,
+  "about": [
+    "When each image of the preload lists is used. preload-images.sh leaves out the images the configuration does not use.",
+    "repositories are full names without a tag. An image that no rule covers is always used.",
+    "any_of is a list of alternatives, as in component-rules.json. A name is a component of that file, or a Terraform variable.",
+    "A bare variable has to be true. NAME=VALUE has to have that value.",
+    "cluster.tf hands every variable named here to the script. tests/preload-image-rules.bats checks that, and that every listed image has a rule."
+  ],
+  "rules": [
+    {
+      "why": "Cilium is the cluster network.",
+      "repositories": ["quay.io/cilium/cilium", "quay.io/cilium/operator-generic"],
+      "any_of": [["cni_provider=cilium"]]
+    },
+    {
+      "why": "Hubble shows Cilium's flows.",
+      "repositories": ["quay.io/cilium/hubble-relay", "quay.io/cilium/hubble-ui", "quay.io/cilium/hubble-ui-backend"],
+      "any_of": [["cni_provider=cilium", "enable_hubble"]]
+    },
+    {
+      "why": "Argo CD, hardened build.",
+      "repositories": ["dhi.io/argocd"],
+      "any_of": [["enable_argocd", "prefer_hardened_component_images"]]
+    },
+    {
+      "why": "Argo CD, the project's own build.",
+      "repositories": ["quay.io/argoproj/argocd"],
+      "any_of": [["enable_argocd", "prefer_hardened_component_images=false"]]
+    },
+    {
+      "why": "Argo CD and the sign-in proxy each keep a Redis.",
+      "repositories": ["ecr-public.aws.com/docker/library/redis"],
+      "any_of": [["enable_argocd"], ["enable_sso"]]
+    },
+    {
+      "why": "Gitea.",
+      "repositories": ["docker.gitea.com/gitea"],
+      "any_of": [["enable_gitea"]]
+    },
+    {
+      "why": "Kyverno.",
+      "repositories": [
+        "dhi.io/kyverno",
+        "dhi.io/kyverno-init",
+        "dhi.io/kyverno-background-controller",
+        "dhi.io/kyverno-cleanup-controller",
+        "dhi.io/kyverno-reports-controller",
+        "ghcr.io/kyverno/readiness-checker"
+      ],
+      "any_of": [["enable_policies"]]
+    },
+    {
+      "why": "cert-manager.",
+      "repositories": [
+        "quay.io/jetstack/cert-manager-controller",
+        "quay.io/jetstack/cert-manager-webhook",
+        "quay.io/jetstack/cert-manager-cainjector",
+        "quay.io/jetstack/cert-manager-startupapicheck"
+      ],
+      "any_of": [["cert_manager"]]
+    },
+    {
+      "why": "Prometheus and its exporters.",
+      "repositories": [
+        "quay.io/prometheus/prometheus",
+        "dhi.io/prometheus-config-reloader",
+        "dhi.io/kube-state-metrics",
+        "dhi.io/node-exporter"
+      ],
+      "any_of": [["enable_prometheus"]]
+    },
+    {
+      "why": "Alertmanager is part of the Prometheus chart.",
+      "repositories": ["dhi.io/alertmanager"],
+      "any_of": [["enable_prometheus", "enable_alertmanager"]]
+    },
+    {
+      "why": "VictoriaLogs.",
+      "repositories": ["docker.io/victoriametrics/victoria-logs"],
+      "any_of": [["enable_victoria_logs"]]
+    },
+    {
+      "why": "Grafana, and the base of the Grafana image built here.",
+      "repositories": ["docker.io/grafana/grafana", "quay.io/kiwigrid/k8s-sidecar"],
+      "any_of": [["enable_grafana"]]
+    },
+    {
+      "why": "Headlamp, and the container that prepares its plugins.",
+      "repositories": ["ghcr.io/headlamp-k8s/headlamp", "docker.io/library/node"],
+      "any_of": [["enable_headlamp"]]
+    },
+    {
+      "why": "Metrics Server.",
+      "repositories": ["registry.k8s.io/metrics-server/metrics-server"],
+      "any_of": [["enable_metrics_server"]]
+    },
+    {
+      "why": "External Secrets Operator.",
+      "repositories": ["ghcr.io/external-secrets/external-secrets"],
+      "any_of": [["enable_external_secrets"]]
+    },
+    {
+      "why": "Argo Rollouts.",
+      "repositories": ["quay.io/argoproj/argo-rollouts"],
+      "any_of": [["enable_progressive_delivery"]]
+    },
+    {
+      "why": "Sign-in, and the browser that tests it.",
+      "repositories": [
+        "quay.io/keycloak/keycloak",
+        "docker.io/postgres",
+        "dhi.io/oauth2-proxy",
+        "mcr.microsoft.com/playwright"
+      ],
+      "any_of": [["enable_sso"]]
+    },
+    {
+      "why": "The gateway collector and the node agent run the same collector image.",
+      "repositories": ["docker.io/otel/opentelemetry-collector-contrib"],
+      "any_of": [["observability"]]
+    },
+    {
+      "why": "The Gitea Actions runner, and what its builds start from.",
+      "repositories": [
+        "docker.io/library/docker",
+        "docker.io/gitea/act_runner",
+        "docker.io/kindest/node",
+        "dhi.io/golang",
+        "dhi.io/node"
+      ],
+      "any_of": [["enable_actions_runner"]]
+    },
+    {
+      "why": "The base of every Go app image built here.",
+      "repositories": ["dhi.io/static"],
+      "any_of": [
+        ["enable_app_repo_sentiment"],
+        ["enable_app_repo_subnetcalc"],
+        ["apim_simulator"],
+        ["mcp"],
+        ["enable_sso"]
+      ]
+    },
+    {
+      "why": "The router in front of each demo app.",
+      "repositories": ["dhi.io/nginx"],
+      "any_of": [["enable_app_repo_sentiment"], ["enable_app_repo_subnetcalc"]]
+    },
+    {
+      "why": "The probe pod of check-security.sh and triage-sso.sh.",
+      "repositories": ["docker.io/curlimages/curl"],
+      "any_of": [["enable_policies"], ["enable_sso"]]
+    }
+  ]
+}

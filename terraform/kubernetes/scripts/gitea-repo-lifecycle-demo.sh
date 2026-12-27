@@ -9,6 +9,14 @@ REPO_NAME="${REPO_NAME:-chatgpt-sim}"
 
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/scripts/platform-env.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/gitea-repo-lib.sh"
+platform_load_env
+
+GITEA_ADMIN_USERNAME="${GITEA_ADMIN_USERNAME:-gitea-admin}"
+GITEA_ADMIN_PWD="${GITEA_ADMIN_PWD:-${PLATFORM_ADMIN_PASSWORD:-}}"
 
 fail() { echo "FAIL $*" >&2; exit 1; }
 ok() { echo "OK   $*"; }
@@ -19,6 +27,8 @@ Usage: @SCRIPT_NAME@ [--repo NAME]
 
 Demonstrates the local internal-Git lifecycle: check whether a repo exists,
 show the create path, and print clone/promotion commands for GitOps use.
+The repos are private, so it signs in as GITEA_ADMIN_USERNAME (default:
+gitea-admin) with GITEA_ADMIN_PWD (default: PLATFORM_ADMIN_PASSWORD).
 EOF
   printf '\n%s\n' "$(shell_cli_standard_options)"
 }
@@ -43,9 +53,11 @@ done
 shell_cli_maybe_execute_or_preview_summary usage "would inspect the Gitea repo lifecycle for ${GITEA_OWNER}/${REPO_NAME}"
 
 command -v curl >/dev/null 2>&1 || fail "curl not found in PATH"
+[[ -n "${GITEA_ADMIN_PWD}" ]] || fail "GITEA_ADMIN_PWD or PLATFORM_ADMIN_PASSWORD must be set"
 
 api_url="${GITEA_URL%/}/api/v1/repos/${GITEA_OWNER}/${REPO_NAME}"
-code="$(curl -sS -o /dev/null -w '%{http_code}' "${api_url}" || true)"
+code="$(curl_config_user "${GITEA_ADMIN_USERNAME}" "${GITEA_ADMIN_PWD}" |
+  curl -sS -K - -o /dev/null -w '%{http_code}' "${api_url}" || true)"
 
 case "${code}" in
   200)

@@ -2,7 +2,7 @@
 # Generate local development PKI for TLS 1.3 compose experiment
 # Uses step CLI (same toolchain as platforms/lima)
 #
-# Usage: ./gen-certs.sh
+# Usage: ./gen-certs.sh --execute, or make -C apps/sentiment certs
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

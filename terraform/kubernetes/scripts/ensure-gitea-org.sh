@@ -53,11 +53,6 @@ GITEA_WAIT_MAX_SECONDS="${GITEA_WAIT_MAX_SECONDS:-600}"
 source "${SCRIPT_DIR}/gitea-local-access.sh"
 trap 'gitea_local_access_cleanup || true' EXIT
 
-wait_for_gitea() {
-  gitea_wait_until_reachable "${GITEA_WAIT_MAX_SECONDS}" ||
-    fail "Gitea API not reachable at ${GITEA_HTTP_BASE} after ${GITEA_WAIT_MAX_SECONDS}s"
-}
-
 gitea_local_access_setup http
 : "${GITEA_HTTP_BASE:?GITEA_HTTP_BASE is required after local access setup}"
 

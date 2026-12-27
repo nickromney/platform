@@ -14,22 +14,24 @@ seeding, and the source that Argo CD reads.
   darkSrc="/diagrams/generated/journeys-gitea-version-control-1-dark.svg"
   alt="Gitea journey from admin bootstrap through org creation, repo seeding, deploy keys, package registry, runner, and Argo CD read access"
   priority
-  width={1300}
-  height={760}
+  width={1640}
+  height={602}
 />
 
 ## Run
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 500 apply AUTO_APPROVE=1
 kubectl -n gitea get deploy,svc,secret
 ```
 
-At stage `700`, the platform also seeds app repos and enables the local runner:
+At stage `700`, the platform also seeds app repos. The stage file enables the
+local runner too, but Kind's default `KIND_IMAGE_DISTRIBUTION_MODE=registry` turns
+it off, because images are then built on the host. Choose the `load` mode to see
+the runner work:
 
 ```bash
-make -C kubernetes/kind 700 apply AUTO_APPROVE=1
+make -C kubernetes/kind 700 apply AUTO_APPROVE=1 KIND_IMAGE_DISTRIBUTION_MODE=load
 kubectl -n gitea-runner get deploy,pods
 ```
 
@@ -71,9 +73,11 @@ enable_app_repo_sentiment  = true
 ## Try One Change
 
 After stage `700`, clone a seeded app repo from local Gitea, make a harmless
-documentation change, and inspect the remote:
+documentation change, and inspect the remote. The repos are private, and each
+accepts the deploy key that Terraform created for it:
 
 ```bash
+export GIT_SSH_COMMAND="ssh -i $PWD/terraform/kubernetes/.run/kind/app-sentiment.id_ed25519 -o IdentitiesOnly=yes"
 git clone ssh://git@127.0.0.1:30022/platform/sentiment.git /tmp/platform-sentiment
 cd /tmp/platform-sentiment
 git remote -v
@@ -81,7 +85,7 @@ git log --oneline -5
 ```
 
 If SSH access is not active for your runtime, use the runtime's documented
-port-forward path from the Lima walkthroughs.
+port-forward path from the [Lima walkthrough](../tutorials/lima-walkthrough).
 
 <Callout type="warning">
   Gitea is local infrastructure in this platform. Use it to learn GitOps and
@@ -92,20 +96,23 @@ port-forward path from the Lima walkthroughs.
 
 | Artifact | Purpose |
 | --- | --- |
-| [`terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh) | Dry-run or execute a local repo lifecycle demo. |
+| [`terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh) | Checks whether a repo exists and prints its clone URLs and the promotion flow. |
 | [`kubernetes/kind/Makefile`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/Makefile) | Exposes `make -C kubernetes/kind gitea-repo-lifecycle-demo`. |
 
-Run the dry-run path first:
+Run the dry-run path first. The real run signs in to Gitea with
+`PLATFORM_ADMIN_PASSWORD` from `.env`:
 
 ```bash
 make -C kubernetes/kind gitea-repo-lifecycle-demo DRY_RUN=1
+make -C kubernetes/kind gitea-repo-lifecycle-demo REPO_NAME=sentiment
 ```
 
 ### Acceptance Checks
 
+In the shell where you set `GIT_SSH_COMMAND`:
+
 ```bash
-curl -s http://127.0.0.1:30090/api/v1/repos/platform/hello-platform
-git ls-remote ssh://git@127.0.0.1:30022/platform/hello-platform.git
+git ls-remote ssh://git@127.0.0.1:30022/platform/sentiment.git
 kubectl -n gitea get pvc
 ```
 

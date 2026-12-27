@@ -313,7 +313,7 @@ run "external_platform_images_accepts_idp_refs" {
     host_local_registry_host        = "host.docker.internal:5002"
     prefer_external_platform_images = true
     external_platform_image_refs = {
-      grafana        = "host.docker.internal:5002/platform/grafana-victorialogs:12.3.1-v0.31.0"
+      grafana        = "host.docker.internal:5002/platform/grafana-victorialogs:12.4.18-v0.36.1"
       "idp-core"     = "host.docker.internal:5002/platform/idp-core:0.1.0"
       "platform-mcp" = "host.docker.internal:5002/platform/platform-mcp:0.1.0"
     }

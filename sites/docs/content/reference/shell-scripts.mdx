@@ -17,8 +17,8 @@ on the host running the command.
   lightSrc="/diagrams/generated/reference-shell-scripts-1-light.svg"
   darkSrc="/diagrams/generated/reference-shell-scripts-1-dark.svg"
   alt="Shell Scripts diagram"
-  width={1810}
-  height={266}
+  width={1010}
+  height={738}
 />
 
 ## Shared Style
@@ -101,6 +101,9 @@ Bash 3.2-compatible Bash.
   browser validation are better as explicit shell targets.
 </Callout>
 
+The tables below cover the scripts an operator is likely to meet, not every
+helper.
+
 ## Root Script Library
 
 | Script | Role |
@@ -119,28 +122,34 @@ Bash 3.2-compatible Bash.
 | [`scripts/audit-docker-builds.sh`](https://github.com/nickromney/platform/blob/main/scripts/audit-docker-builds.sh) | Builds selected Docker targets, captures logs, image sizes, and warnings. |
 | [`scripts/audit-shell-scripts.sh`](https://github.com/nickromney/platform/blob/main/scripts/audit-shell-scripts.sh) | Shell audit pass over repo scripts. |
 | [`scripts/check-bash32-compat.sh`](https://github.com/nickromney/platform/blob/main/scripts/check-bash32-compat.sh) | Checks Bash 3.2 compatibility for macOS portability. |
-| [`scripts/check-version.sh`](https://github.com/nickromney/platform/blob/main/scripts/check-version.sh) | Repo-level version and dependency guardrail. |
+| [`scripts/check-repo-version.sh`](https://github.com/nickromney/platform/blob/main/scripts/check-repo-version.sh) | Repo-level version and dependency guardrail. |
 | [`scripts/compose-backend.sh`](https://github.com/nickromney/platform/blob/main/scripts/compose-backend.sh) | Selects a supported Compose backend. |
 | [`scripts/fmt-hcl.sh`](https://github.com/nickromney/platform/blob/main/scripts/fmt-hcl.sh) | Formats HCL. |
 | [`scripts/fmt-markdown.sh`](https://github.com/nickromney/platform/blob/main/scripts/fmt-markdown.sh) | Applies tracked Markdown formatting. |
 | [`scripts/install-tool-hints.sh`](https://github.com/nickromney/platform/blob/main/scripts/install-tool-hints.sh) | Prints install guidance for missing tools. |
+| [`scripts/init-env.sh`](https://github.com/nickromney/platform/blob/main/scripts/init-env.sh) | Writes `.env` and generates missing local credentials. |
 | [`scripts/lint-markdown.sh`](https://github.com/nickromney/platform/blob/main/scripts/lint-markdown.sh) | Markdown lint entrypoint. |
 | [`scripts/lint-yaml.sh`](https://github.com/nickromney/platform/blob/main/scripts/lint-yaml.sh) | YAML lint entrypoint. |
-| [`scripts/platform-status.sh`](https://github.com/nickromney/platform/blob/main/scripts/platform-status.sh) | Reports local runtime status across Kind, Lima, Lima, and related stacks. |
+| [`scripts/platform-status.sh`](https://github.com/nickromney/platform/blob/main/scripts/platform-status.sh) | Reports local runtime status across Kind, Lima, and related stacks. |
+| [`scripts/platform-workflow.sh`](https://github.com/nickromney/platform/blob/main/scripts/platform-workflow.sh) | Builds, previews, and runs a stage command from operator intent. |
+| [`scripts/platform-workflow-ui.sh`](https://github.com/nickromney/platform/blob/main/scripts/platform-workflow-ui.sh) | Serves the browser workflow console. |
+| [`scripts/platform-inventory.sh`](https://github.com/nickromney/platform/blob/main/scripts/platform-inventory.sh) | Read-only deployment inventory for the guided interfaces. |
 | [`scripts/release_tag.sh`](https://github.com/nickromney/platform/blob/main/scripts/release_tag.sh) | Annotated release tag workflow. |
 | [`scripts/release.sh`](https://github.com/nickromney/platform/blob/main/scripts/release.sh) | Release commit workflow. |
 | [`scripts/reset-local-state.sh`](https://github.com/nickromney/platform/blob/main/scripts/reset-local-state.sh) | Cleans repo-generated local state and optional host caches. |
+| [`scripts/run-ci-linux.sh`](https://github.com/nickromney/platform/blob/main/scripts/run-ci-linux.sh) | Runs `make test-ci` inside the devcontainer. |
 | [`scripts/sonar-scan.sh`](https://github.com/nickromney/platform/blob/main/scripts/sonar-scan.sh) | Runs SonarQube scan against a local repo. |
 | [`scripts/suggest-make-goal.sh`](https://github.com/nickromney/platform/blob/main/scripts/suggest-make-goal.sh) | Suggests likely Make goals when a user mistypes a target. |
 | [`scripts/trivy-common.sh`](https://github.com/nickromney/platform/blob/main/scripts/trivy-common.sh) | Shared Trivy helper functions. |
 | [`scripts/trivy-run.sh`](https://github.com/nickromney/platform/blob/main/scripts/trivy-run.sh) | Thin Trivy runner wrapper. |
 | [`scripts/trivy-scan-apps.sh`](https://github.com/nickromney/platform/blob/main/scripts/trivy-scan-apps.sh) | Scans app source trees and canonical workload images. |
+| [`scripts/update-versions.sh`](https://github.com/nickromney/platform/blob/main/scripts/update-versions.sh) | Reports eligible version bumps across the repo; `--apply` with `--execute` writes them. |
 | [`scripts/validate-cilium-policies.sh`](https://github.com/nickromney/platform/blob/main/scripts/validate-cilium-policies.sh) | Static or live Cilium policy validation. |
 | [`scripts/validate-kyverno-policies.sh`](https://github.com/nickromney/platform/blob/main/scripts/validate-kyverno-policies.sh) | Static or live Kyverno policy validation. |
 
 ## Kubernetes Shared Scripts
 
-These scripts sit under `kubernetes/scripts/` and are reused by Kind, Lima, and
+These scripts sit under `kubernetes/scripts/` and are reused by the Kind and
 Lima Makefiles.
 
 | Script | Role |
@@ -152,7 +161,6 @@ Lima Makefiles.
 | [`build-tfvar-args.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/build-tfvar-args.sh) | Builds Terragrunt/OpenTofu `-var-file` arguments for target and stage files. |
 | [`check-kind-stopped.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/check-kind-stopped.sh) | Ensures Kind is stopped before a conflicting target runs. |
 | [`check-lima-stopped.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/check-lima-stopped.sh) | Ensures Lima is stopped before a conflicting target runs. |
-| [`check-lima-stopped.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/check-lima-stopped.sh) | Ensures Lima is stopped before a conflicting target runs. |
 | [`check-stack-prereqs.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/check-stack-prereqs.sh) | Shared Kubernetes stack prerequisite checks. |
 | [`check-stage-monotonicity.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/check-stage-monotonicity.sh) | Verifies variant stage files are cumulative. |
 | [`check-target-host-ports.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/check-target-host-ports.sh) | Shared host port preflight logic. |
@@ -163,10 +171,13 @@ Lima Makefiles.
 | [`k3s-bootstrap-lib.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/k3s-bootstrap-lib.sh) | Shared host-side k3sup bootstrap helper functions. |
 | [`k3s-registries-lib.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/k3s-registries-lib.sh) | Renders k3s registry mirror payloads for local runtime bootstrap scripts. |
 | [`local-cache-lib.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/local-cache-lib.sh) | Shared local registry cache helpers for image builders. |
+| [`memory-report.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/memory-report.sh) | Reports memory pressure from Docker and Kubernetes. |
 | [`plan-local-image-helpers.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/plan-local-image-helpers.sh) | Plans stage-gated local image cache and build helper actions for Lima. |
 | [`reconcile-kubeconfig.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/reconcile-kubeconfig.sh) | Reconciles runtime split kubeconfigs with default kubeconfig policy. |
 | [`reset-kubeconfig-context.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/reset-kubeconfig-context.sh) | Removes or refreshes repo-owned kubeconfig contexts. |
 | [`resolve-tfvar-value.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/resolve-tfvar-value.sh) | Reads a value from target/stage tfvars for scripts. |
+| [`run-post-apply-verification.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/run-post-apply-verification.sh) | Runs the checks planned for after an apply. |
+| [`snapshot-tfstate.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/snapshot-tfstate.sh) | Snapshots or restores the local state file. |
 | [`ssh-tunnel-lib.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/ssh-tunnel-lib.sh) | Shared SSH tunnel lifecycle helpers for local runtime adapters. |
 | [`stage-ladder.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/stage-ladder.sh) | Stage ladder helper logic. |
 | [`stop-platform-runtimes.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/scripts/stop-platform-runtimes.sh) | Stops local platform runtimes. |
@@ -178,6 +189,7 @@ Lima Makefiles.
 | Script | Role |
 | --- | --- |
 | [`check-docker-registry-auth.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/scripts/check-docker-registry-auth.sh) | Checks local Docker registry auth assumptions. |
+| [`check-memory-preflight.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/scripts/check-memory-preflight.sh) | Fails early when the host or Docker has too little memory. |
 | [`delete-kind-cluster.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/scripts/delete-kind-cluster.sh) | Deletes the local kind cluster during reset. |
 | [`docker-prune-estimate.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/scripts/docker-prune-estimate.sh) | Estimates reclaimable Docker space. |
 | [`ensure-kind-kubeconfig.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/kind/scripts/ensure-kind-kubeconfig.sh) | Creates or repairs the split Kind kubeconfig. |
@@ -190,23 +202,11 @@ Lima Makefiles.
 | Script | Role |
 | --- | --- |
 | [`configure-k3s-apiserver-oidc.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/configure-k3s-apiserver-oidc.sh) | Configures k3s API server OIDC trust. |
+| [`ensure-k3s-api-tunnel.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/ensure-k3s-api-tunnel.sh) | Keeps the host SSH tunnel to the k3s API server. |
+| [`ensure-k3s-shared-port-tunnels.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/ensure-k3s-shared-port-tunnels.sh) | Keeps host SSH tunnels to the shared NodePorts. |
 | [`ensure-k3s-lima-vms.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/ensure-k3s-lima-vms.sh) | Ensures the Lima VM fleet exists and is running. |
 | [`exercise-k3s-oidc-recovery.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/exercise-k3s-oidc-recovery.sh) | Forces and verifies the k3s OIDC recovery path. |
 | [`kubernetes/lima/scripts/bootstrap-k3s-lima.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/bootstrap-k3s-lima.sh) | Bootstraps k3s into Lima VM(s). |
-
-## Lima Platform Scripts
-
-| Script | Role |
-| --- | --- |
-| [`bootstrap-k3s-lima.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/bootstrap-k3s-lima.sh) | Installs k3s in the Lima VM. |
-| [`check-vm-health.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/check-vm-health.sh) | Checks VM health, disk, and runtime assumptions. |
-| [`configure-k3s-apiserver-oidc.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/configure-k3s-apiserver-oidc.sh) | Configures k3s API server OIDC trust. |
-| [`delete-vm-best-effort.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/delete-vm-best-effort.sh) | Best-effort VM cleanup during reset. |
-| [`ensure-host-forwards.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/ensure-host-forwards.sh) | Sets up host forwards for stable localhost URLs. |
-| [`ensure-sbox-vm.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/ensure-sbox-vm.sh) | Ensures the selected Lima VM exists and matches sizing constraints. |
-| [`kubernetes/lima/scripts/start-daemon.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/start-daemon.sh) | Starts the local Lima daemon. |
-| [`stop-daemon.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/stop-daemon.sh) | Stops the local Lima daemon. |
-| [`wait-for-kubectl.sh`](https://github.com/nickromney/platform/blob/main/kubernetes/lima/scripts/wait-for-kubectl.sh) | Waits for the Lima kubeconfig/API path. |
 
 ## Terraform Platform Scripts
 
@@ -223,9 +223,10 @@ edges.
 | [`check-gateway-stack.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-gateway-stack.sh) | Gateway CRDs, controller, routes, and control-plane signals. |
 | [`check-gateway-urls.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-gateway-urls.sh) | Black-box gateway URL checks. |
 | [`check-provider-version.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-provider-version.sh) | Provider version guardrail. |
+| [`check-rbac.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-rbac.sh) | Checks the stage-900 RBAC model with `kubectl auth can-i`. |
 | [`check-security.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-security.sh) | Live security verifier for TLS, gateway, policy, and config integrity. |
 | [`check-sso.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-sso.sh) | SSO configuration and runtime checks. |
-| [`check-version.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-version.sh) | Terraform stack chart/image version audit. |
+| [`check-component-version.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/check-component-version.sh) | Terraform stack chart/image version audit. |
 | [`configure-kind-apiserver-oidc.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/configure-kind-apiserver-oidc.sh) | Applies Kind API server OIDC wiring. |
 | [`ensure-gitea-org.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/ensure-gitea-org.sh) | Ensures the configured Gitea org exists. |
 | [`ensure-kind-storage.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/ensure-kind-storage.sh) | Applies Kind storage manifests. |
@@ -235,14 +236,19 @@ edges.
 | [`fetch-mkcert-ca-cert.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/fetch-mkcert-ca-cert.sh) | Reads the local mkcert CA certificate. |
 | [`fetch-preload-image-set.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/fetch-preload-image-set.sh) | Resolves image lists for preload/cache flows. |
 | [`gitea-local-access.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-local-access.sh) | Opens narrow local or port-forward access to Gitea. |
+| [`gitea-repo-lib.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-repo-lib.sh) | Shared org, repo, and deploy key provisioning for the Gitea sync scripts. |
+| [`gitea-repo-lifecycle-demo.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/gitea-repo-lifecycle-demo.sh) | Checks a repo exists and prints clone and promotion commands. |
 | [`hubble-audit-cilium-policies.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/hubble-audit-cilium-policies.sh) | Audits Cilium policies against observations. |
 | [`hubble-capture-flows.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/hubble-capture-flows.sh) | Captures Hubble flow data. |
 | [`hubble-check-connection.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/hubble-check-connection.sh) | Checks Hubble connectivity. |
 | [`hubble-generate-cilium-policy.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/hubble-generate-cilium-policy.sh) | Generates candidate Cilium policies from observed flows. |
 | [`hubble-observe-cilium-policies.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/hubble-observe-cilium-policies.sh) | Observes flows for policy design. |
 | [`hubble-summarise-flows.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/hubble-summarise-flows.sh) | Summarises captured Hubble flows. |
+| [`idp-catalog.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/idp-catalog.sh) | Prints the IDP application catalog. |
+| [`idp-environment.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/idp-environment.sh) | Creates, deletes, or promotes a review environment request. |
 | [`kind-apiserver-oidc-lib.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/kind-apiserver-oidc-lib.sh) | Shared Kind OIDC helper library. |
 | [`kind-node-kubectl-wrapper.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/kind-node-kubectl-wrapper.sh) | Runs kubectl-style actions from Kind node context. |
+| [`locked-images.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/locked-images.sh) | Library: fetches images by their locked digest. |
 | [`manage-kubeconfig.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/manage-kubeconfig.sh) | Split kubeconfig management and optional merge behaviour. |
 | [`preload-images.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/preload-images.sh) | Preloads image sets into the target runtime. |
 | [`profile-lib.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/profile-lib.sh) | Captures plan/apply timing and logs. |
@@ -250,6 +256,7 @@ edges.
 | [`recover-kind-cluster-after-apiserver-restart.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/recover-kind-cluster-after-apiserver-restart.sh) | Repairs Kind after controlled API server OIDC restart. |
 | [`render-cilium-policy-values.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/render-cilium-policy-values.sh) | Renders values used by Cilium policy flows. |
 | [`render-platform-launchpad.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/render-platform-launchpad.sh) | Renders Grafana launchpad dashboard JSON from tile inventory. |
+| [`scaffold-platform-service.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/scaffold-platform-service.sh) | Creates a Gitea repo for a new service from the template. |
 | [`show-policy-composition.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/show-policy-composition.sh) | Prints a filtered view of Cilium/Kyverno policy composition. |
 | [`sync-gitea-policies.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/sync-gitea-policies.sh) | Renders the GitOps policies repo and pushes it to Gitea. |
 | [`sync-gitea-repo.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/sync-gitea-repo.sh) | Seeds an app repo into Gitea. |
@@ -258,6 +265,18 @@ edges.
 | [`triage-sso.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/triage-sso.sh) | Collects SSO diagnostic data. |
 | [`unset-gitea-must-change-password.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/unset-gitea-must-change-password.sh) | Normalises first-login Gitea state. |
 | [`wait-for-platform-gateway-tls.sh`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/scripts/wait-for-platform-gateway-tls.sh) | Waits for gateway TLS readiness. |
+
+## Minimal Scripts
+
+The [minimal cluster](../concepts/minimal) has four scripts, and no shared library.
+They run when called: there is no `--dry-run` or `--execute`.
+
+| Script | Role |
+| --- | --- |
+| [`minimal/charts.sh`](https://github.com/nickromney/platform/blob/main/minimal/charts.sh) | Lists the chart rows, or renders one with `--template`. |
+| [`minimal/images.sh`](https://github.com/nickromney/platform/blob/main/minimal/images.sh) | Copies hardened images to the local registry and builds the demo app image. |
+| [`minimal/smoke.sh`](https://github.com/nickromney/platform/blob/main/minimal/smoke.sh) | Checks the running cluster from the outside. |
+| [`minimal/versions.sh`](https://github.com/nickromney/platform/blob/main/minimal/versions.sh) | Compares pinned charts with the newest releases; `--write` updates them. |
 
 ## Policy Renderer Scripts
 
@@ -273,7 +292,7 @@ edges.
 
 | Script | Role |
 | --- | --- |
-| [`apps/sentiment/keycloak/start-with-templated-realm.sh`](https://github.com/nickromney/platform/blob/main/apps/sentiment/keycloak/start-with-templated-realm.sh) | Starts Keycloak with templated realm config. |
+| [`apps/shared/keycloak/start-with-templated-realm.sh`](https://github.com/nickromney/platform/blob/main/apps/shared/keycloak/start-with-templated-realm.sh) | Starts Keycloak with templated realm config. |
 | [`apps/sentiment/pki/gen-certs.sh`](https://github.com/nickromney/platform/blob/main/apps/sentiment/pki/gen-certs.sh) | Generates Sentiment compose TLS certificates. |
 | [`apps/sentiment/tests/compose-smoke.sh`](https://github.com/nickromney/platform/blob/main/apps/sentiment/tests/compose-smoke.sh) | Sentiment compose smoke test. |
 | [`apps/sentiment/tests/test-tls.sh`](https://github.com/nickromney/platform/blob/main/apps/sentiment/tests/test-tls.sh) | Sentiment TLS overlay test. |
@@ -281,34 +300,6 @@ edges.
 | [`apps/subnetcalc/tests/compose-smoke.sh`](https://github.com/nickromney/platform/blob/main/apps/subnetcalc/tests/compose-smoke.sh) | Subnetcalc Go backend/frontend compose smoke test. |
 | [`docker/compose/pki/gen-certs.sh`](https://github.com/nickromney/platform/blob/main/docker/compose/pki/gen-certs.sh) | Generates shared compose TLS certificates. |
 | [`docker/compose/scripts/check-host-ports.sh`](https://github.com/nickromney/platform/blob/main/docker/compose/scripts/check-host-ports.sh) | Checks compose host port availability. |
-
-## SD-WAN Scripts
-
-| Script | Role |
-| --- | --- |
-| [`cloud1.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/cloud1.sh), [`cloud2.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/cloud2.sh), [`cloud3.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/cloud3.sh) | Per-VM guest bootstrap entrypoints. |
-| [`e2e/run-tests.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/e2e/run-tests.sh) | Browser E2E runner. |
-| [`fix-hostname.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/fix-hostname.sh) | Sets guest hostname state. |
-| [`scripts/check-lima-host-ports.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/scripts/check-lima-host-ports.sh) | SD-WAN host port preflight. |
-| [`scripts/query-all-dns.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/scripts/query-all-dns.sh) | Queries lab DNS from each viewpoint. |
-| [`scripts/run-tests.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/scripts/run-tests.sh) | Runs SD-WAN test suite. |
-| [`sd-wan/lima/provision/common.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/common.sh) | Shared guest provisioning helpers. |
-| [`setup-dns.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/setup-dns.sh) | Configures per-cloud DNS. |
-| [`setup-iptables.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/setup-iptables.sh) | Configures guest routing and NAT rules. |
-| [`setup-nginx.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/setup-nginx.sh) | Configures guest Nginx edges. |
-| [`setup-pki.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/setup-pki.sh) | Creates lab PKI material. |
-| [`setup-wireguard.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/provision/setup-wireguard.sh) | Configures WireGuard mesh. |
-| [`test-connectivity.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/scripts/test-connectivity.sh) | Connectivity checks. |
-| [`test-dns.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/scripts/test-dns.sh) | DNS checks. |
-| [`test-split-brain.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/scripts/test-split-brain.sh) | Overlapping-RFC1918 resolver-viewpoint checks. |
-| [`test-tunnel.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/scripts/test-tunnel.sh) | WireGuard tunnel checks. |
-| [`tests/test-dns.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/tests/test-dns.sh) | Test assertion script for DNS. |
-| [`tests/test-egress.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/tests/test-egress.sh) | Test assertion script for egress. |
-| [`tests/test-mtls.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/tests/test-mtls.sh) | Test assertion script for mTLS. |
-| [`tests/test-routing.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/tests/test-routing.sh) | Test assertion script for routing. |
-| [`tests/test-subnetcalc.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/tests/test-subnetcalc.sh) | Test assertion script for app behaviour. |
-| [`tests/test-tls.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/tests/test-tls.sh) | Test assertion script for TLS. |
-| [`tests/test-tunnel.sh`](https://github.com/nickromney/platform/blob/main/sd-wan/lima/tests/test-tunnel.sh) | Test assertion script for tunnel behaviour. |
 
 ## Docker Desktop Reference Scripts
 

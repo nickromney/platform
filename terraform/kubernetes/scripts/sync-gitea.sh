@@ -4,405 +4,231 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STACK_DIR="${STACK_DIR:-$(cd "${SCRIPT_DIR}/.." && pwd)}"
 REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../../.." && pwd)}"
-export VARIABLES_FILE="${STACK_DIR}/variables.tf"
-DEFAULT_GITEA_SYNC_TFVARS_FILE="${REPO_ROOT}/kubernetes/kind/stages/900-sso.tfvars"
-GITEA_SYNC_TFVARS_FILE="${GITEA_SYNC_TFVARS_FILE:-${DEFAULT_GITEA_SYNC_TFVARS_FILE}}"
 
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/platform-env.sh"
 # shellcheck source=/dev/null
-source "${SCRIPT_DIR}/tf-defaults.sh"
-# shellcheck source=/dev/null
 source "${SCRIPT_DIR}/operator-facts.sh"
+
+# The cluster to sync. Only --target sets it: there is no default, and nothing
+# another cluster's session left in the environment can stand in for it.
+SYNC_TARGET=""
 
 usage() {
   cat <<EOF
-Usage: ${0##*/} [--dry-run] [--execute]
+Usage: ${0##*/} --target NAME [--dry-run] [--execute]
 
-Compatibility wrapper for manual policies syncs. This script resolves the
-expected environment from stage tfvars, then delegates to sync-gitea-policies.sh
-so manual syncs and Terraform-driven syncs render the same repository state.
+Renders the policies repository with the settings of the last apply and pushes
+it to the Gitea of one local cluster. sync-gitea-policies.sh does the rendering,
+from the same contract file, when Terraform runs it too.
+
+The usual way to run it is the Makefile of the cluster:
+  make -C kubernetes/kind gitea-sync
+  make -C kubernetes/lima gitea-sync
+
+  --target NAME  The cluster to sync: kind or lima. Required with --execute.
+                 The operator facts, render contract and deploy key are read
+                 from terraform/kubernetes/.run/NAME, where an apply writes
+                 them, whatever the environment says.
+
+Environment:
+  KUBECONFIG_CONTEXT             The kubeconfig context of that cluster. Required.
+  GITEA_SYNC_TARGET_TFVARS_FILE  A tfvars file whose image refs replace those of
+                                 the last apply, for images built since.
+
+The sync stops before it changes anything when a file is missing or unreadable,
+or belongs to another cluster.
 
 $(shell_cli_standard_options)
 EOF
 }
 
-# GITEA_SYNC_TFVARS_FILE is a single file -- the stage tfvars -- so it does not
-# see the operator profile or the operator overrides. Rendering from it alone
-# means `make gitea-sync` re-renders at stage defaults and drifts the cluster
-# away from the profile that built it: with enable_grafana and enable_headlamp
-# false in the profile, a manual sync still published their routes, and the
-# gateway then returned 500 for backends that were never deployed.
-#
-# Operator facts are written by the last apply and already outrank tfvars
-# everywhere else, so prefer them and fall back to the stage file.
-tfvar_bool_or_default() {
-  local key="$1"
-  local default_value="$2"
-  local fact=""
+preview() {
+  shell_cli_print_dry_run_summary "would check the operator facts, render contract and deploy key of target ${SYNC_TARGET:-(none given)}, then run sync-gitea-policies.sh"
+}
 
-  if [[ -n "${OPERATOR_FACTS_FILE:-}" && -f "${OPERATOR_FACTS_FILE}" ]] && command -v jq >/dev/null 2>&1; then
-    fact="$(jq -r --arg key "${key}" '
-      if has($key) and (.[$key] != null) then (.[$key] | tostring) else empty end
-    ' "${OPERATOR_FACTS_FILE}" 2>/dev/null || true)"
-    if [[ "${fact}" == "true" || "${fact}" == "false" ]]; then
-      printf '%s\n' "${fact}"
-      return 0
+stop() {
+  echo "sync-gitea.sh: $*" >&2
+  echo "sync-gitea.sh: nothing was changed" >&2
+  exit 1
+}
+
+parse_args() {
+  shell_cli_init_standard_flags
+  while [[ $# -gt 0 ]]; do
+    if shell_cli_handle_standard_flag usage "$1"; then
+      shift
+      continue
     fi
-  fi
-
-  tfvar_bool_from_file_or_default "${GITEA_SYNC_TFVARS_FILE}" "${key}" "${default_value}"
+    case "$1" in
+      --target)
+        [[ -n "${2:-}" ]] || { shell_cli_missing_value "$(shell_cli_script_name)" "$1"; exit 2; }
+        SYNC_TARGET="$2"
+        shift 2
+        ;;
+      -*) shell_cli_unknown_flag "$(shell_cli_script_name)" "$1"; exit 2 ;;
+      *) shell_cli_unexpected_arg "$(shell_cli_script_name)" "$1"; exit 2 ;;
+    esac
+  done
 }
 
-tfvar_bool_from_file_or_default() {
-  local file="$1"
-  local key="$2"
-  local default_value="$3"
-
-  if [[ ! -f "${file}" ]]; then
-    printf '%s\n' "${default_value}"
-    return 0
+require_target() {
+  if [[ ! "${SYNC_TARGET}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "sync-gitea.sh: --target is required: name the cluster to sync, kind or lima" >&2
+    usage >&2
+    exit 2
   fi
-
-  local value
-  value="$(operator_facts_scalar_from_file "${file}" "${key}")"
-  case "${value}" in
-    true|false)
-      printf '%s\n' "${value}"
-      ;;
-    *)
-      printf '%s\n' "${default_value}"
-      ;;
-  esac
+  if [[ -z "${KUBECONFIG_CONTEXT:-}" ]]; then
+    echo "sync-gitea.sh: KUBECONFIG_CONTEXT is required: the kubeconfig context of target ${SYNC_TARGET}" >&2
+    usage >&2
+    exit 2
+  fi
 }
 
-tfvar_string_or_default() {
-  local key="$1"
-  local default_value="$2"
-
-  if [[ ! -f "${GITEA_SYNC_TFVARS_FILE}" ]]; then
-    printf '%s\n' "${default_value}"
-    return 0
+# use_target_value NAME VALUE: export the target's own value, and say so when
+# the environment held another.
+use_target_value() {
+  local name="$1" value="$2"
+  if [[ -n "${!name:-}" && "${!name}" != "${value}" ]]; then
+    echo "WARN sync-gitea.sh: ignoring ${name}=${!name} from the environment; target ${SYNC_TARGET} uses ${value}" >&2
   fi
+  printf -v "${name}" '%s' "${value}"
+  export "${name?}"
+}
 
+apply_hint() {
+  printf 'Apply it first: make -C kubernetes/%s 900 apply' "${SYNC_TARGET}"
+}
+
+# require_own_record LABEL FILE: FILE is a JSON object that an apply of this
+# target wrote, for the cluster KUBECONFIG_CONTEXT names.
+require_own_record() {
+  local label="$1" file="$2" target cluster
+  [[ -f "${file}" ]] || stop "no ${label} for target ${SYNC_TARGET}: ${file}. $(apply_hint)"
+  jq -e 'type == "object"' "${file}" >/dev/null 2>&1 ||
+    stop "cannot read the ${label}, which should be a JSON object: ${file}. $(apply_hint)"
+
+  target="$(record_value "${file}" target)"
+  cluster="$(record_value "${file}" cluster_name)"
+  [[ -n "${target}" && -n "${cluster}" ]] ||
+    stop "the ${label} does not say which cluster it is for, so an older version wrote it: ${file}. $(apply_hint)"
+  [[ "${target}" == "${SYNC_TARGET}" ]] ||
+    stop "the ${label} is for target ${target}, not ${SYNC_TARGET}: ${file}"
+  # kind names its contexts kind-CLUSTER; the others use the cluster's own name.
+  [[ "${KUBECONFIG_CONTEXT}" == "${cluster}" || "${KUBECONFIG_CONTEXT}" == "kind-${cluster}" ]] ||
+    stop "the ${label} is for cluster ${cluster}, but KUBECONFIG_CONTEXT is ${KUBECONFIG_CONTEXT}: ${file}"
+}
+
+# record_value FILE KEY prints the value, or nothing when it is absent or null.
+record_value() {
+  jq -r --arg key "$2" '.[$key] | if . == null then "" else tostring end' "$1"
+}
+
+# require_value LABEL FILE KEY: as record_value, but a value has to be there.
+require_value() {
   local value
-  value="$(operator_facts_scalar_from_file "${GITEA_SYNC_TFVARS_FILE}" "${key}")"
-  if [[ -n "${value}" ]]; then
-    printf '%s\n' "${value}"
+  value="$(record_value "$2" "$3")"
+  [[ -n "${value}" ]] || stop "the $1 has no $3, so an older version wrote it: $2. $(apply_hint)"
+  printf '%s\n' "${value}"
+}
+
+# Settle on this target's files and check them. What follows may trust them.
+load_target_record() {
+  local runtime_dir="${STACK_DIR}/.run/${SYNC_TARGET}"
+  use_target_value OPERATOR_FACTS_FILE "${runtime_dir}/operator-facts.json"
+  use_target_value GITOPS_RENDER_CONTRACT_FILE "${runtime_dir}/gitops-render-contract.json"
+  use_target_value SSH_PRIVATE_KEY_PATH "${runtime_dir}/policies-repo.id_ed25519"
+
+  require_own_record "operator facts" "${OPERATOR_FACTS_FILE}"
+  require_own_record "render contract" "${GITOPS_RENDER_CONTRACT_FILE}"
+  [[ -f "${SSH_PRIVATE_KEY_PATH}" ]] ||
+    stop "no deploy key for target ${SYNC_TARGET}: ${SSH_PRIVATE_KEY_PATH}. $(apply_hint)"
+}
+
+# Where this target's Gitea is, and which repository in it to write. gitops.tf
+# passes the renderer the same names.
+export_gitea_access() {
+  local http_port ssh_port ssh_username admin_username repo_owner repo_is_org public_key
+
+  http_port="$(require_value "operator facts" "${OPERATOR_FACTS_FILE}" gitea_http_node_port)" || exit 1
+  ssh_port="$(require_value "operator facts" "${OPERATOR_FACTS_FILE}" gitea_ssh_node_port)" || exit 1
+  ssh_username="$(require_value "operator facts" "${OPERATOR_FACTS_FILE}" gitea_ssh_username)" || exit 1
+  admin_username="$(require_value "operator facts" "${OPERATOR_FACTS_FILE}" gitea_admin_username)" || exit 1
+  repo_owner="$(require_value "render contract" "${GITOPS_RENDER_CONTRACT_FILE}" repo_owner)" || exit 1
+  repo_is_org="$(require_value "render contract" "${GITOPS_RENDER_CONTRACT_FILE}" repo_is_org)" || exit 1
+  public_key="$(ssh-keygen -y -P "" -f "${SSH_PRIVATE_KEY_PATH}" 2>/dev/null)" ||
+    stop "cannot read the deploy key of target ${SYNC_TARGET}: ${SSH_PRIVATE_KEY_PATH}"
+
+  use_target_value GITEA_HTTP_NODE_PORT "${http_port}"
+  use_target_value GITEA_HTTP_BASE "http://127.0.0.1:${http_port}"
+  use_target_value GITEA_SSH_NODE_PORT "${ssh_port}"
+  use_target_value GITEA_SSH_HOST 127.0.0.1
+  use_target_value GITEA_SSH_PORT "${ssh_port}"
+  use_target_value GITEA_SSH_USERNAME "${ssh_username}"
+  use_target_value GITEA_ADMIN_USERNAME "${admin_username}"
+  use_target_value GITEA_REPO_OWNER "${repo_owner}"
+  use_target_value GITEA_REPO_OWNER_IS_ORG "${repo_is_org}"
+  if [[ "${repo_is_org}" == "true" ]]; then
+    use_target_value GITEA_REPO_OWNER_FALLBACK "${admin_username}"
   else
-    printf '%s\n' "${default_value}"
+    use_target_value GITEA_REPO_OWNER_FALLBACK ""
   fi
+  use_target_value GITEA_REPO_NAME policies
+  use_target_value DEPLOY_KEY_TITLE argocd-policies-repo-key
+  use_target_value DEPLOY_PUBLIC_KEY "${public_key}"
+  export GITEA_LOCAL_ACCESS_MODE="${GITEA_LOCAL_ACCESS_MODE:-nodeport}"
 }
 
-tfvar_map_string_or_default() {
-  operator_facts_map_get "$1" "$2" "$3" "$4"
+export_admin_password() {
+  if [[ -z "${GITEA_ADMIN_PWD:-}" ]]; then
+    platform_require_vars PLATFORM_ADMIN_PASSWORD || exit 1
+    GITEA_ADMIN_PWD="${PLATFORM_ADMIN_PASSWORD}"
+  fi
+  export GITEA_ADMIN_PWD
 }
 
-target_tfvars_file_or_empty() {
-  if [[ -n "${GITEA_SYNC_TARGET_TFVARS_FILE:-}" ]]; then
-    printf '%s\n' "${GITEA_SYNC_TARGET_TFVARS_FILE}"
-    return 0
-  fi
-
-  if [[ ! -f "${GITEA_SYNC_TFVARS_FILE}" ]]; then
-    return 0
-  fi
-
-  local target_root
-  local target_name
-  local candidate
-
-  target_root="$(cd "$(dirname "${GITEA_SYNC_TFVARS_FILE}")/.." && pwd)"
-  target_name="$(basename "${target_root}")"
-  candidate="${target_root}/targets/${target_name}.tfvars"
-
-  if [[ -f "${candidate}" ]]; then
-    printf '%s\n' "${candidate}"
-  fi
-}
-
-resolve_bool() {
-  local env_name="$1"
-  local tfvar_key="$2"
-  local default_value="$3"
-  local current="${!env_name:-}"
-
-  if [[ -n "${current}" ]]; then
-    printf '%s\n' "${current}"
-    return 0
-  fi
-
-  tfvar_bool_or_default "${tfvar_key}" "${default_value}"
-}
-
-resolve_string() {
-  local env_name="$1"
-  local tfvar_key="$2"
-  local default_value="$3"
-  local current="${!env_name:-}"
-
-  if [[ -n "${current}" ]]; then
-    printf '%s\n' "${current}"
-    return 0
-  fi
-
-  tfvar_string_or_default "${tfvar_key}" "${default_value}"
-}
-
-resolve_bool_target_or_stage() {
-  local env_name="$1"
-  local tfvar_key="$2"
-  local default_value="$3"
-  local current="${!env_name:-}"
-  local target_file
-  local value
-
-  if [[ -n "${current}" ]]; then
-    printf '%s\n' "${current}"
-    return 0
-  fi
-
-  target_file="$(target_tfvars_file_or_empty)"
-  if [[ -n "${target_file}" ]]; then
-    value="$(tfvar_bool_from_file_or_default "${target_file}" "${tfvar_key}" "")"
-    if [[ -n "${value}" ]]; then
-      printf '%s\n' "${value}"
-      return 0
-    fi
-  fi
-
-  tfvar_bool_or_default "${tfvar_key}" "${default_value}"
-}
-
-resolve_external_platform_image() {
-  local env_name="$1"
-  local map_key="$2"
-  local current="${!env_name:-}"
-  local target_file
-  local value
-
-  if [[ -n "${current}" ]]; then
-    printf '%s\n' "${current}"
-    return 0
-  fi
-
-  target_file="$(target_tfvars_file_or_empty)"
-  if [[ -n "${target_file}" ]]; then
-    value="$(tfvar_map_string_or_default "${target_file}" external_platform_image_refs "${map_key}" "")"
-    if [[ -n "${value}" ]]; then
-      printf '%s\n' "${value}"
-      return 0
-    fi
-  fi
-
-  tfvar_map_string_or_default "${GITEA_SYNC_TFVARS_FILE}" external_platform_image_refs "${map_key}" ""
-}
-
-resolve_external_workload_image() {
-  local env_name="$1"
-  local map_key="$2"
-  local current="${!env_name:-}"
-  local target_file
-  local value
-
-  if [[ -n "${current}" ]]; then
-    printf '%s\n' "${current}"
-    return 0
-  fi
-
-  target_file="$(target_tfvars_file_or_empty)"
-  if [[ -n "${target_file}" ]]; then
-    value="$(tfvar_map_string_or_default "${target_file}" external_workload_image_refs "${map_key}" "")"
-    if [[ -n "${value}" ]]; then
-      printf '%s\n' "${value}"
-      return 0
-    fi
-  fi
-
-  tfvar_map_string_or_default "${GITEA_SYNC_TFVARS_FILE}" external_workload_image_refs "${map_key}" ""
-}
-
-export_resolved_bool() {
-  local env_name="$1"
-  local tfvar_key="$2"
-  local default_value="$3"
-  local resolved_value=""
-
-  resolved_value="$(resolve_bool "${env_name}" "${tfvar_key}" "${default_value}")"
-  printf -v "${env_name}" '%s' "${resolved_value}"
+# newer_image_ref ENV_NAME MAP KEY: an image rebuilt since the last apply has a
+# new tag in the operator's tfvars. The environment comes before that file, and
+# the contract supplies whatever neither names.
+newer_image_ref() {
+  local env_name="$1" value="${!1:-}"
+  [[ -n "${value}" || -z "${GITEA_SYNC_TARGET_TFVARS_FILE:-}" ]] ||
+    value="$(operator_facts_map_get "${GITEA_SYNC_TARGET_TFVARS_FILE}" "$2" "$3" "")"
+  printf -v "${env_name}" '%s' "${value}"
   export "${env_name?}"
 }
 
-export_resolved_string() {
-  local env_name="$1"
-  local tfvar_key="$2"
-  local default_value="$3"
-  local resolved_value=""
-
-  resolved_value="$(resolve_string "${env_name}" "${tfvar_key}" "${default_value}")"
-  printf -v "${env_name}" '%s' "${resolved_value}"
-  export "${env_name?}"
-}
-
-export_resolved_bool_target_or_stage() {
-  local env_name="$1"
-  local tfvar_key="$2"
-  local default_value="$3"
-  local resolved_value=""
-
-  resolved_value="$(resolve_bool_target_or_stage "${env_name}" "${tfvar_key}" "${default_value}")"
-  printf -v "${env_name}" '%s' "${resolved_value}"
-  export "${env_name?}"
-}
-
-export_external_platform_image() {
-  local env_name="$1"
-  local map_key="$2"
-  local resolved_value=""
-
-  resolved_value="$(resolve_external_platform_image "${env_name}" "${map_key}")"
-  printf -v "${env_name}" '%s' "${resolved_value}"
-  export "${env_name?}"
-}
-
-export_external_workload_image() {
-  local env_name="$1"
-  local map_key="$2"
-  local resolved_value=""
-
-  resolved_value="$(resolve_external_workload_image "${env_name}" "${map_key}")"
-  printf -v "${env_name}" '%s' "${resolved_value}"
-  export "${env_name?}"
+export_newer_image_refs() {
+  newer_image_ref EXTERNAL_PLATFORM_IMAGE_GRAFANA external_platform_image_refs grafana
+  newer_image_ref EXTERNAL_PLATFORM_IMAGE_IDP_CORE external_platform_image_refs idp-core
+  newer_image_ref EXTERNAL_PLATFORM_IMAGE_PLATFORM_MCP external_platform_image_refs platform-mcp
+  newer_image_ref EXTERNAL_PLATFORM_IMAGE_AUTH_CHAT external_platform_image_refs auth-chat
+  newer_image_ref EXTERNAL_PLATFORM_IMAGE_CHATGPT_SIM external_platform_image_refs chatgpt-sim
+  newer_image_ref EXTERNAL_PLATFORM_IMAGE_ARGO_ROLLOUTS_GATEWAYAPI_PLUGIN external_platform_image_refs argo-rollouts-gatewayapi-plugin
+  newer_image_ref EXTERNAL_IMAGE_SENTIMENT_API external_workload_image_refs sentiment-api
+  newer_image_ref EXTERNAL_IMAGE_SENTIMENT_AUTH_UI external_workload_image_refs sentiment-auth-ui
+  newer_image_ref EXTERNAL_IMAGE_SUBNETCALC_API external_workload_image_refs subnetcalc-api
+  newer_image_ref EXTERNAL_IMAGE_SUBNETCALC_APIM_SIMULATOR external_workload_image_refs subnetcalc-apim-simulator
+  newer_image_ref EXTERNAL_IMAGE_SUBNETCALC_FRONTEND external_workload_image_refs subnetcalc-frontend
 }
 
 main() {
-  shell_cli_handle_standard_no_args usage "would resolve Gitea sync inputs and delegate to sync-gitea-policies.sh" "$@"
-  platform_load_env
-
   local delegate="${SCRIPT_DIR}/sync-gitea-policies.sh"
-  [[ -x "${delegate}" ]] || { echo "sync-gitea.sh: missing ${delegate}" >&2; exit 1; }
 
-  local gitea_http_port
-  local gitea_admin_username
-  local gitea_admin_pwd
-  local gitea_ssh_username
-  local gitea_local_access_mode
-  local gitea_ssh_port
-  local gitea_repo_owner
-  local gitea_repo_owner_is_org
-  local gitea_repo_owner_fallback
-  local ssh_private_key_path
-  local deploy_public_key
-
-  gitea_http_port="$(resolve_string GITEA_HTTP_NODE_PORT gitea_http_node_port 30090)"
-  gitea_admin_username="$(resolve_string GITEA_ADMIN_USERNAME gitea_admin_username gitea-admin)"
-  gitea_admin_pwd="$(resolve_string GITEA_ADMIN_PWD gitea_admin_pwd "${PLATFORM_ADMIN_PASSWORD:-}")"
-  gitea_ssh_username="$(resolve_string GITEA_SSH_USERNAME gitea_ssh_username git)"
-  gitea_local_access_mode="$(resolve_string GITEA_LOCAL_ACCESS_MODE gitea_local_access_mode nodeport)"
-  gitea_ssh_port="$(resolve_string GITEA_SSH_PORT gitea_ssh_node_port 30022)"
-  gitea_repo_owner="$(resolve_string GITEA_REPO_OWNER gitea_repo_owner "")"
-  gitea_repo_owner_is_org="$(resolve_bool GITEA_REPO_OWNER_IS_ORG gitea_repo_owner_is_org false)"
-
-  if [[ -z "${gitea_admin_pwd}" ]]; then
-    platform_require_vars PLATFORM_ADMIN_PASSWORD || exit 1
-    gitea_admin_pwd="${PLATFORM_ADMIN_PASSWORD}"
-  fi
-
-  if [[ -z "${gitea_repo_owner}" ]]; then
-    gitea_repo_owner="${gitea_admin_username}"
-  fi
-
-  if [[ -n "${GITEA_REPO_OWNER_FALLBACK:-}" ]]; then
-    gitea_repo_owner_fallback="${GITEA_REPO_OWNER_FALLBACK}"
-  elif [[ "${gitea_repo_owner_is_org}" == "true" ]]; then
-    gitea_repo_owner_fallback="${gitea_admin_username}"
-  else
-    gitea_repo_owner_fallback=""
-  fi
-
-  ssh_private_key_path="${SSH_PRIVATE_KEY_PATH:-${STACK_DIR}/.run/policies-repo.id_ed25519}"
-  [[ -f "${ssh_private_key_path}" ]] || {
-    echo "sync-gitea.sh: missing SSH private key at ${ssh_private_key_path}" >&2
-    exit 1
-  }
-
-  deploy_public_key="${DEPLOY_PUBLIC_KEY:-$(ssh-keygen -y -f "${ssh_private_key_path}" 2>/dev/null)}"
-  [[ -n "${deploy_public_key}" ]] || {
-    echo "sync-gitea.sh: could not derive public key from ${ssh_private_key_path}" >&2
-    exit 1
-  }
-
+  parse_args "$@"
+  shell_cli_maybe_execute_or_preview usage preview
+  require_target
+  command -v jq >/dev/null 2>&1 || stop "jq not found in PATH"
+  [[ -x "${delegate}" ]] || stop "missing ${delegate}"
+  # Before the target's own values, so that nothing in it can replace them.
+  platform_load_env
+  load_target_record
   export STACK_DIR
-  export GITEA_LOCAL_ACCESS_MODE="${gitea_local_access_mode}"
-  export GITEA_HTTP_NODE_PORT="${gitea_http_port}"
-  export GITEA_HTTP_BASE="${GITEA_HTTP_BASE:-http://127.0.0.1:${gitea_http_port}}"
-  export GITEA_ADMIN_USERNAME="${gitea_admin_username}"
-  export GITEA_ADMIN_PWD="${gitea_admin_pwd}"
-  export GITEA_SSH_USERNAME="${gitea_ssh_username}"
-  export GITEA_SSH_NODE_PORT="${gitea_ssh_port}"
-  export GITEA_SSH_HOST="${GITEA_SSH_HOST:-127.0.0.1}"
-  export GITEA_SSH_PORT="${gitea_ssh_port}"
-  export GITEA_REPO_OWNER="${gitea_repo_owner}"
-  export GITEA_REPO_OWNER_IS_ORG="${gitea_repo_owner_is_org}"
-  export GITEA_REPO_OWNER_FALLBACK="${gitea_repo_owner_fallback}"
-  export GITEA_REPO_NAME="${GITEA_REPO_NAME:-policies}"
-  export DEPLOY_KEY_TITLE="${DEPLOY_KEY_TITLE:-argocd-policies-repo-key}"
-  export DEPLOY_PUBLIC_KEY="${deploy_public_key}"
-  export SSH_PRIVATE_KEY_PATH="${ssh_private_key_path}"
-  export_resolved_bool ENABLE_POLICIES enable_policies true
-  export_resolved_bool ENABLE_GATEWAY_TLS enable_gateway_tls true
-  export_resolved_bool ENABLE_CERT_MANAGER enable_cert_manager true
-  export_resolved_bool_target_or_stage ENABLE_ACTIONS_RUNNER enable_actions_runner true
-  export_resolved_bool ENABLE_APP_REPO_SENTIMENT enable_app_repo_sentiment true
-  export_resolved_bool ENABLE_APP_REPO_SUBNETCALC enable_app_repo_subnetcalc true
-  export_resolved_bool ENABLE_SUBNETCALC_APIM_GATEWAY enable_subnetcalc_apim_gateway true
-  export_resolved_bool ENABLE_PROMETHEUS enable_prometheus true
-  export_resolved_bool ENABLE_ALERTMANAGER enable_alertmanager false
-  export_resolved_bool ENABLE_GRAFANA enable_grafana true
-  export_resolved_bool ENABLE_VICTORIA_LOGS enable_victoria_logs true
-  export_resolved_bool ENABLE_OTEL_GATEWAY enable_otel_gateway false
-  export_resolved_bool ENABLE_OBSERVABILITY_AGENT enable_observability_agent false
-  export_resolved_bool ENABLE_HEADLAMP enable_headlamp true
-  export_resolved_bool ENABLE_SSO enable_sso false
-  export_resolved_bool HEADLAMP_OIDC_SKIP_TLS_VERIFY headlamp_oidc_skip_tls_verify true
-  export_resolved_bool ENABLE_AGENTGATEWAY_AI_GATEWAY enable_agentgateway_ai_gateway false
-  export_resolved_bool_target_or_stage PREFER_EXTERNAL_PLATFORM_IMAGES prefer_external_platform_images false
-  export_resolved_bool_target_or_stage PREFER_EXTERNAL_WORKLOAD_IMAGES prefer_external_workload_images false
-  export_external_platform_image EXTERNAL_PLATFORM_IMAGE_GRAFANA grafana
-  export_external_platform_image EXTERNAL_PLATFORM_IMAGE_IDP_CORE idp-core
-  export_external_platform_image EXTERNAL_PLATFORM_IMAGE_PLATFORM_MCP platform-mcp
-  export_external_platform_image EXTERNAL_PLATFORM_IMAGE_AUTH_CHAT auth-chat
-  export_external_platform_image EXTERNAL_PLATFORM_IMAGE_CHATGPT_SIM chatgpt-sim
-  export_external_platform_image EXTERNAL_PLATFORM_IMAGE_ARGO_ROLLOUTS_GATEWAYAPI_PLUGIN argo-rollouts-gatewayapi-plugin
-  export_external_workload_image EXTERNAL_IMAGE_SENTIMENT_API sentiment-api
-  export_external_workload_image EXTERNAL_IMAGE_SENTIMENT_AUTH_UI sentiment-auth-ui
-  export_external_workload_image EXTERNAL_IMAGE_SUBNETCALC_API subnetcalc-api
-  export_external_workload_image EXTERNAL_IMAGE_SUBNETCALC_APIM_SIMULATOR subnetcalc-apim-simulator
-  export_external_workload_image EXTERNAL_IMAGE_SUBNETCALC_FRONTEND subnetcalc-frontend
-  export_resolved_string APIM_PUBLIC_HOST apim_public_host "apim.admin.127.0.0.1.sslip.io"
-  export_resolved_string SSO_PUBLIC_URL sso_public_url ""
-  export_resolved_string HEADLAMP_PUBLIC_HOST headlamp_public_host "headlamp.admin.127.0.0.1.sslip.io"
-  export_resolved_string HEADLAMP_OIDC_CLIENT_SECRET headlamp_oidc_client_secret ""
-  export_resolved_string HARDENED_IMAGE_REGISTRY hardened_image_registry dhi.io
-  export POLICIES_REPO_URL_CLUSTER="${POLICIES_REPO_URL_CLUSTER:-ssh://${gitea_ssh_username}@gitea-ssh.gitea.svc.cluster.local:22/${gitea_repo_owner}/${GITEA_REPO_NAME:-policies}.git}"
-  if [[ -z "${GITOPS_RENDER_CONTRACT_FILE:-}" && -f "${STACK_DIR}/.run/kind/gitops-render-contract.json" ]]; then
-    export GITOPS_RENDER_CONTRACT_FILE="${GITOPS_RENDER_CONTRACT_FILE:-${STACK_DIR}/.run/kind/gitops-render-contract.json}"
-  fi
-  export_resolved_string CERT_MANAGER_CHART_VERSION cert_manager_chart_version "$(tf_default_from_variables cert_manager_chart_version)"
-  export_resolved_string GRAFANA_CHART_VERSION grafana_chart_version "$(tf_default_from_variables grafana_chart_version)"
-  export_resolved_string ARGO_ROLLOUTS_GATEWAYAPI_PLUGIN_IMAGE argo_rollouts_gatewayapi_plugin_image "$(tf_default_from_variables argo_rollouts_gatewayapi_plugin_image)"
-  export_resolved_string HEADLAMP_CHART_VERSION headlamp_chart_version "$(tf_default_from_variables headlamp_chart_version)"
-  export_resolved_string KYVERNO_CHART_VERSION kyverno_chart_version "$(tf_default_from_variables kyverno_chart_version)"
-  export_resolved_string OAUTH2_PROXY_CHART_VERSION oauth2_proxy_chart_version "$(tf_default_from_variables oauth2_proxy_chart_version)"
-  export_resolved_string OPENTELEMETRY_COLLECTOR_CHART_VERSION opentelemetry_collector_chart_version "$(tf_default_from_variables opentelemetry_collector_chart_version)"
-  export_resolved_string POLICY_REPORTER_CHART_VERSION policy_reporter_chart_version "$(tf_default_from_variables policy_reporter_chart_version)"
-  export_resolved_string PROMETHEUS_CHART_VERSION prometheus_chart_version "$(tf_default_from_variables prometheus_chart_version)"
-  export_resolved_string VICTORIA_LOGS_CHART_VERSION victoria_logs_chart_version "$(tf_default_from_variables victoria_logs_chart_version)"
-  export_resolved_string AGENTGATEWAY_CHART_VERSION agentgateway_chart_version "$(tf_default_from_variables agentgateway_chart_version)"
-  export_resolved_string AGENTGATEWAY_AI_GATEWAY_MODEL agentgateway_ai_gateway_model ""
-  export_resolved_string AGENTGATEWAY_AI_GATEWAY_PUBLIC_HOST agentgateway_ai_gateway_public_host ""
+  export_gitea_access
+  export_admin_password
+  export_newer_image_refs
 
   exec "${delegate}" --execute
 }

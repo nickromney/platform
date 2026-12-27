@@ -15,6 +15,9 @@
 #
 # Score is McCabe's: 1, plus one per if, elif, while, until, for, select, case
 # arm, && and ||. Nested functions count towards the function holding them.
+# "name()", "function name" and "function name()" all start a function whose body
+# is a brace group or a subshell. A bare compound body ("f() if a; then b; fi"),
+# which nothing here uses, is not reported.
 
 function push(k) { kind[++top] = k; parens[top] = 0; arm[top] = 0; literal[top] = 0; fn[top] = 0; test[top] = 0 }
 
@@ -155,7 +158,10 @@ function operator(rest) {
 
 function open_paren(rest) {
   if (arm[top] || test[top]) return 1
-  if (rest ~ /^\(\(/ && (command || word == "for")) { push("A"); return 2 }
+  # "function name()": the name is already declared, so an empty pair is its
+  # parameter list, not a subshell body.
+  if (pending != "" && match(rest, /^\([ \t]*\)/)) { expect_command(); return RLENGTH }
+  if (rest ~ /^\(\(/ && (command || word == "for")) { pending = ""; push("A"); return 2 }
   if (word ~ /^[A-Za-z_][A-Za-z0-9_:.-]*$/ && match(rest, /^\([ \t]*\)/)) { declare_function(word); return RLENGTH }
   if (pending != "") open_function("("); else push(assigning ? "a" : "(")
   expect_command()
@@ -184,7 +190,7 @@ function shell_word(rest,   w, n, first) {
 
 function keyword(w, first) {
   word = ""
-  if (w == "[[" && first) test[top] = 1
+  if (w == "[[" && first) { test[top] = 1; pending = "" }
   if (w == "]]") test[top] = 0
   if (test[top]) { after_word(); return }
   if (w == "esac" && kind[top] == "K" && first) { pop(); return }
@@ -193,6 +199,7 @@ function keyword(w, first) {
   if (naming) { naming = 0; declare_function(w); return }
   after_word()
   if (!first) return
+  pending = ""
   if (w ~ /^(if|elif|while|until|for|select)$/) branch()
   if (w ~ /^(if|elif|while|until|then|do|else|!|time)$/) { expect_command(); return }
   subject = (w == "case")

@@ -17,7 +17,8 @@ implementation, validation, and docs together.
 | Operator entrypoints | Root and subtree `Makefile`s | Humans, automation, docs, tests |
 | Stage shape | `kubernetes/{kind,lima}/stages/*.tfvars` | Make wrappers, Terragrunt/OpenTofu, docs |
 | IaC variables | `terraform/kubernetes/variables.tf` | Stage files, target files, operator overrides |
-| Runtime targets | `kubernetes/kind`, `kubernetes/lima`, `kubernetes/lima` | Operators choosing a host runtime |
+| Runtime targets | `kubernetes/kind`, `kubernetes/lima` | Operators choosing a host runtime |
+| Minimal cluster | `minimal/Makefile`, `minimal/kind.yaml`, `minimal/apps/charts.yaml` | Operators who want the small path; shares nothing with the stages |
 | GitOps source | In-cluster Gitea policies repo | Argo CD applications |
 | App source | `apps/*` | Image builds, GitOps manifests, IDP catalog |
 | Route surface | Gateway API `HTTPRoute`s and APIM config | Browser tests, smoke scripts, docs links |
@@ -34,7 +35,6 @@ The root Makefile is a router. It should stay informational:
 make
 make -C apps help
 make -C kubernetes/kind help
-make -C kubernetes/lima help
 make -C kubernetes/lima help
 ```
 
@@ -69,7 +69,7 @@ Current defaults matter:
 | Default | Meaning |
 | --- | --- |
 | `enable_victoria_logs = true` | VictoriaLogs is the default log store in stage `800+`. |
-| `enable_app_of_apps = false` | Direct Terraform-created Argo CD `Application`s are the default. |
+| `enable_app_of_apps` | `true` on Kind from stage `500`: Terraform creates one root `Application`. `false` on Lima, where Terraform creates each one. |
 | `enable_sso = true` at `900` | Keycloak and `oauth2-proxy` are part of the full stack. |
 
 ## GitOps Contract
@@ -84,6 +84,53 @@ make -C kubernetes/kind gitea-sync AUTO_APPROVE=1
 
 Use `gitea-sync` after changing Terraform-rendered manifests, app GitOps
 content, Cilium policies, APIM resources, or MCP routes.
+
+The sync renders with the settings of the last `apply`, not those of the stage
+file. An `apply` writes three files for its own cluster under
+`terraform/kubernetes/.run/kind` or `terraform/kubernetes/.run/lima`:
+
+| File | Holds |
+| --- | --- |
+| `operator-facts.json` | What the checks and the sync need to know about the cluster: its name, ports, and components. |
+| `gitops-render-contract.json` | What the renderer needs: components, hosts, and the policies repository. |
+| `policies-repo.id_ed25519` | The deploy key for that repository. |
+
+The sync stops before it changes anything when one of them is missing, cannot be
+read, was written by an older version, or belongs to another cluster. The message
+names the file. To fix it, run `apply` for that cluster. The files' own paths and
+the address of Gitea never come from the environment; a value there is ignored
+with a warning.
+
+Which component needs which other one is decided in one place,
+`terraform/kubernetes/component-rules.json`. OpenTofu, the sync, and the health
+check all read it.
+
+## Image Contract
+
+Every image in the preload list is locked to a digest in
+`terraform/kubernetes/scripts/preload-images.linux-arm64.lock`. The preload and
+the registry mirror pull that digest and never a tag. When one cannot be pulled
+the run stops, and so does the `apply` it belongs to. The message names each
+image, the reason, and the next command.
+
+That lock is for Linux nodes on arm64. On another platform the first run writes a
+lock of its own beside it, from what the registries serve that day; read it
+before you rely on it.
+
+These environment variables change how the scripts run:
+
+| Variable | Default | Read by | Meaning |
+| --- | --- | --- | --- |
+| `PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS` | `600` | `preload-images.sh`, `sync-local-image-cache.sh` | The longest wait for one pull. |
+| `PRELOAD_ALLOW_MISSING` | none | `preload-images.sh`, `sync-local-image-cache.sh` | Images to go without, separated by commas, for working offline. The run names them in a warning. |
+| `CACHE_BIND_ADDRESS` | none | `ensure-local-image-cache.sh` | The one address to publish the registry on, instead of this machine's own. |
+| `CACHE_PUSH_HOST` | none | `ensure-local-image-cache.sh` | Where the registry is reached. Without it the script works out the address. |
+| `CACHE_NODE_NETWORK` | none | `ensure-local-image-cache.sh` | The Docker network of the cluster nodes. The Kind Makefile sets it. |
+| `IMAGE_LIST_FILE` | none | `sync-local-image-cache.sh` | The preload list. The Makefiles set it. |
+| `PRELOAD_TFVARS_FILES` | none | `sync-local-image-cache.sh` | The files that say which images are used. The Makefiles set it. |
+| `OPTIONAL` | `0` | `sync-local-image-cache.sh` | `1` succeeds when there is no registry to fill. |
+| `KUBECONFIG_CONTEXT` | none | `sync-gitea.sh` | The cluster to sync. The Makefiles set it. |
+| `GITEA_SYNC_TARGET_TFVARS_FILE` | none | `sync-gitea.sh` | Images built since the last `apply`. The Makefiles set it. |
 
 ## Route And Identity Contract
 

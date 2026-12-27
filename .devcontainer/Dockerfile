@@ -2,7 +2,7 @@
 
 FROM mcr.microsoft.com/devcontainers/base:ubuntu-24.04
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.16 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.14.0 /uv /usr/local/bin/uv
 
 # Username is an image identity, not a secret.
 # hadolint ignore=DL3064
@@ -11,6 +11,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV PATH=/usr/local/bin:${PATH}
 
 COPY toolchain-versions.sh /tmp/devcontainer/toolchain-versions.sh
+COPY toolchain-downloads.sh /tmp/devcontainer/toolchain-downloads.sh
+COPY toolchain-checksums.tsv /tmp/devcontainer/toolchain-checksums.tsv
 COPY install-toolchain.sh /tmp/devcontainer/install-toolchain.sh
 
 # Ubuntu security updates rotate package versions; pin the distro tag, not each deb.

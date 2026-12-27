@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "about": [
+    "What has to be installed for a given set of toggles. This file is the only copy of these rules.",
+    "component-rules.tf reads it for Terraform; scripts/operator-facts.sh reads it for every shell script.",
+    "any_of is a list of alternatives. An alternative holds when every name in it is on; one that holds is enough.",
+    "A component's names are toggles. An Argo CD app's names are toggles or components.",
+    "refresh marks the apps Terraform asks Argo CD to refresh after it pushes the policies repository.",
+    "tests/component-rules.bats checks both readers against each other and against a truth table."
+  ],
+  "components": {
+    "cert_manager": {
+      "why": "The gateway's certificates come from cert-manager.",
+      "any_of": [["enable_cert_manager"], ["enable_gateway_tls"]]
+    },
+    "otel_gateway": {
+      "why": "Prometheus, Grafana and VictoriaLogs are fed by the gateway collector.",
+      "any_of": [["enable_otel_gateway"], ["enable_prometheus"], ["enable_grafana"], ["enable_victoria_logs"]]
+    },
+    "observability": {
+      "why": "The observability namespace holds the gateway collector, what it feeds, and the node agent.",
+      "any_of": [
+        ["enable_otel_gateway"],
+        ["enable_prometheus"],
+        ["enable_grafana"],
+        ["enable_victoria_logs"],
+        ["enable_observability_agent"]
+      ]
+    },
+    "apim_simulator": {
+      "why": "subnetcalc routes through APIM unless its gateway is off.",
+      "any_of": [["enable_apim_simulator"], ["enable_app_repo_subnetcalc", "enable_subnetcalc_apim_gateway"]]
+    },
+    "mcp": {
+      "why": "The MCP apps need sign-in and a gateway to talk to: APIM or the AI gateway.",
+      "any_of": [
+        ["enable_sso", "enable_apim_simulator"],
+        ["enable_sso", "enable_app_repo_subnetcalc", "enable_subnetcalc_apim_gateway"],
+        ["enable_sso", "enable_agentgateway_ai_gateway"]
+      ]
+    }
+  },
+  "argocd_apps": [
+    { "name": "app-of-apps", "refresh": true, "any_of": [["enable_app_of_apps"]] },
+    { "name": "gitea", "refresh": false, "any_of": [["enable_gitea"]] },
+    { "name": "kyverno", "refresh": true, "any_of": [["enable_policies"]] },
+    { "name": "kyverno-policies", "refresh": true, "any_of": [["enable_policies"]] },
+    { "name": "cilium-policies", "refresh": true, "any_of": [["enable_policies", "enable_cilium_policies"]] },
+    { "name": "policy-reporter", "refresh": true, "any_of": [["enable_policies"]] },
+    { "name": "cert-manager", "refresh": true, "any_of": [["cert_manager"]] },
+    { "name": "cert-manager-config", "refresh": true, "any_of": [["enable_gateway_tls"]] },
+    { "name": "platform-gateway", "refresh": true, "any_of": [["enable_gateway_tls"]] },
+    { "name": "platform-gateway-routes", "refresh": true, "any_of": [["enable_gateway_tls"]] },
+    { "name": "gitea-actions-runner", "refresh": true, "any_of": [["enable_actions_runner", "enable_gitea"]] },
+    { "name": "prometheus", "refresh": true, "any_of": [["enable_prometheus"]] },
+    { "name": "grafana", "refresh": true, "any_of": [["enable_grafana"]] },
+    { "name": "victoria-logs", "refresh": true, "any_of": [["enable_victoria_logs"]] },
+    { "name": "otel-collector-prometheus", "refresh": true, "any_of": [["otel_gateway"]] },
+    { "name": "otel-collector-agent", "refresh": false, "any_of": [["enable_observability_agent"]] },
+    { "name": "metrics-server", "refresh": true, "any_of": [["enable_metrics_server"]] },
+    { "name": "external-secrets", "refresh": true, "any_of": [["enable_external_secrets"]] },
+    { "name": "eso-demo", "refresh": true, "any_of": [["enable_external_secrets"]] },
+    { "name": "argo-rollouts", "refresh": true, "any_of": [["enable_progressive_delivery"]] },
+    { "name": "apim", "refresh": true, "any_of": [["apim_simulator"]] },
+    { "name": "agentgateway-crds", "refresh": false, "any_of": [["enable_agentgateway_ai_gateway"]] },
+    { "name": "agentgateway", "refresh": false, "any_of": [["enable_agentgateway_ai_gateway"]] },
+    { "name": "agentgateway-ai-gateway", "refresh": true, "any_of": [["enable_agentgateway_ai_gateway"]] },
+    { "name": "dev", "refresh": true, "any_of": [["enable_app_repo_sentiment"], ["enable_app_repo_subnetcalc"]] },
+    {
+      "name": "uat",
+      "refresh": true,
+      "any_of": [["enable_app_repo_sentiment", "enable_uat_apps"], ["enable_app_repo_subnetcalc", "enable_uat_apps"]]
+    },
+    { "name": "idp", "refresh": true, "any_of": [["enable_sso"]] },
+    { "name": "mcp", "refresh": true, "any_of": [["mcp"]] },
+    { "name": "auth-chat", "refresh": true, "any_of": [["mcp"]] },
+    { "name": "chatgpt-sim", "refresh": true, "any_of": [["mcp"]] },
+    { "name": "headlamp", "refresh": true, "any_of": [["enable_headlamp"]] },
+    { "name": "oauth2-proxy-argocd", "refresh": true, "any_of": [["enable_sso"]] },
+    { "name": "oauth2-proxy-gitea", "refresh": true, "any_of": [["enable_sso"]] },
+    { "name": "oauth2-proxy-hubble", "refresh": true, "any_of": [["enable_sso", "enable_hubble"]] },
+    { "name": "oauth2-proxy-grafana", "refresh": true, "any_of": [["enable_sso", "enable_grafana"]] },
+    { "name": "oauth2-proxy-sentiment-dev", "refresh": true, "any_of": [["enable_sso", "enable_app_repo_sentiment"]] },
+    { "name": "oauth2-proxy-sentiment-uat", "refresh": true, "any_of": [["enable_sso", "enable_app_repo_sentiment"]] },
+    { "name": "oauth2-proxy-subnetcalc-dev", "refresh": true, "any_of": [["enable_sso", "enable_app_repo_subnetcalc"]] },
+    { "name": "oauth2-proxy-subnetcalc-uat", "refresh": true, "any_of": [["enable_sso", "enable_app_repo_subnetcalc"]] },
+    { "name": "oauth2-proxy-apim", "refresh": true, "any_of": [["enable_sso", "apim_simulator"]] },
+    { "name": "oauth2-proxy-idp-core", "refresh": true, "any_of": [["enable_sso"]] },
+    { "name": "oauth2-proxy-mcp-console", "refresh": true, "any_of": [["mcp"]] },
+    { "name": "oauth2-proxy-auth-chat", "refresh": true, "any_of": [["mcp"]] },
+    { "name": "oauth2-proxy-chatgpt-sim", "refresh": true, "any_of": [["mcp"]] }
+  ]
+}

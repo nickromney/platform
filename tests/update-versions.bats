@@ -10,6 +10,8 @@ setup() {
   # Keep the repo's real mise.toml out of reach: tests that exercise the mise
   # install check write their own.
   export MISE_CONFIG_FILE="${BATS_TEST_TMPDIR}/absent-mise.toml"
+  # The real command downloads every new release to hash it.
+  export UPDATE_VERSIONS_CHECKSUMS_CMD="echo refreshed >>'${BATS_TEST_TMPDIR}/checksums'"
 
   cat >"${COMPONENT_JSON}" <<'EOF'
 {
@@ -296,6 +298,7 @@ EOF
   expected+=$'Skipped tools: kyverno latest v1.99.0 is blocked by cooldown until 2999-01-08\n'
   expected+=$'Skipped tools: lefthook latest v2.2.0 has unknown cooldown; set UPDATE_VERSIONS_ALLOW_UNKNOWN_COOLDOWN=1 to apply\n'
   expected+=$'Skipped 2 toolchain update(s) because of cooldown policy.\n'
+  expected+="Applying toolchain checksums: ${UPDATE_VERSIONS_CHECKSUMS_CMD}"$'\n'
   expected+=$'\n'
   expected+=$'== audit verdicts ==\n'
   expected+=$'Running: true\n'
@@ -662,11 +665,39 @@ EOF
 
   run "${SCRIPT}" --execute --apply --only tools
 
-  [ "${status}" -eq 0 ]
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
   grep -Fxq 'COPY --from=ghcr.io/astral-sh/uv:0.13.17 /uv /usr/local/bin/uv' "${DEVCONTAINER_DOCKERFILE}"
   for list in kind lima; do
     [ "$(cat "${BATS_TEST_TMPDIR}/${list}.txt")" = $'ghcr.io/astral-sh/uv:0.13.17\nexample/uv:0.13.16' ]
   done
   grep -Fxq 'DEVCONTAINER_NODE_VERSION="${DEVCONTAINER_NODE_VERSION:-24.2.0}"' "${TOOLCHAIN_VERSIONS_FILE}"
   [ "$(jq -r '[.features[].version] | join(" ")' "${DEVCONTAINER_CONFIG}")" = "24.1.0 24.2.0" ]
+}
+
+@test "tools apply records checksums once pins have moved, and reports a failure to" {
+  write_fake_curl
+  write_pin_style_fixture "1.12.3"
+  unset UPDATE_VERSIONS_TOOL_REPORT_TSV
+
+  run "${SCRIPT}" --execute --only tools
+  [ ! -e "${BATS_TEST_TMPDIR}/checksums" ]
+
+  run "${SCRIPT}" --execute --apply --only tools
+  [ "${status}" -eq 0 ]
+  # Two pins moved; one refresh covers both.
+  [ "$(cat "${BATS_TEST_TMPDIR}/checksums")" = "refreshed" ]
+
+  # Nothing left to move, so nothing to record.
+  run "${SCRIPT}" --execute --apply --only tools
+  [ "$(cat "${BATS_TEST_TMPDIR}/checksums")" = "refreshed" ]
+
+  write_pin_style_fixture "1.12.3"
+  UPDATE_VERSIONS_CHECKSUMS_CMD=false run "${SCRIPT}" --execute --apply --only tools
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"ERROR tools: domain failed"* ]]
+}
+
+@test "the default checksum command is the refresh script" {
+  grep -Fq 'UPDATE_VERSIONS_CHECKSUMS_CMD:-${REPO_ROOT}/.devcontainer/refresh-toolchain-checksums.sh --execute}' "${SCRIPT}"
+  [ -x "${REPO_ROOT}/.devcontainer/refresh-toolchain-checksums.sh" ]
 }

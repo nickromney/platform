@@ -1,21 +1,6 @@
 #!/usr/bin/env bash
 # Pre-pull container images to the local Docker daemon and load them into a kind cluster.
-#
-# Usage:
-#   preload-images.sh [OPTIONS]
-#
-# Options:
-#   --pull-only       Pull images into Docker cache only (no kind cluster required)
-#   --print-images    Print the final filtered image list and exit
-#   --discover        Dump all images from the running cluster (excludes localhost:30090/*)
-#   --image-list FILE Path to image list file (default: kubernetes/kind/preload-images.txt)
-#   --tfvars FILE     Optional tfvars file for feature-gated image filtering
-#   --cluster NAME    Kind cluster name (default: kind-local)
-#   --platform PLAT   Target platform for pulls (default: auto)
-#   --lock-file FILE  Digest lock file (default: scripts/preload-images.<platform>.lock)
-#   --refresh-lock    Refresh the lock file from registries
-#   --parallelism N   Number of parallel docker pulls (default: 4)
-#   -h, --help        Show this help
+# --help lists the options and variables.
 
 set -euo pipefail
 
@@ -26,6 +11,12 @@ REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../../.." && pwd)}"
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/semver.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/operator-facts.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/tf-defaults.sh"
+# shellcheck source=terraform/kubernetes/scripts/locked-images.sh
+source "${SCRIPT_DIR}/locked-images.sh"
 
 usage() {
   cat <<'EOF'
@@ -36,15 +27,31 @@ Usage:
 
 Options:
   --pull-only       Pull images into Docker cache only (no kind cluster required)
-  --print-images    Print the final filtered image list and exit
+  --print-images    Print the images the configuration uses and exit
+  --print-locked    As --print-images, with the locked digest of each after a tab
   --discover        Dump all images from the running cluster (excludes localhost:30090/*)
   --image-list FILE Path to image list file (default: kubernetes/kind/preload-images.txt)
-  --tfvars FILE     Optional tfvars file for feature-gated image filtering
+  --tfvars FILE     Leave out images this configuration does not use. Repeat it
+                    for each file; a later file wins. Without it the whole list
+                    is used.
   --cluster NAME    Kind cluster name (default: kind-local)
   --platform PLAT   Target platform for pulls (default: auto)
   --lock-file FILE  Digest lock file (default: scripts/preload-images.<platform>.lock)
   --refresh-lock    Refresh the lock file from registries
   --parallelism N   Number of parallel docker pulls (default: 4)
+
+Every image is pulled by the digest in the lock file. One that cannot be stops
+the run before anything is loaded.
+
+Environment:
+  PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS  Longest wait for one pull (default 600)
+  PRELOAD_ALLOW_MISSING                Comma-separated images to go without, for
+                                       example offline. The run names them at the
+                                       end and succeeds if nothing else is missing.
+  PRELOAD_<VARIABLE>                   A Terraform variable that decides which
+                                       images are used, for example
+                                       PRELOAD_ENABLE_GRAFANA=false. It comes
+                                       before --tfvars.
 EOF
   printf '\n%s\n' "$(shell_cli_standard_options)"
 }
@@ -60,12 +67,11 @@ require_cmd() {
   }
 }
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../../.." && pwd)}"
 IMAGE_LIST="${REPO_ROOT}/kubernetes/kind/preload-images.txt"
 CLUSTER_NAME="kind-local"
 USER_PLATFORM=""
-TFVARS_FILE=""
+TFVARS_FILES=()
+IMAGE_RULES_FILE="${SCRIPT_DIR}/../preload-image-rules.json"
 LOCK_FILE=""
 REFRESH_LOCK=0
 PARALLELISM=4
@@ -91,8 +97,9 @@ while [[ $# -gt 0 ]]; do
     --pull-only)    MODE="pull-only"; shift ;;
     --discover)     MODE="discover"; shift ;;
     --print-images) MODE="print-images"; shift ;;
+    --print-locked) MODE="print-locked"; shift ;;
     --image-list)   IMAGE_LIST="$2"; shift 2 ;;
-    --tfvars)       TFVARS_FILE="$2"; shift 2 ;;
+    --tfvars)       TFVARS_FILES+=("$2"); shift 2 ;;
     --cluster)      CLUSTER_NAME="$2"; shift 2 ;;
     --platform)     USER_PLATFORM="$2"; shift 2 ;;
     --lock-file)    LOCK_FILE="$2"; shift 2 ;;
@@ -105,220 +112,111 @@ done
 shell_cli_maybe_execute_or_preview_summary usage \
   "would ${MODE} preload image workflow using ${IMAGE_LIST}"
 
-is_true() {
-  case "${1:-}" in
-    true|TRUE|1|yes|YES|y|Y) return 0 ;;
-    *) return 1 ;;
-  esac
+# Which images the configuration uses -----------------------------------------
+
+image_rule_components() {
+  jq -r --slurpfile rules "${IMAGE_RULES_FILE}" \
+    '.components | keys[] | select(. as $name | any($rules[0].rules[].any_of[][]; . == $name))' "${COMPONENT_RULES_FILE}"
 }
 
-has_toggle_env_overrides() {
-  local env_key
+# Every Terraform variable the image rules ask about, directly or through a
+# component.
+image_rule_variables() {
+  local component
+  {
+    jq -r --slurpfile components "${COMPONENT_RULES_FILE}" '
+      .rules[].any_of[][] | split("=")[0] | select(in($components[0].components) | not)
+    ' "${IMAGE_RULES_FILE}"
+    while IFS= read -r component; do
+      component_rules_toggles "${component}"
+    done < <(image_rule_components)
+  } | sort -u
+}
 
-  for env_key in PRELOAD_ENABLE_PROMETHEUS PRELOAD_ENABLE_GRAFANA PRELOAD_ENABLE_VICTORIA_LOGS PRELOAD_ENABLE_HEADLAMP PRELOAD_ENABLE_METRICS_SERVER PRELOAD_ENABLE_EXTERNAL_SECRETS PRELOAD_ENABLE_PROGRESSIVE_DELIVERY PRELOAD_ENABLE_SSO PRELOAD_ENABLE_ACTIONS_RUNNER PRELOAD_ENABLE_HUBBLE; do
-    if [[ -n "${!env_key:-}" ]]; then
-      return 0
-    fi
+preload_variable_env_name() {
+  printf 'PRELOAD_%s\n' "$(tr '[:lower:]' '[:upper:]' <<<"$1")"
+}
+
+# preload_setting VARIABLE: PRELOAD_<VARIABLE>, else the last tfvars file that
+# sets it, else Terraform's own default.
+preload_setting() {
+  local env_name file value="" found
+  env_name="$(preload_variable_env_name "$1")"
+  if [[ -n "${!env_name:-}" ]]; then
+    printf '%s\n' "${!env_name}"
+    return 0
+  fi
+  for file in ${TFVARS_FILES[@]+"${TFVARS_FILES[@]}"}; do
+    found="$(operator_facts_scalar_from_file "${file}" "$1")"
+    value="${found:-${value}}"
   done
+  [[ -n "${value}" ]] || value="$(tf_default_from_variables "$1")"
+  printf '%s\n' "${value}"
+}
 
+preload_has_settings() {
+  local variable env_name
+  [[ "${#TFVARS_FILES[@]}" -eq 0 ]] || return 0
+  while IFS= read -r variable; do
+    env_name="$(preload_variable_env_name "${variable}")"
+    [[ -z "${!env_name:-}" ]] || return 0
+  done < <(image_rule_variables)
   return 1
 }
 
-DEFAULT_TFVARS_FILE="${SCRIPT_DIR}/../stages/900-sso.tfvars"
-if [[ -z "${TFVARS_FILE}" && -f "${DEFAULT_TFVARS_FILE}" ]] && ! has_toggle_env_overrides; then
-  TFVARS_FILE="${DEFAULT_TFVARS_FILE}"
-fi
-
-terminate_pid_safe() {
-  local pid="$1"
-  local grace="${2:-2}"
-  local waited=0
-
-  kill "$pid" >/dev/null 2>&1 || true
-  while kill -0 "$pid" >/dev/null 2>&1 && [[ "$waited" -lt "$grace" ]]; do
-    sleep 1
-    waited=$((waited + 1))
-  done
-
-  if kill -0 "$pid" >/dev/null 2>&1; then
-    kill -9 "$pid" >/dev/null 2>&1 || true
-  fi
-
-  wait "$pid" >/dev/null 2>&1 || true
+# {"enable_sso":"true","cert_manager":"false",...}: what the image rules look up.
+image_rule_answers() {
+  local name value
+  {
+    while IFS= read -r name; do
+      value="$(preload_setting "${name}")"
+      ! toggle_is_on "${value}" || value=true
+      printf '%s\t%s\n' "${name}" "${value}"
+    done < <(image_rule_variables)
+    while IFS= read -r name; do
+      value="$(component_needed "${name}" preload_setting)" || return 1
+      printf '%s\t%s\n' "${name}" "${value}"
+    done < <(image_rule_components)
+  } | jq -Rn '[inputs | split("\t") | {(.[0]): .[1]}] | add'
 }
 
-tfvar_bool() {
-  local file="$1"
-  local key="$2"
-  local line value
+# sort_images_by_use: reads "image<TAB>full name" lines, and prints each with
+# "use", or "skip" and what the image is for.
+sort_images_by_use() {
+  local answers
+  answers="$(image_rule_answers)" || return 1
+  jq -Rr --argjson answers "${answers}" --slurpfile rules "${IMAGE_RULES_FILE}" '
+    def holds: split("=") as [$name, $wanted] | $answers[$name] == ($wanted // "true");
+    split("\t") as [$image, $full] | ($full | sub("@.*$"; "") | sub(":[^/:]*$"; "")) as $repository
+    | [$rules[0].rules[] | select(any(.repositories[]; . == $repository))] as $matching
+    | if ($matching == []) or any($matching[].any_of[]; all(.[]; holds)) then "use\t\($image)\t"
+      else "skip\t\($image)\t\($matching[0].why)" end
+  '
+}
 
-  if [[ -z "${file}" || ! -f "${file}" ]]; then
-    echo ""
+# images_in_use LIST: LIST without the images the configuration does not use,
+# which are named on stderr.
+images_in_use() {
+  local image verdict why sorted
+  local -a unused=()
+
+  if ! preload_has_settings; then
+    printf '%s\n' "$1"
     return 0
   fi
+  sorted="$(while IFS= read -r image; do
+    [[ -z "${image}" ]] || printf '%s\t%s\n' "${image}" "$(canonicalize_image_ref "${image}")"
+  done <<<"$1" | sort_images_by_use)" || return 1
 
-  line=$(grep -E "^[[:space:]]*${key}[[:space:]]*=" "${file}" 2>/dev/null | tail -n 1 || true)
-  if [[ -z "${line}" ]]; then
-    echo ""
-    return 0
-  fi
-
-  value=$(echo "${line}" | sed -E "s/^[[:space:]]*${key}[[:space:]]*=[[:space:]]*\"?([^\"#]+)\"?.*$/\1/" | xargs)
-  case "${value}" in
-    true|false) echo "${value}" ;;
-    *) echo "" ;;
-  esac
-}
-
-toggle_or_default() {
-  local key="$1"
-  local default="$2"
-  local value
-
-  value=$(tfvar_bool "${TFVARS_FILE}" "${key}")
-  if [[ -n "${value}" ]]; then
-    echo "${value}"
-  else
-    echo "${default}"
-  fi
-}
-
-toggle_input_or_default() {
-  local env_key="$1"
-  local tfvar_key="$2"
-  local default="$3"
-  local env_val="${!env_key:-}"
-
-  if [[ -n "${env_val}" ]]; then
-    if is_true "${env_val}"; then
-      echo "true"
-    else
-      echo "false"
-    fi
-    return 0
-  fi
-
-  toggle_or_default "${tfvar_key}" "${default}"
-}
-
-
-is_otel_collector_image() {
-  local img="$1"
-  case "${img}" in
-    otel/opentelemetry-collector-contrib:*|docker.io/otel/opentelemetry-collector-contrib:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_prometheus_image() {
-  local img="$1"
-  case "${img}" in
-    dhi.io/prometheus:*|dhi.io/prometheus-config-reloader:*|dhi.io/alertmanager:*|dhi.io/kube-state-metrics:*|dhi.io/node-exporter:*|quay.io/prometheus/*:*|quay.io/prometheus-operator/*:*|docker.io/prom/*:*|docker.io/prometheus-operator/*:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_grafana_image() {
-  local img="$1"
-  case "${img}" in
-    dhi.io/grafana:*|dhi.io/k8s-sidecar:*|grafana/grafana:*|docker.io/grafana/grafana:*|quay.io/kiwigrid/k8s-sidecar:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-
-is_victoria_logs_image() {
-  local img="$1"
-  case "${img}" in
-    victoriametrics/victoria-logs:*|docker.io/victoriametrics/victoria-logs:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-
-is_headlamp_image() {
-  local img="$1"
-  case "${img}" in
-    ghcr.io/headlamp-k8s/headlamp:*|node:lts-alpine) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_hubble_image() {
-  local img="$1"
-  case "${img}" in
-    quay.io/cilium/hubble-relay:*|quay.io/cilium/hubble-ui:*|quay.io/cilium/hubble-ui-backend:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_metrics_server_image() {
-  local img="$1"
-  case "${img}" in
-    registry.k8s.io/metrics-server/metrics-server:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_external_secrets_image() {
-  local img="$1"
-  case "${img}" in
-    ghcr.io/external-secrets/external-secrets:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_argo_rollouts_image() {
-  local img="$1"
-  case "${img}" in
-    quay.io/argoproj/argo-rollouts:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-is_sso_image() {
-  local img="$1"
-  case "${img}" in
-    *) return 1 ;;
-  esac
-}
-
-is_actions_runner_image() {
-  local img="$1"
-  case "${img}" in
-    docker:*|gitea/act_runner:*|docker.io/gitea/act_runner:*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
-image_is_any_of() {
-  local image="$1" component=""
-  shift
-  for component in "$@"; do
-    "is_${component}_image" "${image}" && return 0
-  done
-  return 1
-}
-
-# Takes one toggle per component, in the order of the list below.
-filter_images_by_toggles() {
-  local component="" image=""
-  local -a disabled=()
-
-  for component in prometheus grafana victoria_logs headlamp metrics_server \
-    external_secrets argo_rollouts sso actions_runner hubble; do
-    is_true "$1" || disabled+=("${component}")
-    shift
-  done
-  # The collector only feeds these three.
-  if [[ "${disabled[*]-} " == "prometheus grafana victoria_logs "* ]]; then
-    disabled+=(otel_collector)
-  fi
-
-  while IFS= read -r image; do
-    [[ -n "${image}" ]] || continue
-    image_is_any_of "${image}" ${disabled[@]+"${disabled[@]}"} || printf '%s\n' "${image}"
-  done <<< "$images"
+  while IFS=$'\t' read -r verdict image why; do
+    case "${verdict}" in
+      use) printf '%s\n' "${image}" ;;
+      skip) unused+=("${image}  (${why})") ;;
+    esac
+  done <<<"${sorted}"
+  [[ "${#unused[@]}" -gt 0 ]] || return 0
+  echo "Skipping ${#unused[@]} image(s) this configuration does not use:" >&2
+  printf '  - %s\n' "${unused[@]}" >&2
 }
 
 normalize_arch() {
@@ -372,85 +270,6 @@ kind_get_clusters_safe() {
       rm -f "$tmp"
       echo "WARN: kind get clusters timed out after ${timeout}s" >&2
       return 124
-    fi
-    sleep 1
-  done
-
-  wait "$pid"
-  rc=$?
-  cat "$tmp"
-  rm -f "$tmp"
-  return "$rc"
-}
-
-docker_image_exists() {
-  local img="$1"
-  local timeout="${PRELOAD_DOCKER_INSPECT_TIMEOUT_SECONDS:-15}"
-  local pid start elapsed
-
-  docker image inspect "$img" >/dev/null 2>&1 &
-  pid=$!
-  start="$(date +%s)"
-
-  while kill -0 "$pid" >/dev/null 2>&1; do
-    elapsed=$(( $(date +%s) - start ))
-    if [[ "$elapsed" -ge "$timeout" ]]; then
-      terminate_pid_safe "$pid"
-      echo "WARN: docker image inspect timed out for $img after ${timeout}s" >&2
-      return 1
-    fi
-    sleep 1
-  done
-
-  wait "$pid"
-}
-
-docker_image_repo_digests() {
-  local img="$1"
-  local timeout="${PRELOAD_DOCKER_INSPECT_TIMEOUT_SECONDS:-15}"
-  local tmp pid start elapsed rc
-
-  tmp="$(mktemp)"
-  docker image inspect --format '{{join .RepoDigests "\n"}}' "$img" >"$tmp" 2>/dev/null &
-  pid=$!
-  start="$(date +%s)"
-
-  while kill -0 "$pid" >/dev/null 2>&1; do
-    elapsed=$(( $(date +%s) - start ))
-    if [[ "$elapsed" -ge "$timeout" ]]; then
-      terminate_pid_safe "$pid"
-      rm -f "$tmp"
-      echo "WARN: docker repo digest inspect timed out for $img after ${timeout}s" >&2
-      return 1
-    fi
-    sleep 1
-  done
-
-  wait "$pid"
-  rc=$?
-  cat "$tmp"
-  rm -f "$tmp"
-  return "$rc"
-}
-
-docker_pull_safe() {
-  local ref="$1"
-  shift || true
-  local timeout="${PRELOAD_DOCKER_PULL_TIMEOUT_SECONDS:-180}"
-  local tmp pid start elapsed rc
-
-  tmp="$(mktemp)"
-  docker pull "$@" "$ref" >"$tmp" 2>&1 &
-  pid=$!
-  start=$(date +%s)
-
-  while kill -0 "$pid" >/dev/null 2>&1; do
-    elapsed=$(( $(date +%s) - start ))
-    if [[ "$elapsed" -ge "$timeout" ]]; then
-      terminate_pid_safe "$pid"
-      rm -f "$tmp"
-      echo "WARN: docker pull timed out for $ref after ${timeout}s" >&2
-      return 1
     fi
     sleep 1
   done
@@ -768,10 +587,26 @@ default_lock_file_for_platform() {
   echo "${SCRIPT_DIR}/preload-images.${plat}.lock"
 }
 
+# The variants share one lock file, so refreshing it for a variant's list covers
+# every variant's images, whatever features this run has turned off. A list from
+# anywhere else gets a lock of its own images.
+images_to_lock() {
+  local shipped="${REPO_ROOT}/kubernetes"
+
+  if [[ "${IMAGE_LIST}" -ef "${shipped}/kind/preload-images.txt" ||
+    "${IMAGE_LIST}" -ef "${shipped}/lima/preload-images.txt" ||
+    "${IMAGE_LIST}" -ef "${shipped}/docker-desktop/preload-images.txt" ]]; then
+    { printf '%s\n' "${images}"; cat "${shipped}"/*/preload-images.txt; } |
+      sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | awk 'NF && !/^#/ && !seen[$0]++'
+    return
+  fi
+  printf '%s\n' "${images}"
+}
+
 generate_lock_file() {
   local out="$1"
   local tmp
-  local explicit_digest digest repo
+  local explicit_digest digest repo locked
   require_cmd jq
   tmp="$(mktemp)"
 
@@ -787,57 +622,22 @@ generate_lock_file() {
 
     digest="$(resolve_platform_digest "$img" 2>/dev/null || true)"
     if [[ -z "$digest" ]]; then
-      echo "  WARN    unable to resolve digest for $img ($TARGET_PLATFORM); will fall back to docker pull --platform" >&2
+      # dhi.io needs a login, so a refresh without one must not lose a digest.
+      locked="$(awk -F '\t' -v img="$img" '$1 == img { print $2; exit }' "$out" 2>/dev/null || true)"
+      if [[ "$locked" == *@sha256:* ]]; then
+        echo "  WARN    unable to resolve digest for $img ($TARGET_PLATFORM); keeping the locked one" >&2
+        printf '%s\t%s\n' "$img" "$locked" >>"$tmp"
+        continue
+      fi
+      echo "  WARN    unable to resolve digest for $img ($TARGET_PLATFORM); it cannot be used until one is locked" >&2
       printf '%s\t-\n' "$img" >>"$tmp"
       continue
     fi
     repo="$(image_repo_no_tag "$img")"
     printf '%s\t%s@%s\n' "$img" "$repo" "$digest" >>"$tmp"
-  done <<< "$images"
+  done < <(images_to_lock)
 
   mv -f "$tmp" "$out"
-}
-
-lookup_pinned_ref() {
-  local img="$1"
-  if [[ ! -f "$LOCK_FILE" ]]; then
-    return 1
-  fi
-  awk -F '\t' -v img="$img" '$1 == img {print $2; exit 0}' "$LOCK_FILE"
-}
-
-image_has_digest() {
-  local img="$1"
-  local digest="$2"
-  docker_image_repo_digests "$img" 2>/dev/null | grep -q "@${digest}$"
-}
-
-ensure_pinned_tag() {
-  local img="$1"
-  local pinned_ref="$2"
-
-  [[ -z "$pinned_ref" ]] && return 1
-  if [[ -n "$(image_digest_from_ref "$img")" ]]; then
-    if docker_image_exists "$img"; then
-      return 0
-    fi
-    if ! docker_image_exists "$pinned_ref"; then
-      docker_pull_safe "$pinned_ref" >/dev/null
-    fi
-    return 0
-  fi
-
-  local digest="${pinned_ref##*@}"
-
-  if docker_image_exists "$img" && image_has_digest "$img" "$digest"; then
-    return 0
-  fi
-
-  # Prefer local availability of the pinned ref to avoid hitting registries.
-  if ! docker_image_exists "$pinned_ref"; then
-    docker_pull_safe "$pinned_ref" >/dev/null
-  fi
-  docker tag "$pinned_ref" "$img"
 }
 
 # --- Discover mode: dump images from running cluster ---
@@ -881,50 +681,8 @@ if [[ -n "${required_workflow_images}" ]]; then
   fi
 fi
 
-HAS_TOGGLE_INPUTS="false"
-if [[ -n "${TFVARS_FILE}" && -f "${TFVARS_FILE}" ]]; then
-  HAS_TOGGLE_INPUTS="true"
-fi
-for env_key in PRELOAD_ENABLE_PROMETHEUS PRELOAD_ENABLE_GRAFANA PRELOAD_ENABLE_VICTORIA_LOGS PRELOAD_ENABLE_HEADLAMP PRELOAD_ENABLE_METRICS_SERVER PRELOAD_ENABLE_EXTERNAL_SECRETS PRELOAD_ENABLE_PROGRESSIVE_DELIVERY PRELOAD_ENABLE_SSO PRELOAD_ENABLE_ACTIONS_RUNNER PRELOAD_ENABLE_HUBBLE; do
-  if [[ -n "${!env_key:-}" ]]; then
-    HAS_TOGGLE_INPUTS="true"
-    break
-  fi
-done
-
-if is_true "${HAS_TOGGLE_INPUTS}"; then
-  ENABLE_PROMETHEUS="$(toggle_input_or_default "PRELOAD_ENABLE_PROMETHEUS" "enable_prometheus" "false")"
-  ENABLE_GRAFANA="$(toggle_input_or_default "PRELOAD_ENABLE_GRAFANA" "enable_grafana" "false")"
-  ENABLE_VICTORIA_LOGS="$(toggle_input_or_default "PRELOAD_ENABLE_VICTORIA_LOGS" "enable_victoria_logs" "false")"
-  ENABLE_HEADLAMP="$(toggle_input_or_default "PRELOAD_ENABLE_HEADLAMP" "enable_headlamp" "false")"
-  ENABLE_METRICS_SERVER="$(toggle_input_or_default "PRELOAD_ENABLE_METRICS_SERVER" "enable_metrics_server" "false")"
-  ENABLE_EXTERNAL_SECRETS="$(toggle_input_or_default "PRELOAD_ENABLE_EXTERNAL_SECRETS" "enable_external_secrets" "false")"
-  ENABLE_PROGRESSIVE_DELIVERY="$(toggle_input_or_default "PRELOAD_ENABLE_PROGRESSIVE_DELIVERY" "enable_progressive_delivery" "false")"
-  ENABLE_SSO="$(toggle_input_or_default "PRELOAD_ENABLE_SSO" "enable_sso" "false")"
-  ENABLE_ACTIONS_RUNNER="$(toggle_input_or_default "PRELOAD_ENABLE_ACTIONS_RUNNER" "enable_actions_runner" "false")"
-  # Hubble follows the cluster's own default rather than false: enable_hubble
-  # defaults to true in variables.tf, so defaulting to false here would silently
-  # stop preloading images the default profile does deploy.
-  ENABLE_HUBBLE="$(toggle_input_or_default "PRELOAD_ENABLE_HUBBLE" "enable_hubble" "true")"
-
-  if [[ -n "${TFVARS_FILE}" && -f "${TFVARS_FILE}" ]]; then
-    echo "Applying feature filters from ${TFVARS_FILE} with PRELOAD_ENABLE_* env overrides" >&2
-  else
-    echo "Applying feature filters from PRELOAD_ENABLE_* env overrides" >&2
-  fi
-
-  images="$(filter_images_by_toggles \
-    "${ENABLE_PROMETHEUS}" \
-    "${ENABLE_GRAFANA}" \
-    "${ENABLE_VICTORIA_LOGS}" \
-    "${ENABLE_HEADLAMP}" \
-    "${ENABLE_METRICS_SERVER}" \
-    "${ENABLE_EXTERNAL_SECRETS}" \
-    "${ENABLE_PROGRESSIVE_DELIVERY}" \
-    "${ENABLE_SSO}" \
-    "${ENABLE_ACTIONS_RUNNER}" \
-    "${ENABLE_HUBBLE}")"
-fi
+locked_image_check_settings "$images" || exit 2
+images="$(images_in_use "$images")"
 
 if [[ -z "$images" ]]; then
   echo "No images found in $IMAGE_LIST"
@@ -936,129 +694,103 @@ if [[ "$MODE" == "print-images" ]]; then
   exit 0
 fi
 
-if [[ "$MODE" != "pull-only" ]]; then
+if [[ "$MODE" == "default" ]]; then
   ensure_kind_load_cli_compatible
 fi
 
 require_cmd docker
 
-total="$(echo "$images" | wc -l | tr -d ' ')"
-echo "Found $total image(s) in $IMAGE_LIST"
+total="$(wc -l <<<"$images" | tr -d ' ')"
+echo "Found $total image(s) in $IMAGE_LIST" >&2
 
 TARGET_PLATFORM="$(detect_target_platform)"
 if [[ "$TARGET_PLATFORM" != */* ]]; then
   echo "WARN: unable to detect a valid platform; defaulting to linux/amd64" >&2
   TARGET_PLATFORM="linux/amd64"
 fi
-echo "Using platform: $TARGET_PLATFORM"
+echo "Using platform: $TARGET_PLATFORM" >&2
 
 if [[ -z "$LOCK_FILE" ]]; then
   LOCK_FILE="$(default_lock_file_for_platform "$TARGET_PLATFORM")"
 fi
 
 if [[ "$REFRESH_LOCK" -eq 1 || ! -f "$LOCK_FILE" ]]; then
-  echo "Generating lock file: $LOCK_FILE"
+  echo "Generating lock file: $LOCK_FILE" >&2
   generate_lock_file "$LOCK_FILE"
 fi
 
+if [[ "$MODE" == "print-locked" ]]; then
+  while IFS= read -r img; do
+    printf '%s\t%s\n' "$img" "$(locked_image_ref "$img" "$LOCK_FILE")"
+  done <<<"$images"
+  exit 0
+fi
+
 pairs_file="$(mktemp)"
-pull_results_dir="$(mktemp -d)"
-PULL_RESULTS_DIR="$pull_results_dir"
+PULL_RESULTS_DIR="$(mktemp -d)"
 trap 'rm -f "$pairs_file"; rm -rf "$PULL_RESULTS_DIR"' EXIT
 idx=0
 while IFS= read -r img; do
-  [[ -z "$img" ]] && continue
   idx=$((idx + 1))
-  pinned="$(lookup_pinned_ref "$img" || true)"
-  [[ -z "$pinned" ]] && pinned="-"
-  printf '%s\t%s\t%s\n' "$idx" "$img" "$pinned" >>"$pairs_file"
-done <<< "$images"
+  pinned="$(locked_image_ref "$img" "$LOCK_FILE")"
+  printf '%s\t%s\t%s\n' "$idx" "$img" "${pinned:--}" >>"$pairs_file"
+done <<<"$images"
 
-# --- Pull images (ensure the correct platform is cached locally) ---
+# --- Pull images ---
+# pull_image IDX IMAGE LOCKED_REF records cached, pulled, missing or failed, and
+# the line to print, in PULL_RESULTS_DIR. Runs in a shell of its own.
 pull_image() {
-  local idx="$1"
-  local img="$2"
-  local pinned_ref="${3:-}"
-  local prefix
-  local result
+  local prefix="$1/${total}" img="$2" ref="${3#-}" state="pulled" problem line
 
-  prefix="${idx}/${total}"
-  [[ "$pinned_ref" == "-" ]] && pinned_ref=""
-
-  if docker_image_exists "$img"; then
-    if [[ -n "$pinned_ref" ]]; then
-      if ensure_pinned_tag "$img" "$pinned_ref"; then
-        result="  [$prefix] cached  $img (pinned)"
-        printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
-        return 0
-      fi
-    fi
-    result="  [$prefix] cached  $img"
-    printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
-    return 0
+  if [[ -n "$ref" ]] && docker_image_exists "$ref"; then
+    state="cached"
   fi
-
-  if [[ -n "$pinned_ref" ]]; then
-    if ! ensure_pinned_tag "$img" "$pinned_ref"; then
-      result="  WARN    [$prefix] failed to pull/pin $img (continuing)"
-      printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
-      return 0
-    fi
-
-    result="  [$prefix] pulled  $img (pinned: $TARGET_PLATFORM)"
-    printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
-    return 0
+  if [[ "$state" == "pulled" ]] && locked_image_may_be_missing "$img"; then
+    state="missing"
+    line="  MISSING [$prefix] $img (PRELOAD_ALLOW_MISSING)"
+  elif problem="$(ensure_locked_image "$img" "$ref")"; then
+    line="  [$prefix] $state  $img (${ref##*@})"
+  else
+    state="failed"
+    line="$(locked_image_report_failure "$img" "$problem")"
   fi
-
-  if ! docker_pull_safe "$img" --platform "$TARGET_PLATFORM" | tail -1; then
-    result="  WARN    [$prefix] failed to pull $img (continuing)"
-    printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
-    return 0  # graceful: continue with other images
-  fi
-
-  result="  [$prefix] pulled  $img ($TARGET_PLATFORM)"
-  printf '%s\n' "$result" >"${PULL_RESULTS_DIR}/${idx}.log"
+  printf '%s\n%s\n' "$state" "$line" >"${PULL_RESULTS_DIR}/$1.log"
 }
 export -f pull_image
-export TARGET_PLATFORM
-export total
-export PULL_RESULTS_DIR
-
-export -f terminate_pid_safe
-export -f docker_image_exists
-export -f docker_image_repo_digests
-export -f docker_pull_safe
-export -f ensure_pinned_tag
-export -f image_has_digest
-export -f image_digest_from_ref
+export total PULL_RESULTS_DIR LOCKED_IMAGES_LIB="${SCRIPT_DIR}/locked-images.sh"
 
 echo ""
 echo "Pulling images (parallelism=$PARALLELISM)..."
-xargs -P "$PARALLELISM" -n 3 <"$pairs_file" bash -c 'pull_image "$@"' _
+# shellcheck disable=SC2016 # the inner shell expands these
+xargs -P "$PARALLELISM" -n 3 <"$pairs_file" bash -c 'source "$LOCKED_IMAGES_LIB"; pull_image "$@"' _
 
 echo "Pull results (ordered):"
-pull_results_missing=0
 pull_cached=0
+missing=()
+failed_pulls=()
+ready_file="$(mktemp)"
+trap 'rm -f "$pairs_file" "$ready_file"; rm -rf "$PULL_RESULTS_DIR"' EXIT
 while IFS=$'\t' read -r idx img pinned_ref; do
-  if [[ -f "${PULL_RESULTS_DIR}/${idx}.log" ]]; then
-    result_line="$(cat "${PULL_RESULTS_DIR}/${idx}.log")"
-    echo "$result_line"
-    if [[ "$result_line" == *" cached  "* ]]; then
-      pull_cached=$((pull_cached + 1))
-    fi
-  else
-    echo "  WARN    [$prefix] no pull result recorded for $img"
-    pull_results_missing=$((pull_results_missing + 1))
-  fi
-done < "$pairs_file"
+  result="${PULL_RESULTS_DIR}/${idx}.log"
+  [[ -f "$result" ]] || printf 'failed\n  FAIL    %s: the pull ended without a result\n' "$img" >"$result"
+  sed 1d "$result"
+  case "$(head -n 1 "$result")" in
+    cached) pull_cached=$((pull_cached + 1)) ;;
+    missing) missing+=("$img"); continue ;;
+    failed) failed_pulls+=("$img"); continue ;;
+  esac
+  printf '%s\t%s\t%s\n' "$idx" "$img" "$pinned_ref" >>"$ready_file"
+done <"$pairs_file"
 
-if [[ "$pull_results_missing" -gt 0 ]]; then
-  echo "WARN: missing pull results for ${pull_results_missing} image(s)" >&2
+if [[ "${#failed_pulls[@]}" -gt 0 ]]; then
+  locked_image_stop "$LOCK_FILE" "${failed_pulls[@]}"
+  exit 1
 fi
 
 if [[ "$MODE" == "pull-only" ]]; then
   echo ""
-  echo "Done (pull-only mode). cached=$pull_cached total=$total"
+  locked_image_left_out ${missing[@]+"${missing[@]}"}
+  echo "Done (pull-only mode). cached=$pull_cached missing=${#missing[@]} total=$total"
   exit 0
 fi
 
@@ -1074,12 +806,11 @@ fi
 
 # Load images one-by-one so a single corrupt manifest doesn't block everything.
 loaded=0
-skipped=0
 failed=0
 cluster_cached=0
 workdir="$(mktemp -d)"
 cluster_refs_dir="$(mktemp -d)"
-trap 'rm -rf "$workdir" "$cluster_refs_dir" "$pairs_file" "$PULL_RESULTS_DIR"' EXIT
+trap 'rm -rf "$workdir" "$cluster_refs_dir" "$pairs_file" "$ready_file" "$PULL_RESULTS_DIR"' EXIT
 
 declare -a CLUSTER_NODES=()
 while IFS= read -r node; do
@@ -1149,6 +880,23 @@ save_image_archive() {
   wait "$pid"
 }
 
+# pull_on_every_node IMG REF: has each node fetch REF, the locked digest when
+# there is one, and gives it the name IMG that the pods ask for.
+pull_on_every_node() {
+  local node nodes node_ref pull_ref
+  # containerd only takes full names, so docker.io/library/node, not node.
+  node_ref="$(canonicalize_image_ref "$1")"
+  pull_ref="$(canonicalize_image_ref "$2")"
+
+  nodes="$(kind_get_nodes_safe)" || return 1
+  [[ -n "$nodes" ]] || return 1
+  while IFS= read -r node; do
+    docker exec --privileged "$node" ctr --namespace=k8s.io images pull --platform "$TARGET_PLATFORM" "$pull_ref" </dev/null >/dev/null 2>&1 || return 1
+    [[ "$pull_ref" != "$node_ref" ]] || continue
+    docker exec --privileged "$node" ctr --namespace=k8s.io images tag --force "$pull_ref" "$node_ref" </dev/null >/dev/null 2>&1 || return 1
+  done <<<"$nodes"
+}
+
 load_image_with_fallback() {
   local img="$1"
   local archive="$2"
@@ -1171,23 +919,11 @@ load_image_with_fallback() {
       return 0
     fi
 
-    if kind_get_nodes_safe >/dev/null 2>&1; then
-      local node
-      local all_ok=1
-      while IFS= read -r node; do
-        [[ -z "$node" ]] && continue
-        if ! docker exec --privileged "$node" ctr --namespace=k8s.io images pull --platform "$TARGET_PLATFORM" "$img" >/dev/null 2>&1; then
-          all_ok=0
-          break
-        fi
-      done < <(kind_get_nodes_safe || true)
-
-      if [[ "$all_ok" -eq 1 ]]; then
-        echo "  INFO    [$prefix] loaded $img via node pull fallback" >&2
-        rm -f "$tmp_fallback_log"
-        rm -f "$tmp_log"
-        return 0
-      fi
+    if pull_on_every_node "$img" "${4:-$img}"; then
+      echo "  INFO    [$prefix] loaded $img via node pull fallback" >&2
+      rm -f "$tmp_fallback_log"
+      rm -f "$tmp_log"
+      return 0
     fi
 
     rm -f "$tmp_fallback_log"
@@ -1199,35 +935,15 @@ load_image_with_fallback() {
 }
 
 while IFS=$'\t' read -r idx img pinned_ref; do
-  [[ "$pinned_ref" == "-" ]] && pinned_ref=""
   prefix="${idx}/${total}"
+  # A name that carries its own digest was never given to the local image.
   load_ref="$img"
+  [[ "$img" != *@sha256:* ]] || docker_image_exists "$img" || load_ref="$pinned_ref"
 
   if cluster_has_image_on_all_nodes "$img" "$pinned_ref"; then
     echo "  [$prefix] present $img (already in kind nodes)"
     cluster_cached=$((cluster_cached + 1))
     continue
-  fi
-
-  if ! docker_image_exists "$load_ref"; then
-    if [[ -n "$pinned_ref" && -n "$(image_digest_from_ref "$img")" ]] && docker_image_exists "$pinned_ref"; then
-      load_ref="$pinned_ref"
-    else
-      echo "  [$prefix] skip    $img (not in local cache)"
-      skipped=$((skipped + 1))
-      continue
-    fi
-  fi
-
-  if [[ -n "$pinned_ref" ]]; then
-    if ! ensure_pinned_tag "$img" "$pinned_ref"; then
-      echo "  WARN    [$prefix] failed to pin $img to $TARGET_PLATFORM (continuing)" >&2
-      failed=$((failed + 1))
-      continue
-    fi
-    if [[ -n "$(image_digest_from_ref "$img")" ]] && ! docker_image_exists "$img" && docker_image_exists "$pinned_ref"; then
-      load_ref="$pinned_ref"
-    fi
   fi
 
   archive="${workdir}/image-$(echo "$load_ref" | tr '/:@' '___').tar"
@@ -1237,28 +953,23 @@ while IFS=$'\t' read -r idx img pinned_ref; do
     continue
   fi
 
-  if load_image_with_fallback "$load_ref" "$archive" "$prefix"; then
+  if load_image_with_fallback "$load_ref" "$archive" "$prefix" "$pinned_ref"; then
     loaded=$((loaded + 1))
     echo "  [$prefix] loaded  $img"
     continue
   fi
 
-  echo "  INFO    [$prefix] load failed for $img; refreshing pinned ref and retrying once..." >&2
-  if [[ -n "$pinned_ref" ]] && ensure_pinned_tag "$img" "$pinned_ref"; then
-    if [[ -n "$(image_digest_from_ref "$img")" ]] && ! docker_image_exists "$img" && docker_image_exists "$pinned_ref"; then
-      load_ref="$pinned_ref"
-    fi
-    save_image_archive "$load_ref" "$archive" >/dev/null 2>&1 || true
-  fi
-
-  if load_image_with_fallback "$load_ref" "$archive" "$prefix"; then
+  echo "  INFO    [$prefix] load failed for $img; saving it again and retrying once..." >&2
+  save_image_archive "$load_ref" "$archive" >/dev/null 2>&1 || true
+  if load_image_with_fallback "$load_ref" "$archive" "$prefix" "$pinned_ref"; then
     loaded=$((loaded + 1))
     echo "  [$prefix] loaded  $img"
   else
     echo "  WARN    [$prefix] failed to load $img into kind (continuing)" >&2
     failed=$((failed + 1))
   fi
-done < "$pairs_file"
+done <"$ready_file"
 
 echo ""
-echo "Done. cached=$pull_cached cluster_cached=$cluster_cached loaded=$loaded skipped=$skipped failed=$failed total=$total"
+locked_image_left_out ${missing[@]+"${missing[@]}"}
+echo "Done. cached=$pull_cached cluster_cached=$cluster_cached loaded=$loaded missing=${#missing[@]} failed=$failed total=$total"

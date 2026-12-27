@@ -111,7 +111,7 @@ setup() {
   run rg -n '^min-release-age=7$' "${REPO_ROOT}/apps/idp-sdk/.npmrc"
   [ "${status}" -eq 0 ]
 
-  run jq -e '.packageManager == "npm@11.12.1"' "${REPO_ROOT}/apps/idp-sdk/package.json"
+  run jq -e '.packageManager == "npm@11.21.3"' "${REPO_ROOT}/apps/idp-sdk/package.json"
   [ "${status}" -eq 0 ]
 
   run rg -n '^go 1\.26$' "${REPO_ROOT}/apps/idp-mcp/go.mod"

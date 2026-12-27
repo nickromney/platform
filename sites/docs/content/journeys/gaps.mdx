@@ -13,8 +13,8 @@ that backs each journey.
   darkSrc="/diagrams/generated/journeys-gaps-1-dark.svg"
   alt="Journey closure map linking the learning paths to concrete source artifacts and exercises"
   priority
-  width={1300}
-  height={760}
+  width={1720}
+  height={462}
 />
 
 ## Closed Learning Slices
@@ -23,22 +23,22 @@ Each row points back to the page where the artifact is explained.
 
 | Learning need | Artifact or exercise | Evidence |
 | --- | --- | --- |
-| First new workload from scratch | `hello-platform` workload and route path | [Kubernetes follow-on journey](/journeys/kubernetes#follow-on-journey) |
-| Promotion from dev to UAT | Separate dev and UAT image patch files for `hello-platform` | [GitOps closure slice](/journeys/argocd-gitops#closure-slice) |
-| Policy authoring kata | `hello-platform` Cilium policy and UAT Kyverno runtime-profile policy | [Cilium closure slice](/journeys/cilium-hubble#closure-slice), [Kyverno closure slice](/journeys/kyverno#closure-slice) |
+| First new workload from scratch | A `hello-platform` workload, route, and policy that you write | [Kubernetes follow-on journey](/journeys/kubernetes#follow-on-journey) |
+| Promotion from dev to UAT | The same patch added to the dev overlay, then the UAT overlay | [GitOps closure slice](/journeys/argocd-gitops#closure-slice) |
+| Policy authoring kata | Subnetcalc Cilium policies and the UAT Kyverno capabilities policy | [Cilium closure slice](/journeys/cilium-hubble#closure-slice), [Kyverno closure slice](/journeys/kyverno#closure-slice) |
 | Identity-to-RBAC mapping | Keycloak platform and app/environment groups mapped into Argo CD, Kubernetes API, Headlamp, and app-route checks | [SSO closure slice](/journeys/sso-dex-keycloak#closure-slice) |
-| Observability investigation | Hubble task now has a real workload and policy boundary to inspect | [Cilium closure slice](/journeys/cilium-hubble#closure-slice) |
-| IaC variable lifecycle | Variable lifecycle checklist for Terraform/Terragrunt changes | [Terraform closure slice](/journeys/terraform-terragrunt#closure-slice) |
-| Internal Git workflow | Dry-run Gitea repo lifecycle script and Makefile target | [Gitea closure slice](/journeys/gitea-version-control#closure-slice) |
+| Observability investigation | Hubble task against the Subnetcalc router and its policy | [Cilium closure slice](/journeys/cilium-hubble#closure-slice) |
+| IaC variable lifecycle | One input traced from stage file to resource | [Terraform closure slice](/journeys/terraform-terragrunt#closure-slice) |
+| Internal Git workflow | Gitea repo lifecycle script and Makefile target | [Gitea closure slice](/journeys/gitea-version-control#closure-slice) |
 | API product shape | Non-applied APIM simulator product example | [APIM closure slice](/journeys/apis-apim-simulator#closure-slice) |
-| AI evaluation | Sentiment model card, evaluation fixture, and test | [Self-hosted AI closure slice](/journeys/self-hosted-ai-sentiment#closure-slice) |
+| Classifier evaluation | Sentiment model card and evaluation fixture | [Sentiment](../apps/sentiment#pattern-breakdown) |
 
 ## Capstone Path
 
 A capstone that would join the journeys together:
 
 ```text
-Create a tiny "hello-platform" service.
+Create the tiny "hello-platform" service.
 Deploy it to dev through Gitea and Argo CD.
 Protect it with Keycloak SSO.
 Expose it through Gateway API.

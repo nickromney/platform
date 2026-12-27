@@ -215,11 +215,30 @@ run('all referenced diagrams are D2-generated', () => {
   if (missing.length) throw new Error(`Non-D2 diagram reference(s):\n${missing.join('\n')}`)
 })
 
+// The browser reserves space from width and height. If they disagree with the
+// SVG, the page jumps when the diagram arrives.
+run('diagram sizes match their SVGs', () => {
+  const wrong = []
+  for (const file of walk('content').filter(path => path.endsWith('.mdx'))) {
+    const text = readFileSync(join(repo, file), 'utf8')
+    for (const [image] of text.matchAll(/<ThemeImage\n[\s\S]*?\/>/g)) {
+      const quoted = ['width', 'height'].map(name => Number(image.match(new RegExp(`${name}=\\{(\\d+)\\}`))?.[1]))
+      for (const [, source] of image.matchAll(/(?:lightSrc|darkSrc)="([^"]+)"/g)) {
+        const box = readFileSync(join(repo, `public${source}`), 'utf8').match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/)
+        const real = [Math.round(Number(box?.[1])), Math.round(Number(box?.[2]))]
+        if (real.join() !== quoted.join()) wrong.push(`${file}: ${source} is ${real.join('x')}, the page says ${quoted.join('x')}`)
+      }
+    }
+  }
+  if (wrong.length) throw new Error(wrong.join('\n'))
+})
+
 run('Nextra navigation includes current platform surfaces', () => {
   const meta = readFileSync(join(repo, 'app/_meta.global.tsx'), 'utf8')
   const required = [
     "'review-environments': 'Review environments'",
     "idp: 'IDP API, SDK, and MCP'",
+    "'first-minimal-cluster': 'Run the minimal cluster'",
   ]
   const missing = required.filter(snippet => !meta.includes(snippet))
   if (missing.length) {
@@ -232,6 +251,7 @@ run('repository map FileTree includes active source trees', () => {
   const map = readFileSync(mapPath, 'utf8')
   const tree = map.match(/<FileTree>[\s\S]*<\/FileTree>/)?.[0] ?? ''
   const required = [
+    'name="minimal"',
     'name="templates"',
     'name="idp-core"',
     'name="idp-mcp"',

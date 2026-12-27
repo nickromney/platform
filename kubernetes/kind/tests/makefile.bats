@@ -409,7 +409,7 @@ EOF
   for target in check-health check-security check-gateway-stack check-cluster check-gateway-urls check-app check-sso check-sso-e2e check-sso-working show-urls; do
     run sed -n "/^${target}:/,/^\\.PHONY:/p" "${REPO_ROOT}/kubernetes/kind/Makefile"
 
-    [ "${status}" -eq 0 ]
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
     [[ "${output}" == *'$(MAKE) assert-kind-active >/dev/null'* ]]
   done
 
@@ -417,11 +417,51 @@ EOF
   grep -Fq '$(MAKE) $(GITEA_SYNC_ASSERT_TARGET) >/dev/null' "${REPO_ROOT}/mk/k8s-variant-lifecycle.mk"
 }
 
-@test "kind gitea-sync uses the runtime-scoped policies deploy key" {
-  run grep -Fn 'SSH_PRIVATE_KEY_PATH="$${SSH_PRIVATE_KEY_PATH:-$(STACK_RUNTIME_DIR)/policies-repo.id_ed25519}"' \
-    "${REPO_ROOT}/kubernetes/kind/Makefile"
+@test "gitea-sync names its own cluster, whatever the environment holds" {
+  # Runs the shared recipe with its cluster checks stood in, and a sync script
+  # that prints what it was given.
+  local dir="${BATS_TEST_TMPDIR}/sync-recipe" variant
+  mkdir -p "${dir}/stack/scripts"
+  printf '%s\n' '#!/usr/bin/env bash' 'echo "args=$* context=${KUBECONFIG_CONTEXT} images=${GITEA_SYNC_TARGET_TFVARS_FILE}."' \
+    >"${dir}/stack/scripts/sync-gitea.sh"
+  chmod +x "${dir}/stack/scripts/sync-gitea.sh"
+  cat >"${dir}/Makefile" <<EOF
+STACK_DIR := ${dir}/stack
+STACK_RUNTIME_SCOPE := \$(SCOPE)
+KUBECONFIG_CONTEXT := \$(SCOPE)-context
+GITEA_SYNC_ASSERT_TARGET = stand-in
+include ${REPO_ROOT}/mk/k8s-variant-lifecycle.mk
+workflow-validate-stage check-platform-env check-kubeconfig stand-in:
+	@:
+EOF
 
-  [ "${status}" -eq 0 ]
+  for variant in kind lima; do
+    grep -Fxq "STACK_RUNTIME_SCOPE := ${variant}" "${REPO_ROOT}/kubernetes/${variant}/Makefile"
+    run env STACK_RUNTIME_SCOPE=other GITEA_SYNC_TARGET_TFVARS_FILE=/other GITEA_SYNC_IMAGE_TFVARS=/other \
+      make --no-print-directory -C "${dir}" gitea-sync SCOPE="${variant}"
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+    [ "${output}" = "args=--target ${variant} --execute context=${variant}-context images=." ] || { echo "${variant}: ${output}"; return 1; }
+  done
+  grep -Fxq 'GITEA_SYNC_IMAGE_TFVARS = $(KIND_OPERATOR_OVERRIDES_FILE)' "${REPO_ROOT}/kubernetes/kind/Makefile"
+}
+
+@test "each cluster's checks read the facts of its own last apply" {
+  local variant print_facts="${BATS_TEST_TMPDIR}/print-facts.mk"
+  printf 'print-facts:\n\t@echo "$(OPERATOR_FACTS_FILE)"\n' >"${print_facts}"
+  for variant in kind lima; do
+    # An exported value from another session must lose to the Makefile's.
+    run env OPERATOR_FACTS_FILE=/another/cluster.json make -s -C "${REPO_ROOT}/kubernetes/${variant}" \
+      -f Makefile -f "${print_facts}" MAKE_INTERNAL_GOALS=print-facts print-facts
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+    [ "${output}" = "${REPO_ROOT}/terraform/kubernetes/.run/${variant}/operator-facts.json" ] || { echo "${variant}: ${output}"; return 1; }
+  done
+}
+
+@test "no shared script falls back to one cluster's runtime files" {
+  # Scripts for kind alone may name kind; anything both clusters run may not.
+  run git -C "${REPO_ROOT}" grep -nE ':-[^}]*(\.run/(kind|lima)|:-kind\}/)' -- 'terraform/kubernetes/scripts/*.sh' 'kubernetes/scripts/*.sh' 'scripts/*.sh' 'tests/kubernetes/**.sh' 'mk/*.mk'
+  # The plugin build cache is shared by every target and only named after kind.
+  [ -z "$(grep -v 'PLUGIN_BUILD_CONTEXT_ROOT=' <<<"${output}")" ] || { echo "${output}"; return 1; }
 }
 
 @test "kind check-version runs the active-variant assertion directly so it can report readiness" {
@@ -1436,7 +1476,7 @@ EOF
   do
     run grep -Eq '^enable_app_of_apps[[:space:]]*=[[:space:]]*true$' \
       "${REPO_ROOT}/kubernetes/kind/stages/${stage_file}"
-    [ "${status}" -eq 0 ]
+    [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
   done
 }
 

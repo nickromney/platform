@@ -150,3 +150,18 @@ advisory() {
   [ "${status}" -eq 0 ]
   [ -z "${output}" ]
 }
+
+@test "the script reads this repo's own files from any directory" {
+  # Without the overrides the setup exports, and with the network answering "none".
+  cat >"${BATS_TEST_TMPDIR}/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+while [ "$1" != --data ]; do shift; done
+jq '{results: [.queries[] | {}]}' "${2#@}"
+EOF
+  cd "${BATS_TEST_TMPDIR}"
+  run env -u REPO_ROOT -u TOOLCHAIN_VERSIONS_FILE -u DEVCONTAINER_DOCKERFILE \
+    -u ADVISORY_SOURCES_FILE -u ADVISORY_ACCEPTED_FILE "${SCRIPT}" --execute
+
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  [[ "${output}" == *"OK   uv "[0-9]* ]]
+}

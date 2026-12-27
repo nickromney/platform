@@ -7,22 +7,24 @@ description: Use the TUI, shared workflow core, and browser wrapper to choose lo
 
 Guided workflows are the operator-friendly layer over the staged Kubernetes
 Makefiles. They keep the well-known shell commands as the source of truth, but
-help you choose a target, stage, action, and app toggles without
-remembering every flag.
+help you choose a variant, stage, presets, action, and app toggles without
+remembering every flag. They drive the full platform only; the
+[minimal cluster](./minimal) has its own Makefile.
 
 The command flow is the same whether you start in the terminal or the browser:
 
 ```text
 Bubble Tea TUI or Go/HTMX browser UI
   -> scripts/platform-workflow.sh
-  -> make -C kubernetes/<target> <stage> <action>
+  -> make -C kubernetes/<variant> <stage> <action>
 ```
 
 The wrapper does not replace the stage Makefiles. It builds the same command
-you would type by hand and, when app toggles are selected, writes a small
-generated tfvars file under `.run/operator/`. Use the generated preview as the
-handoff point: if the preview is surprising, change the selection before you
-run it.
+you would type by hand and, when presets or app toggles are selected, writes a
+small generated tfvars file under `.run/operator/`. The variants, stages,
+actions, and presets all come from `kubernetes/workflow/options.json`. Use the
+generated preview as the handoff point: if the preview is surprising, change the
+selection before you run it.
 
 ## Terminal TUI
 
@@ -33,46 +35,44 @@ make tui
 ```
 
 The TUI is a Bubble Tea app in `tools/platform-tui`. It requires Go when run
-from source with `make tui`; the direct Make workflows do not require Go. Build
-a local binary with:
+from source with `make tui`. Build a local binary with:
 
 ```bash
 make build-tui
 ```
 
-or run the Go helper directly:
+or run the Go helper directly. It has its own Go module, so start it from there:
 
 ```bash
-go run ./tools/platform-tui/cmd/platform-tui --execute
+(cd tools/platform-tui && go run ./cmd/platform-tui --repo-root ../.. --execute)
 ```
 
 The normal TUI path is:
 
-1. Choose `kubernetes/kind`, `kubernetes/lima`, `kubernetes/lima`, or root
-   status.
-2. Choose a cumulative stage, target reset, or Terraform state reset.
-3. Choose an action such as `plan`, `apply`, `status`, `show-urls`, or
-   `check-health`.
+1. Choose the `kind` or `lima` variant, or `Status` for the root status.
+2. Choose a cumulative stage, `Reset variant`, or `Terraform state reset`.
+3. Optionally choose `Preset bundle`, then an action such as `plan`, `apply`,
+   `status`, `show-urls`, or `check-health`.
 4. Choose app toggles when the selected stage can carry app repositories.
 5. Review the generated command, then run it.
 
 A typical plan-only smoke test is:
 
 ```text
-kind
-900 sso
-plan
-Disable sentiment
-Enable subnetcalc (stage default)
+variant: kind
+stage: 900
+action: plan
+sentiment: off
+subnetcalc: stage default
 ```
 
-Choose `Reset target` from the stage screen when you need the target-local reset
-workflow. The preview should show `make -C kubernetes/<target> reset
+Choose `Reset variant` from the stage screen when you need to tear one runtime
+down. The preview should show `make -C kubernetes/<variant> reset
 AUTO_APPROVE=1`.
 
 For a full Kind stage-900 apply without the sentiment reference app, choose the
 same options but select `apply`. The preview should include a command shaped
-like:
+like this, with the full path to the generated file:
 
 ```bash
 env PLATFORM_TFVARS=.run/operator/kind-stage900.tfvars make -C kubernetes/kind 900 apply AUTO_APPROVE=1
@@ -87,19 +87,9 @@ For a full reset and rebuild from the TUI, use the same review step for each
 operation:
 
 ```text
-kubernetes/kind
-Reset target
-Execute
-
-kubernetes/kind
-100 cluster
-apply
-Execute
-
-kubernetes/kind
-900 sso
-apply
-Execute
+kind -> Reset variant -> Execute
+kind -> 100 -> apply -> Execute
+kind -> 900 -> apply -> Execute
 ```
 
 The reset preview should be `make -C kubernetes/kind reset AUTO_APPROVE=1`.
@@ -121,7 +111,7 @@ The TUI is a polished terminal operator path. It includes:
 - focus moving to `Back` after successful runs, so a destructive action is not
   selected again by default;
 - opinionated next-stage shortcuts after successful applies, for example
-  `600 apply`, `900 apply`, and Kind-only `950 apply` after `500 apply`.
+  stage `600` or `900` after a successful stage-`500` apply.
 
 Those shortcuts are conveniences over the same preview contract. Selecting one
 clears the prior run output, loads a fresh preview for the next stage, and keeps
@@ -134,7 +124,7 @@ when you want the same abstraction without a prompt:
 
 ```bash
 scripts/platform-workflow.sh preview --execute \
-  --target kind \
+  --variant kind \
   --stage 900 \
   --action plan \
   --app sentiment=off
@@ -144,7 +134,7 @@ Dry-run the generated workflow with the same shell contract:
 
 ```bash
 scripts/platform-workflow.sh apply --dry-run \
-  --target kind \
+  --variant kind \
   --stage 900 \
   --action plan \
   --app sentiment=off
@@ -154,7 +144,7 @@ Execute the generated workflow with:
 
 ```bash
 scripts/platform-workflow.sh apply --execute \
-  --target kind \
+  --variant kind \
   --stage 900 \
   --action plan \
   --app sentiment=off
@@ -169,15 +159,45 @@ The supported app toggles are:
 | `--app sentiment=on` | Forces the sentiment app repo/workload on. |
 | `--app subnetcalc=on` | Forces the subnetcalc app repo/workload on. |
 
-Kind also has a first-class post-900 local IDP target. It keeps the SSO/IDP
-path but trims heavier optional local services:
+### Presets
+
+A preset layers a named set of overrides over the chosen stage. Pass
+`--preset <group>=<name>`; repeat it for more than one group. When two layers
+set the same value, the later layer wins and the generated file keeps one
+assignment.
+
+| Group | Presets |
+| --- | --- |
+| `resource-profile` | `minimal`, `local-12gb`, `local-8gb`, `local-idp-16gb`, `local-idp-12gb` (deprecated), `airplane` |
+| `image-distribution` | `pull` (Lima only), `local-cache`, `preload`, `baked`, `airplane` |
+| `network-profile` | `cilium` |
+| `observability-stack` | `victoria`, `minimal-observability`, `none` |
+| `identity-stack` | `keycloak` |
+| `app-set` | `reference-apps`, `no-reference-apps`, `sentiment-only` |
+
+For the full SSO path with the heavier optional services trimmed:
 
 ```bash
 scripts/platform-workflow.sh preview --execute \
-  --target kind \
-  --stage 950-local-idp \
-  --action plan
+  --variant kind \
+  --stage 900 \
+  --action plan \
+  --preset resource-profile=local-idp-16gb \
+  --preset image-distribution=local-cache
 ```
+
+Pass the same `image-distribution` preset at stage `100` as at stage `900`. The
+registry mirror is written into the kind config when the cluster is created.
+
+<Callout type="warning">
+  The `minimal` resource profile is not the [minimal cluster](../concepts/minimal).
+  The profile turns off External Secrets, Prometheus, Alertmanager, Grafana, and
+  VictoriaLogs in the full Terraform stack. The minimal cluster lives in
+  `minimal/` and shares none of that stack.
+</Callout>
+
+Older instructions may use `--target` or `--stage 950-local-idp`. The script
+refuses both and names the replacement.
 
 ## Browser UI
 
@@ -201,34 +221,26 @@ Then open:
 https://console.127.0.0.1.sslip.io:8443
 ```
 
-The browser walkthrough mirrors the TUI:
+The page is one form:
 
-1. Use the variant shortcuts or the `Variant` select to choose the target.
-2. Choose the stage and action.
-3. Leave app toggles at `stage default`, or force `on`/`off` when you want a
-   generated `.run/operator/` tfvars file.
-4. Review the preview panel. It shows a single command pane with tabs for the
-   `Makefile abstraction` and the equivalent `Script inputs`, plus read-only /
-   mutating / destructive badges, stage-jump hints, and cheap preflight badges.
-5. Use `Dry-run` for the shell-level preview path, or `Execute` to run the
-   generated command and watch the output stream.
-6. Use the pinned output drawer to keep the latest and previous output visible
-   while you inspect another stage or action.
-7. Use the success actions to preview the next stage, return to preview, or
-   inspect reset/state-reset commands.
+1. Choose a target, a stage, and an action.
+2. Press `Preview`. The page shows the exact Make command.
+3. Press `Run` to execute it and watch the output. Tick
+   `Dry run command execution` first to see what would run instead.
+4. Press `Inventory` for a read-only view of what is running.
+
+The form has no presets, app toggles, or reset actions. Use the TUI or
+`scripts/platform-workflow.sh` for those.
 
 The UI is a small Go + HTMX app under `tools/platform-workflow-ui`. It is served
 by `scripts/platform-workflow-ui.sh`, vendors HTMX locally, and does not use
 Python, Node, Vite, React, or `node_modules`.
 
-The browser UI supports command preview, dry-run, execution, polling command
-output, output preservation, stage-aware app toggles, command provenance, and
-next-stage actions after a successful apply. It intentionally stays local and
-small:
+It intentionally stays local and small:
 
 ```text
 scripts/platform-workflow-ui.sh
-  -> go run ./cmd/platform-workflow-ui
+  -> the Go server in tools/platform-workflow-ui
   -> scripts/platform-workflow.sh
 ```
 
@@ -247,11 +259,6 @@ Use a different HTTPS port when `8443` is already taken:
 make workflow-ui WORKFLOW_UI_PORT=9876
 ```
 
-The command history keeps the last few previews and runs, including exit
-status, variant, and a copy button. Output auto-follows while the command is
-streaming, but manual scrollback pauses follow mode until you return near the
-bottom.
-
 <Callout type="warning">
   Keep the workflow UI on loopback addresses such as
   `console.127.0.0.1.sslip.io` or `127.0.0.1`. It is a local operator helper,
@@ -260,9 +267,9 @@ bottom.
 
 ## Plan Matrix
 
-The workflow matrix covers every Kind stage from `100` to `900`, plus the
-Kind-only `950-local-idp` target, at the shared workflow layer. It also covers selected app-toggle combinations
-that have exposed brittleness before.
+The workflow matrix covers every Kind stage from `100` to `900` at the shared
+workflow layer. It also covers the preset and app-toggle combinations the
+script accepts.
 
 ```bash
 bats tests/platform-workflow.bats tests/platform-workflow-matrix.bats
@@ -273,7 +280,7 @@ For live plan checks against the current Kind cluster, use the shared core:
 ```bash
 for stage in 100 200 300 400 500 600 700 800 900; do
   scripts/platform-workflow.sh apply --execute \
-    --target kind \
+    --variant kind \
     --stage "$stage" \
     --action plan
 done

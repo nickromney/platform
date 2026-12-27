@@ -11,11 +11,11 @@ prefer_external_platform_images = true
 prefer_hardened_component_images = true
 argocd_image_repository         = "quay.io/argoproj/argocd"
 argocd_image_tag                = "v3.6.7"
-keycloak_image                  = "host.docker.internal:5002/platform/keycloak:26.6.4"
+keycloak_image                  = "host.docker.internal:5002/platform/keycloak:26.8.3"
 
 external_platform_image_refs = {
   "argo-rollouts-gatewayapi-plugin" = "host.docker.internal:5002/platform/argo-rollouts-gatewayapi-plugin:v0.5.0"
-  grafana                           = "host.docker.internal:5002/platform/grafana-victorialogs:12.3.1-v0.31.0"
+  grafana                           = "host.docker.internal:5002/platform/grafana-victorialogs:12.4.18-v0.36.1"
   "idp-core"                        = "host.docker.internal:5002/platform/idp-core:0.1.0"
   "platform-mcp"                    = "host.docker.internal:5002/platform/platform-mcp:0.1.0"
   "auth-chat"                       = "host.docker.internal:5002/platform/auth-chat:0.1.0"

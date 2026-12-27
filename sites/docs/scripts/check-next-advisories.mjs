@@ -1,5 +1,4 @@
-import {readFileSync} from 'node:fs'
-import {resolve} from 'node:path'
+import {readFileSync, realpathSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 
 // Advisory snapshot: 2026-10-28. This checks lockfile resolution, not deployment.
@@ -47,7 +46,7 @@ export function checkNextAdvisories(source) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     checkNextAdvisories(readFileSync(process.argv[2] || 'bun.lock', 'utf8'))
     console.log('Next.js advisory lockfile check passed (snapshot 2026-10-28; deployment not checked)')

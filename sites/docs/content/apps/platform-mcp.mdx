@@ -7,7 +7,7 @@ description: MCP server for platform learning, diagnostics, and tool-assisted wo
 
 `apps/platform-mcp` is the MCP server for the platform learning environment.
 It exposes Streamable HTTP on `/mcp`, a health endpoint, and Prometheus metrics.
-The active implementation is the Go server under `apps/platform-mcp/app-go`;
+The active implementation is the Go server under `apps/platform-mcp/app`;
 the Kubernetes path proves the routed, authenticated machine API surface.
 
 ## Tool Surface
@@ -27,14 +27,14 @@ lives in `scripts/platform-workflow.sh` and is shared by the TUI and local
 browser wrapper.
 
 When MCP grows workflow actions, keep them at the same operator intent level as
-the TUI: target, stage, action, and app toggles. Do not make MCP
+the TUI: variant, stage, action, and app toggles. Do not make MCP
 clients assemble low-level Terraform or Makefile details themselves.
 
 ## Local Development
 
 ```bash
-make -C apps/platform-mcp/app-go test
-make -C apps/platform-mcp/app-go run
+make -C apps/platform-mcp/app test
+make -C apps/platform-mcp/app run
 ```
 
 Local endpoints:
@@ -61,6 +61,10 @@ Gateway-to-service bypass.
 Unauthenticated routed machine API checks are allowed to return `401` or `403`.
 That is a correct smoke result for protected `/mcp` routes, unlike browser SSO
 pages where a redirect is expected.
+
+`check-app` probes the host and path in the app's route manifest, here
+`https://mcp.127.0.0.1.sslip.io/mcp`, without a token. It also prints the state
+of the Argo CD application, the pods and the route.
 
 ```bash
 make -C kubernetes/kind 900 apply AUTO_APPROVE=1

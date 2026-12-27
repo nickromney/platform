@@ -9,7 +9,7 @@ services:
       IDP_CATALOG_PATH: /app/catalog/platform-apps.json
       HOME: /tmp
     ports:
-      - "18086:8080"
+      - "127.0.0.1:18086:8080"
     read_only: true
     cap_drop:
       - ALL

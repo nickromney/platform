@@ -17,7 +17,7 @@ The default posture is:
 - audit new versions before merging them
 - bump one platform surface at a time
 - prove the bump through the Kind reference path before promoting it to Lima,
-  Lima, compose, or public-demo documentation
+  compose, or public-demo documentation
 
 ## Pathway Map
 
@@ -36,10 +36,11 @@ The default posture is:
 | --- | --- | --- |
 | GitHub Actions | `.github/workflows/*.yml` | Actions are pinned by SHA with release-tag comments and checked by the root version guard. |
 | App packages | Lockfiles plus `.npmrc`, `bunfig.toml`, and `pyproject.toml` policy | Bun, npm, and uv use a seven-day cooldown before newly published packages are eligible. |
-| Kubernetes runtime | Kind stage tfvars and `K3S_VERSION` in Lima Makefiles | Runtime bumps are explicit per local runtime instead of hidden behind a moving default. |
+| Kubernetes runtime | Kind stage tfvars and `K3S_VERSION` in the Lima Makefile | Runtime bumps are explicit per local runtime instead of hidden behind a moving default. |
 | Terraform providers | `terraform/kubernetes` provider constraints and lock state | Provider audits are separate from chart/image audits. |
 | Helm charts, images, and CRDs | Terraform Kubernetes stack variables, rendered GitOps manifests, and vendored chart paths | The stack version audit checks chart and app versions instead of relying on memory. |
-| Integrated support code | App-local lockfiles, contract matrices, and image catalog entries such as `apps/apim-simulator` | Integrated support code is versioned and audited in this repo instead of refreshed through vendoring metadata. |
+| Minimal cluster | `minimal/apps/charts.yaml` and `minimal/Makefile`, which also pins the kind node image | Separate from the full stack: `make -C minimal versions` reports, and `make -C minimal check` renders every chart. |
+| Integrated support code | App-local lockfiles and image catalog entries such as `apps/apim-simulator` | Integrated support code is versioned and audited in this repo instead of refreshed through vendoring metadata. |
 
 This is the part that makes the free repo valuable: version movement is treated
 as a platform operation, not as casual dependency churn.
@@ -53,6 +54,9 @@ make check-version
 make -C kubernetes/kind check-version
 make -C kubernetes/kind check-provider-version
 ```
+
+`make update-versions` gives one read-only report of eligible bumps across
+tools, charts, packages, providers, and image locks.
 
 Then bump one pathway at a time:
 
@@ -71,14 +75,13 @@ secondary Helm, CRD, image, or API-version bumps.
 
 ## Kubernetes Minor Example
 
-When a new Kubernetes minor such as `1.36` is ready for this repo, treat it as a
+When a new Kubernetes minor is ready for this repo, treat it as a
 runtime pathway change rather than a single string replacement.
 
 | Runtime | Likely first pin to review | Follow-on checks |
 | --- | --- | --- |
 | Kind | `kindest/node` in the Kind stage tfvars | Rebuild stage `100`, then stage `900`, then run health and security checks. |
 | Lima | `K3S_VERSION` in `kubernetes/lima/Makefile` | Confirm the matching K3s release exists and that Cilium, Gateway API, and GitOps stages still apply cleanly. |
-| Lima | `K3S_VERSION` in `kubernetes/lima/Makefile` | Repeat the Lima checks, then validate the Lima-specific networking profile. |
 | Kubernetes stack | Helm chart, image, provider, and CRD pins under `terraform/kubernetes` | Run the Kubernetes stack version audit and provider audit after the runtime bump. |
 
 The practical loop is:
@@ -92,7 +95,8 @@ make -C kubernetes/kind 900 check-security
 ```
 
 Only after that should the same version decision move into the Lima
-paths.
+path. The minimal cluster has its own pins and its own
+[upgrade steps](../operations/minimal#upgrade-pinned-versions).
 
 ## Cooldown And Prerelease Gates
 
@@ -132,8 +136,7 @@ Before treating a version bump as ready:
 6. `make -C kubernetes/kind 900 check-health` passes.
 7. `make -C kubernetes/kind 900 check-security` passes when the bump touches
    policy, exposure, runtime, image, or identity behavior.
-8. Lima are updated only where their runtime pins are part of the
-   bump.
+8. Lima is updated only where its runtime pin is part of the bump.
 9. Docs are updated if defaults, pathways, commands, URLs, diagrams, or
    hardening assumptions changed.
 

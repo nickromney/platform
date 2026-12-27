@@ -220,8 +220,7 @@ CONFLICTING_CLUSTER_CHECK = check-lima-stopped
 GITEA_SYNC_KUBECONFIG_TARGET = ensure-kind-kubeconfig
 GITEA_SYNC_ASSERT_TARGET = assert-kind-active
 GITEA_LOCAL_ACCESS_MODE_DEFAULT = nodeport
-GITEA_SYNC_EXTRA_ENV = GITEA_SYNC_TARGET_TFVARS_FILE="$${GITEA_SYNC_TARGET_TFVARS_FILE:-$(KIND_OPERATOR_OVERRIDES_FILE)}" \
-	SSH_PRIVATE_KEY_PATH="$${SSH_PRIVATE_KEY_PATH:-$(STACK_RUNTIME_DIR)/policies-repo.id_ed25519}"
+GITEA_SYNC_IMAGE_TFVARS = $(KIND_OPERATOR_OVERRIDES_FILE)
 stage_var_file = $(abspath $(stage_file))
 target_var_file = $(abspath $(target_profile_file))
 preload_images_file = $(abspath $(MAKEFILE_DIR)preload-images.txt)
@@ -240,7 +239,7 @@ export TF_VAR_kind_profile_tfvars_file := $(if $(strip $(KIND_PROFILE_TFVARS)),$
 # answer depend on remembering KIND_PROFILE_TFVARS on each check command:
 # `make check-gateway-urls` without it asserted the NGINX gateway against a
 # Cilium cluster and reported two failures on a healthy stack.
-export OPERATOR_FACTS_FILE := $(abspath $(STACK_DIR)/.run/kind/operator-facts.json)
+export OPERATOR_FACTS_FILE := $(STACK_RUNTIME_DIR)/operator-facts.json
 .PHONY: help
 help:
 	@echo "kind demo (Docker + kind + Cilium + Argo CD + Gitea + Grafana/Prometheus/VictoriaLogs)"
@@ -398,6 +397,7 @@ render-operator-overrides:
 ensure-image-cache:
 	@CACHE_PUSH_HOST="$(KIND_LOCAL_IMAGE_CACHE_PUSH_HOST)" \
 	CACHE_CONTAINER_NAME="platform-local-image-cache" \
+	CACHE_NODE_NETWORK="$${KIND_DOCKER_NETWORK:-kind}" \
 	"$(ENSURE_LOCAL_IMAGE_CACHE)" $(READONLY_MODE_FLAG)
 
 .PHONY: sync-image-cache
@@ -416,14 +416,7 @@ sync-image-cache: workflow-validate-stage
 	CACHE_PUSH_HOST="$(KIND_LOCAL_IMAGE_CACHE_PUSH_HOST)" \
 	OPTIONAL="$(KIND_LOCAL_IMAGE_CACHE_OPTIONAL)" \
 	PRELOAD_IMAGES_SCRIPT="$(STACK_DIR)/scripts/preload-images.sh" \
-	PRELOAD_ENABLE_PROMETHEUS="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_prometheus false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_GRAFANA="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_grafana false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_VICTORIA_LOGS="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_victoria_logs false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_HEADLAMP="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_headlamp false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_METRICS_SERVER="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_metrics_server false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_EXTERNAL_SECRETS="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_external_secrets false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_SSO="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_sso false "$${tfvar_files[@]}" )" \
-	PRELOAD_ENABLE_ACTIONS_RUNNER="$$( "$(RESOLVE_TFVAR_VALUE)" --execute enable_actions_runner false "$${tfvar_files[@]}" )" \
+	PRELOAD_TFVARS_FILES="$$(printf '%s\n' "$${tfvar_files[@]}")" \
 	"$(SYNC_LOCAL_IMAGE_CACHE)" $(READONLY_MODE_FLAG)
 
 .PHONY: check-docker-daemon
@@ -1285,18 +1278,18 @@ prereqs:
 preload-images:
 	@set -euo pipefail; \
 	args=(--cluster kind-local --parallelism 4 --image-list "$(preload_images_file)"); \
-	if [ -f "$(stage_file)" ]; then \
-		args+=(--tfvars "$(abspath $(stage_file))"); \
-	fi; \
+	while IFS= read -r tfvar_file; do \
+		[ -z "$$tfvar_file" ] || args+=(--tfvars "$$tfvar_file"); \
+	done < <("$(BUILD_TFVAR_ARGS)" --execute $(stack_tfvar_args_full)); \
 	"$(STACK_DIR)/scripts/preload-images.sh" $(READONLY_MODE_FLAG) "$${args[@]}"
 
 .PHONY: preload-images-pull-only
 preload-images-pull-only:
 	@set -euo pipefail; \
 	args=(--pull-only --image-list "$(preload_images_file)"); \
-	if [ -f "$(stage_file)" ]; then \
-		args+=(--tfvars "$(abspath $(stage_file))"); \
-	fi; \
+	while IFS= read -r tfvar_file; do \
+		[ -z "$$tfvar_file" ] || args+=(--tfvars "$$tfvar_file"); \
+	done < <("$(BUILD_TFVAR_ARGS)" --execute $(stack_tfvar_args_full)); \
 	"$(STACK_DIR)/scripts/preload-images.sh" $(READONLY_MODE_FLAG) "$${args[@]}"
 
 .PHONY: discover-images

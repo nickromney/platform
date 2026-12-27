@@ -40,6 +40,77 @@ PY
   [ "${status}" -eq 0 ]
 }
 
+@test "the hardening table names the release workflow's pinned actions" {
+  run uv run --locked --project "${REPO_ROOT}" python - "${REPO_ROOT}" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+workflow = (root / ".github/workflows/release.yml").read_text(encoding="utf-8")
+table = (root / "sites/docs/content/security/hardening-choices.mdx").read_text(encoding="utf-8")
+pins = set(re.findall(r"uses:\s*(\S+)@([0-9a-f]{40})\s*#\s*(\S+)", workflow))
+assert pins, "no pinned actions found"
+rows = set(re.findall(r"\| `release\.yml` \| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \|", table))
+assert rows == pins, (rows, pins)
+PY
+
+  [ "${status}" -eq 0 ]
+}
+
+@test "the release job installs exact versions from a lockfile, before it is given a token" {
+  run uv run --locked --project "${REPO_ROOT}" python - "${REPO_ROOT}" <<'PY'
+import json
+import re
+import sys
+from pathlib import Path
+
+import yaml
+
+root = Path(sys.argv[1])
+tools = root / "scripts/ci/release"
+package = json.loads((tools / "package.json").read_text(encoding="utf-8"))
+lock = json.loads((tools / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+stub = package["dependencies"].pop("@semantic-release/npm")
+assert stub == "file:./unused-npm-plugin", stub
+for name, version in package["dependencies"].items():
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version), f"{name} is not pinned: {version}"
+    assert lock[f"node_modules/{name}"]["version"] == version, name
+for path, entry in lock.items():
+    if path.startswith("node_modules/") and not entry.get("link"):
+        assert entry.get("integrity"), f"{path} has no integrity hash"
+
+config = json.loads((root / ".releaserc.json").read_text(encoding="utf-8"))
+used = {plugin[0] for plugin in config["plugins"]}
+assert used <= set(package["dependencies"]), used
+assert lock["node_modules/@semantic-release/npm"].get("link"), "the unused npm plugin is no longer the local stub"
+
+steps = yaml.safe_load((root / ".github/workflows/release.yml").read_text(encoding="utf-8"))["jobs"]["semantic-release"]["steps"]
+runs = [step for step in steps if "run" in step]
+assert not [step["run"] for step in runs if re.search(r"\b(npx|npm (install|i|exec)|bunx|yarn|pnpm)\b", step["run"])]
+install = next(step for step in runs if "npm ci" in step["run"])
+assert "--ignore-scripts" in install["run"] and "--prefix scripts/ci/release" in install["run"]
+assert "env" not in install
+
+node = next(step["with"]["node-version"] for step in steps if "setup-node" in step.get("uses", ""))
+assert f"^{node}." in lock["node_modules/semantic-release"]["engines"]["node"], "the workflow's Node cannot run semantic-release"
+PY
+
+  [ "${status}" -eq 0 ] || { echo "${output}"; false; }
+}
+
+@test "the Node floor compares versions, not each number on its own" {
+  local version
+  for version in 22.23.4 22.23.5 22.24.0 23.0.0 26.1.0; do
+    run node "${REPO_ROOT}/scripts/ci/check-node-floor.cjs" "${version}"
+    [ "${status}" -eq 0 ] || { echo "${version} was refused"; false; }
+  done
+  for version in 22.23.3 22.22.9 21.99.99; do
+    run node "${REPO_ROOT}/scripts/ci/check-node-floor.cjs" "${version}"
+    [ "${status}" -eq 1 ] || { echo "${version} was accepted"; false; }
+  done
+}
+
 @test "release workflow rejects Node below the fixed security floor" {
   run node "${REPO_ROOT}/scripts/ci/check-node-floor.cjs" 22.23.3
   [ "${status}" -eq 1 ]

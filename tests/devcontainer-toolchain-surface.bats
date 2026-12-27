@@ -35,8 +35,8 @@ setup() {
 @test "ripgrep is pinned rather than apt-installed across every environment" {
   # One ripgrep for the devcontainer, Ubuntu on slicer-mac, Arch on omarchy and
   # CI. Distro packages drift by years, and ten gated Bats files call rg.
-  grep -Fq 'install_ripgrep' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
-  grep -Fq 'RIPGREP_VERSION' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
+  grep -Fxq 'install_ripgrep' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
+  grep -Fq 'RIPGREP_VERSION' "${REPO_ROOT}/.devcontainer/toolchain-downloads.sh"
 
   # Removed from the apt layer, or the image would carry two of them.
   run grep -nE '^\s+ripgrep \\$' "${REPO_ROOT}/.devcontainer/Dockerfile"
@@ -87,9 +87,9 @@ setup() {
   # apt gave shellcheck 0.9.0 and yamllint 1.33.0 while CI ran 0.11.0 and
   # 1.38.0, so `make lint` genuinely disagreed between the devcontainer and CI.
   # 0.9.0 is the version that emits 449 spurious SC2317 findings (#202).
-  grep -Fq 'install_shellcheck' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
-  grep -Fq 'install_yamllint' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
-  grep -Fq 'install_go' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
+  grep -Fxq 'install_shellcheck' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
+  grep -Fxq 'install_yamllint' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
+  grep -Fxq 'install_go' "${REPO_ROOT}/.devcontainer/install-toolchain.sh"
 
   for package in shellcheck yamllint ripgrep; do
     run grep -nE "^\s+${package} \\\\$" "${REPO_ROOT}/.devcontainer/Dockerfile"

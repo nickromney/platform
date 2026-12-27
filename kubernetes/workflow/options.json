@@ -1106,11 +1106,6 @@
       "status",
       "show-urls"
     ],
-    "app_toggle_stages": [
-      "700",
-      "800",
-      "900"
-    ],
     "app_toggle_hidden_hint": "Stages 100-600 hide app toggles because apps are not contained until stage 700.",
     "app_toggle_available_hint": "App overrides are offered only from stage 700 onward, after app repositories exist.",
     "app_toggle_actions": [

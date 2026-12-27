@@ -88,6 +88,15 @@ Then use:
 - `http://127.0.0.1:3000/` for the UI
 - `ssh://git@127.0.0.1:2222/<owner>/<repo>.git` for SSH clone URLs
 
+`make -C kubernetes/lima gitea-sync` works from the files that the last `apply`
+wrote to `terraform/kubernetes/.run/lima`: the operator facts, the render
+contract, and the deploy key. It stops before it changes anything when one is
+missing, unreadable, or for another cluster. Run an `apply` to write them again.
+
+`sync-image-cache` pulls each image by the digest in
+`terraform/kubernetes/scripts/preload-images.linux-arm64.lock` and fails when it
+cannot. The [kind README](../kind/README.md) lists the variables that change this.
+
 ## Operational truths
 
 - The stage model is cumulative. `make -C kubernetes/lima 900 apply` means

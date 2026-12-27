@@ -99,3 +99,69 @@ EOF
     false
   }
 }
+
+# admin_hosts_for BASE ADMIN: argocd's host and the three domain variables, as
+# the checkers get them from facts holding those two domains.
+admin_hosts_for() {
+  printf '{"platform_base_domain": "%s", "platform_admin_base_domain": "%s"}\n' "$1" "$2" \
+    >"${BATS_TEST_TMPDIR}/operator-facts.json"
+  TFVARS_FILES=()
+  OPERATOR_FACTS_FILE="${BATS_TEST_TMPDIR}/operator-facts.json"
+  operator_facts_load
+  operator_facts_load_domains
+  printf '%s %s %s %s\n' "$(operator_facts_admin_host argocd)" \
+    "${PLATFORM_BASE_DOMAIN}" "${PLATFORM_ADMIN_BASE_DOMAIN}" "${SEPARATE_ADMIN_DOMAIN}"
+}
+
+@test "admin hosts sit under admin.BASE until an admin domain is configured" {
+  [ "$(admin_hosts_for "" "")" = "argocd.admin.127.0.0.1.sslip.io 127.0.0.1.sslip.io 127.0.0.1.sslip.io 0" ]
+  [ "$(admin_hosts_for apps.example "")" = "argocd.admin.apps.example apps.example apps.example 0" ]
+  [ "$(admin_hosts_for apps.example ops.example)" = "argocd.ops.example apps.example ops.example 1" ]
+}
+
+@test "an admin domain equal to the base domain still counts as configured" {
+  # locals.tf decides on trimspace(var.platform_admin_base_domain) != "", so
+  # the hosts lose the admin. infix here. Deciding on inequality put them back.
+  [ "$(admin_hosts_for apps.example apps.example)" = "argocd.apps.example apps.example apps.example 1" ]
+}
+
+@test "admin hosts drop case and surrounding spaces as terraform does" {
+  [ "$(admin_hosts_for " Apps.Example " " OPS.Example ")" = "argocd.ops.example apps.example ops.example 1" ]
+  [ "$(admin_hosts_for "Apps.Example" "  ")" = "argocd.admin.apps.example apps.example apps.example 0" ]
+}
+
+@test "the admin host rule agrees with locals.tf for both shapes" {
+  local locals_tf="${REPO_ROOT}/terraform/kubernetes/locals.tf"
+
+  grep -Fq 'separate_admin_domain_enabled        = trimspace(var.platform_admin_base_domain) != ""' "${locals_tf}"
+  grep -Fq 'local.separate_admin_domain_enabled ? "argocd.${local.platform_admin_base_domain_effective}" : "argocd.admin.${local.platform_base_domain_effective}"' "${locals_tf}"
+  [ "$(platform_admin_host argocd apps.example)" = "argocd.admin.apps.example" ]
+  [ "$(platform_admin_host argocd apps.example ops.example)" = "argocd.ops.example" ]
+}
+
+@test "no checker keeps its own copy of the admin host rule" {
+  local scripts_dir="${REPO_ROOT}/terraform/kubernetes/scripts"
+
+  # The rule is the .admin. infix. It is written once, in operator-facts.sh.
+  run grep -lE "printf '%s\.admin\.%s" "${scripts_dir}"/check-*.sh "${scripts_dir}/triage-sso.sh"
+  [ "${status}" -eq 1 ]
+  run grep -lE 'SEPARATE_ADMIN_DOMAIN=[01]' "${scripts_dir}"/check-cluster-health.sh "${scripts_dir}"/check-sso.sh \
+    "${scripts_dir}"/check-security.sh "${scripts_dir}"/check-app.sh "${scripts_dir}/triage-sso.sh"
+  [ "${status}" -eq 1 ]
+}
+
+@test "sso triage takes a set admin domain as configured, even one equal to the base" {
+  local triage="${REPO_ROOT}/terraform/kubernetes/scripts/triage-sso.sh"
+  local body
+
+  # The script needs a cluster past this point, so run only its host rule.
+  body="$(sed -n '/^admin_host() {/,/^}/p' "${triage}")"
+  [ -n "${body}" ]
+  run env -i PATH="${PATH}" PLATFORM_BASE_DOMAIN=apps.example PLATFORM_ADMIN_BASE_DOMAIN=apps.example bash --norc -c '
+    source "$1"; eval "$2"; admin_host gitea' _ "${REPO_ROOT}/terraform/kubernetes/scripts/operator-facts.sh" "${body}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "gitea.apps.example" ]
+  run env -i PATH="${PATH}" PLATFORM_BASE_DOMAIN=apps.example bash --norc -c '
+    source "$1"; eval "$2"; admin_host gitea' _ "${REPO_ROOT}/terraform/kubernetes/scripts/operator-facts.sh" "${body}"
+  [ "${output}" = "gitea.admin.apps.example" ]
+}

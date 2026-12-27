@@ -14,14 +14,13 @@ policies through GitOps.
   darkSrc="/diagrams/generated/journeys-cilium-hubble-1-dark.svg"
   alt="Cilium and Hubble journey from CNI install through Hubble Relay, observed flows, summarized evidence, and candidate policy"
   priority
-  width={1300}
-  height={760}
+  width={2400}
+  height={274}
 />
 
 ## Run
 
 ```bash
-cd ~/Developer/personal/platform
 make -C kubernetes/kind 200 apply AUTO_APPROVE=1
 kubectl -n kube-system get pods -l k8s-app=cilium
 
@@ -50,23 +49,22 @@ kubectl get ciliumnetworkpolicies -A
 Hubble next:
 
 ```bash
-cd terraform/kubernetes/scripts
-./hubble-check-connection.sh --execute
+terraform/kubernetes/scripts/hubble-check-connection.sh --execute
 
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 10m \
   --namespace dev \
-  | ./hubble-summarise-flows.sh --report edges --aggregate-by workload
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute --report edges --aggregate-by workload
 ```
 
 Read drops separately because they often teach more than successful flows:
 
 ```bash
-./hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 10m \
-  | ./hubble-summarise-flows.sh --report drops
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute --report drops
 ```
 
 ## Source
@@ -96,31 +94,30 @@ capture flows from the `dev` namespace, and answer:
 
 ## Closure Slice
 
-The policy kata now has a concrete workload and Cilium policy target:
-`hello-platform`. Use it to learn how a workload becomes reachable only after
-the expected ingress path is allowed.
+Use the Subnetcalc router as the policy kata. It may call the APIM simulator and
+the frontend, and only with the methods and paths its policy lists.
 
 | Artifact | Purpose |
 | --- | --- |
-| [`terraform/kubernetes/apps/workloads/hello-platform`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/apps/workloads/hello-platform) | Small workload used by the policy kata. |
-| [`terraform/kubernetes/cluster-policies/cilium/projects/hello-platform`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/cluster-policies/cilium/projects/hello-platform) | Cilium ingress policy for the workload. |
+| [`terraform/kubernetes/apps/workloads/base/subnetcalc.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/apps/workloads/base/subnetcalc.yaml) | The router, frontend, and API workloads. |
+| [`terraform/kubernetes/cluster-policies/cilium/projects/subnetcalc`](https://github.com/nickromney/platform/tree/main/terraform/kubernetes/cluster-policies/cilium/projects/subnetcalc) | Cilium policies for those workloads, including the HTTP rules. |
 | [`terraform/kubernetes/cluster-policies/cilium/dev/kustomization.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/cluster-policies/cilium/dev/kustomization.yaml) | Includes the project policy in dev. |
 | [`terraform/kubernetes/cluster-policies/cilium/uat/kustomization.yaml`](https://github.com/nickromney/platform/blob/main/terraform/kubernetes/cluster-policies/cilium/uat/kustomization.yaml) | Includes the project policy in UAT. |
 
 ### Acceptance Checks
 
 ```bash
-./terraform/kubernetes/scripts/hubble-capture-flows.sh \
+terraform/kubernetes/scripts/hubble-capture-flows.sh --execute \
   -P --kubeconfig ~/.kube/kind-kind-local.yaml \
   --since 5m --namespace dev \
-  | ./terraform/kubernetes/scripts/hubble-summarise-flows.sh --report drops
+  | terraform/kubernetes/scripts/hubble-summarise-flows.sh --execute --report drops
 
 scripts/validate-cilium-policies.sh --mode static --execute
 scripts/validate-cilium-policies.sh --mode live --execute
 ```
 
-The exercise is complete when you can point to the gateway-to-workload flow and
-explain why the policy selector is not a namespace-wide allow.
+The exercise is complete when you can point to the router-to-APIM flow and explain
+why the policy selector is not a namespace-wide allow.
 
 ## Related Pages
 

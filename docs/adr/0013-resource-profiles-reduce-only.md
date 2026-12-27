@@ -17,8 +17,8 @@ the logging path". That forced both on at stage 100, where `enable_argocd` is
 still false, and tripped the `enable_victoria_logs_requires_argocd` and
 `enable_otel_gateway_requires_enable_argocd` check blocks on a real apply. Both
 were redundant anyway: stage 900 already enables victoria-logs, and
-`enable_otel_gateway_effective` in `locals.tf` ORs otel with the effective
-prometheus, grafana and victoria-logs values.
+the `otel_gateway` rule in `component-rules.json` turns the collector on for
+prometheus, grafana or victoria-logs.
 
 **Reductions have dependencies too.** Turning prometheus off while stage 900
 still enabled alertmanager tripped `enable_alertmanager_requires_prometheus`.

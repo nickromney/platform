@@ -50,7 +50,7 @@ kyverno = yaml.safe_load((content_dir / "kubernetes/policies/kyverno-container-b
 dashboard = (content_dir / "observability/grafana-dashboard.json").read_text(encoding="utf-8")
 review_workflow = (content_dir / ".gitea/workflows/review-environment.yaml").read_text(encoding="utf-8")
 
-assert "FROM dhi.io/nginx:1.29.5-debian13" in frontend
+assert "FROM dhi.io/nginx:1.31.11-debian13" in frontend
 assert "USER 65532:65532" in frontend
 assert "FROM dhi.io/node:22.23.4-debian13@sha256:b2191eda91feb8bcc6a8c3a055651216ddfed8239bd29c8c5e9fbcf43227a1bc" in backend
 assert "USER 1000:1000" in backend

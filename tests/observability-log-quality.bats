@@ -50,12 +50,12 @@ import os
 from pathlib import Path
 
 repo_root = Path(os.environ["REPO_ROOT"])
-sync = (repo_root / "terraform/kubernetes/scripts/sync-gitea.sh").read_text(encoding="utf-8")
+contract = (repo_root / "terraform/kubernetes/locals.tf").read_text(encoding="utf-8")
 delegate = (repo_root / "terraform/kubernetes/scripts/sync-gitea-policies.sh").read_text(encoding="utf-8")
 
-assert "export_resolved_bool ENABLE_VICTORIA_LOGS enable_victoria_logs true" in sync
-assert "export_resolved_string VICTORIA_LOGS_CHART_VERSION victoria_logs_chart_version" in sync
-assert "if ! is_true \"${ENABLE_VICTORIA_LOGS}\"" in delegate
+assert "= var.enable_victoria_logs\n" in contract
+assert "= var.victoria_logs_chart_version\n" in contract
+assert "prune_unneeded_argocd_apps \"${apps_dir}\"" in delegate
 assert "victoria-logs-single) printf '%s\\n' \"${VICTORIA_LOGS_CHART_VERSION}\"" in delegate
 
 print("validated VictoriaLogs policy sync inputs")
