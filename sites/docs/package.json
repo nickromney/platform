@@ -8,7 +8,7 @@
     "dev": "NODE_OPTIONS=\"--no-experimental-webstorage ${NODE_OPTIONS:-}\" next dev",
     "local": "bun run build && bun run serve",
     "lint:content": "node scripts/content-lint.mjs",
-    "test:docs": "bun scripts/check-next-advisories.mjs && bun test tests/next-advisories.test.mjs && bun run lint:content && bun run check:d2 && node scripts/check-docs-integrity.mjs",
+    "test:docs": "bun scripts/check-next-advisories.mjs && bun test tests/next-advisories.test.mjs tests/toolchain.test.mjs && bun run lint:content && bun run check:d2 && node scripts/check-docs-integrity.mjs",
     "media:d2": "node scripts/generate-d2-diagrams.mjs",
     "media:diagrams": "bun run media:d2",
     "check:d2": "node scripts/generate-d2-diagrams.mjs --check",
@@ -29,7 +29,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "bun-types": "^1.5.0",
-    "typescript": "^7.1.2"
+    "typescript": "^6.0.3"
   },
   "overrides": {
     "brace-expansion": "^5.0.12",
