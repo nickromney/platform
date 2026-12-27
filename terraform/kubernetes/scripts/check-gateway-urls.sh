@@ -56,7 +56,6 @@ DEVCONTAINER_HOST_ALIAS="${PLATFORM_DEVCONTAINER_HOST_ALIAS:-${KIND_DEVCONTAINER
 ALLOWLIST_ENFORCEMENT="${CHECK_GATEWAY_ALLOWLIST_ENFORCEMENT:-${ADMIN_ALLOWLIST_ENFORCEMENT:-0}}"
 ALLOWLIST_ALLOWED_ORIGIN="${CHECK_GATEWAY_ALLOWLIST_ALLOWED_ORIGIN:-${ADMIN_ALLOWLIST_ALLOWED_ORIGIN:-}}"
 ALLOWLIST_DENIED_ORIGIN="${CHECK_GATEWAY_ALLOWLIST_DENIED_ORIGIN:-${ADMIN_ALLOWLIST_DENIED_ORIGIN:-}}"
-SEPARATE_ADMIN_DOMAIN=0
 ADMIN_SUFFIX_IS_DISTINCT=0
 ALLOWLIST_ADMIN_HOST_REGEXES=()
 shell_cli_init_standard_flags
@@ -224,21 +223,10 @@ if [[ -z "${HOST_PORT}" ]]; then
   HOST_PORT="443"
 fi
 
-PLATFORM_BASE_DOMAIN="$(tfvar_get "" platform_base_domain)"
-if [[ -z "${PLATFORM_BASE_DOMAIN}" ]]; then
-  PLATFORM_BASE_DOMAIN="127.0.0.1.sslip.io"
-fi
-PLATFORM_ADMIN_BASE_DOMAIN="$(tfvar_get "" platform_admin_base_domain)"
-# Mirror separate_admin_domain_enabled in locals.tf: the flag means "an admin
-# domain was configured", not "it differs from the public domain". Setting both
-# tfvars to the same string still moves admin hosts off the .admin. infix, so
-# deriving this from inequality classified every admin route as public.
-if [[ -n "${PLATFORM_ADMIN_BASE_DOMAIN}" ]]; then
-  SEPARATE_ADMIN_DOMAIN=1
-else
-  SEPARATE_ADMIN_DOMAIN=0
-  PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN}"
-fi
+# The flag this sets means "an admin domain was configured", not "it differs
+# from the public domain": setting both tfvars to the same string still moves
+# admin hosts off the .admin. infix.
+operator_facts_load_domains
 # The named admin hosts follow the flag above, but the "anything under the admin
 # suffix is admin" fallback cannot: when the two domains hold the same string
 # that suffix also matches every public app host.
@@ -251,16 +239,6 @@ if [[ -n "$(tfvar_list_entries "" admin_route_allowlist_cidrs)" ]]; then
   ADMIN_ROUTE_ALLOWLIST_ENABLED=1
 fi
 
-admin_service_host() {
-  local service="$1"
-
-  if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
-    printf '%s.%s\n' "${service}" "${PLATFORM_ADMIN_BASE_DOMAIN}"
-  else
-    printf '%s.admin.%s\n' "${service}" "${PLATFORM_BASE_DOMAIN}"
-  fi
-}
-
 # is_cilium_admin_route_host in sync-gitea-policies.sh consults this same named
 # service set before it falls back to the DNS suffixes, and honours the same
 # overrides. The two have to agree: a host the renderer writes into the
@@ -268,13 +246,13 @@ admin_service_host() {
 # then demands the denied origin reach, turning a working restriction into a
 # check failure.
 ADMIN_GATEWAY_HOSTS=(
-  "${ARGOCD_PUBLIC_HOST:-$(admin_service_host argocd)}"
-  "${GITEA_PUBLIC_HOST:-$(admin_service_host gitea)}"
-  "${GRAFANA_PUBLIC_HOST:-$(admin_service_host grafana)}"
-  "${HEADLAMP_PUBLIC_HOST:-$(admin_service_host headlamp)}"
-  "${HUBBLE_PUBLIC_HOST:-$(admin_service_host hubble)}"
-  "${KYVERNO_PUBLIC_HOST:-$(admin_service_host kyverno)}"
-  "${APIM_PUBLIC_HOST:-$(admin_service_host apim)}"
+  "${ARGOCD_PUBLIC_HOST:-$(operator_facts_admin_host argocd)}"
+  "${GITEA_PUBLIC_HOST:-$(operator_facts_admin_host gitea)}"
+  "${GRAFANA_PUBLIC_HOST:-$(operator_facts_admin_host grafana)}"
+  "${HEADLAMP_PUBLIC_HOST:-$(operator_facts_admin_host headlamp)}"
+  "${HUBBLE_PUBLIC_HOST:-$(operator_facts_admin_host hubble)}"
+  "${KYVERNO_PUBLIC_HOST:-$(operator_facts_admin_host kyverno)}"
+  "${APIM_PUBLIC_HOST:-$(operator_facts_admin_host apim)}"
 )
 KEYCLOAK_GATEWAY_HOST="${KEYCLOAK_PUBLIC_HOST:-keycloak.${PLATFORM_ADMIN_BASE_DOMAIN}}"
 

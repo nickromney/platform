@@ -164,24 +164,11 @@ if [[ -z "${HOST_PORT}" ]]; then
   HOST_PORT="443"
 fi
 
-PLATFORM_BASE_DOMAIN="$(tfvar_get platform_base_domain)"
-if [[ -z "${PLATFORM_BASE_DOMAIN}" ]]; then
-  PLATFORM_BASE_DOMAIN="127.0.0.1.sslip.io"
-fi
-PLATFORM_ADMIN_BASE_DOMAIN="$(tfvar_get platform_admin_base_domain)"
-SEPARATE_ADMIN_DOMAIN=0
-if [[ -n "${PLATFORM_ADMIN_BASE_DOMAIN}" ]]; then
-  SEPARATE_ADMIN_DOMAIN=1
-else
-  PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN}"
-fi
+operator_facts_load_domains
 
 if [[ -z "${HOST_SUFFIX}" ]]; then
-  if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
-    HOST_SUFFIX=".${PLATFORM_ADMIN_BASE_DOMAIN}"
-  else
-    HOST_SUFFIX=".admin.${PLATFORM_BASE_DOMAIN}"
-  fi
+  # The admin host of an app with an empty name is the suffix every admin app shares.
+  HOST_SUFFIX="$(operator_facts_admin_host "")"
 fi
 
 if [[ -z "${HOST}" ]]; then

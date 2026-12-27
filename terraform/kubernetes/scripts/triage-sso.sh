@@ -6,6 +6,8 @@ REPO_ROOT="${REPO_ROOT:-$(cd "${SCRIPT_DIR}/../../.." && pwd)}"
 
 # shellcheck source=/dev/null
 source "${REPO_ROOT}/scripts/lib/shell-cli.sh"
+# shellcheck source=/dev/null
+source "${SCRIPT_DIR}/operator-facts.sh"
 
 section() {
   echo
@@ -37,21 +39,13 @@ shell_cli_handle_standard_no_args usage "would print the SSO triage diagnostics 
 require kubectl
 
 PLATFORM_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN:-127.0.0.1.sslip.io}"
-PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_ADMIN_BASE_DOMAIN:-${PLATFORM_BASE_DOMAIN}}"
 SSO_PROVIDER="${SSO_PROVIDER:-keycloak}"
 DEVCONTAINER_HOST_ALIAS="${PLATFORM_DEVCONTAINER_HOST_ALIAS:-${KIND_DEVCONTAINER_HOST_ALIAS:-host.docker.internal}}"
-SEPARATE_ADMIN_DOMAIN=0
-if [[ "${PLATFORM_ADMIN_BASE_DOMAIN}" != "${PLATFORM_BASE_DOMAIN}" ]]; then
-  SEPARATE_ADMIN_DOMAIN=1
-fi
 
+# This script reads its domains from the environment, not from the facts. An
+# admin domain that is set counts as configured even when it equals the base.
 admin_host() {
-  local app="$1"
-  if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
-    printf '%s.%s\n' "${app}" "${PLATFORM_ADMIN_BASE_DOMAIN}"
-  else
-    printf '%s.admin.%s\n' "${app}" "${PLATFORM_BASE_DOMAIN}"
-  fi
+  platform_admin_host "$1" "${PLATFORM_BASE_DOMAIN}" "${PLATFORM_ADMIN_BASE_DOMAIN:-}"
 }
 
 oauth2_proxy_arg_of_interest() {

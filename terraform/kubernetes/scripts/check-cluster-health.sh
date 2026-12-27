@@ -991,15 +991,8 @@ GITEA_SSH_USERNAME=$(tfvar_or_default gitea_ssh_username git)
 GITEA_ADMIN_USERNAME=$(tfvar_or_default gitea_admin_username gitea-admin)
 GITEA_REPO_OWNER=$(tfvar_or_default gitea_repo_owner "${GITEA_ADMIN_USERNAME}")
 EXPECTED_CLUSTER_NAME=$(tfvar_or_default cluster_name kind-local)
-PLATFORM_BASE_DOMAIN=$(tfvar_or_default platform_base_domain 127.0.0.1.sslip.io)
 EXPOSE_ADMIN_NODEPORTS=$(tfvar_or_default expose_admin_nodeports true)
-PLATFORM_ADMIN_BASE_DOMAIN=$(tfvar_get platform_admin_base_domain)
-SEPARATE_ADMIN_DOMAIN=0
-if [[ -n "${PLATFORM_ADMIN_BASE_DOMAIN}" ]]; then
-  SEPARATE_ADMIN_DOMAIN=1
-else
-  PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN}"
-fi
+operator_facts_load_domains
 ADMIN_ROUTE_ALLOWLIST_ENABLED=0
 if [[ -n "$(tfvar_list_entries admin_route_allowlist_cidrs)" ]]; then
   ADMIN_ROUTE_ALLOWLIST_ENABLED=1
@@ -1008,15 +1001,6 @@ ADMIN_GATEWAY_EXPECTED_CODES="200 302 303"
 if [[ "${ADMIN_ROUTE_ALLOWLIST_ENABLED}" == "1" ]]; then
   ADMIN_GATEWAY_EXPECTED_CODES="${ADMIN_GATEWAY_EXPECTED_CODES} 403"
 fi
-
-admin_host() {
-  local app="$1"
-  if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
-    printf '%s.%s\n' "${app}" "${PLATFORM_ADMIN_BASE_DOMAIN}"
-  else
-    printf '%s.admin.%s\n' "${app}" "${PLATFORM_BASE_DOMAIN}"
-  fi
-}
 
 keycloak_host() {
   printf 'keycloak.%s\n' "${PLATFORM_ADMIN_BASE_DOMAIN}"
@@ -1083,19 +1067,19 @@ print_gateway_urls() {
   if [[ "${SEPARATE_ADMIN_DOMAIN}" == "1" ]]; then
     echo "  • Admin zone: *.${PLATFORM_ADMIN_BASE_DOMAIN}"
   fi
-  echo "  • Argo CD:  https://$(admin_host argocd)${port_suffix}/"
-  echo "  • Gitea:    https://$(admin_host gitea)${port_suffix}/"
+  echo "  • Argo CD:  https://$(operator_facts_admin_host argocd)${port_suffix}/"
+  echo "  • Gitea:    https://$(operator_facts_admin_host gitea)${port_suffix}/"
   if [[ "${EXPECT_HUBBLE}" == "true" || ( "${show_all}" == "true" && "${EXPECT_HUBBLE}" != "false" ) ]]; then
-    echo "  • Hubble:   https://$(admin_host hubble)${port_suffix}/"
+    echo "  • Hubble:   https://$(operator_facts_admin_host hubble)${port_suffix}/"
   fi
   if [[ "${EXPECT_HEADLAMP}" == "true" || "${show_all}" == "true" ]]; then
-    echo "  • Headlamp: https://$(admin_host headlamp)${port_suffix}/"
+    echo "  • Headlamp: https://$(operator_facts_admin_host headlamp)${port_suffix}/"
   fi
   if [[ "${EXPECT_GRAFANA}" == "true" || "${show_all}" == "true" ]]; then
-    echo "  • Grafana:  https://$(admin_host grafana)${port_suffix}/"
+    echo "  • Grafana:  https://$(operator_facts_admin_host grafana)${port_suffix}/"
   fi
   if [[ "${EXPECT_POLICIES}" == "true" || "${show_all}" == "true" ]]; then
-    echo "  • Kyverno:  https://$(admin_host kyverno)${port_suffix}/"
+    echo "  • Kyverno:  https://$(operator_facts_admin_host kyverno)${port_suffix}/"
   fi
 
   if [[ "${EXPECT_SSO}" == "true" ]]; then
@@ -1391,7 +1375,7 @@ print_success_dashboard_hint() {
     return 0
   fi
 
-  grafana_url="https://$(admin_host grafana)"
+  grafana_url="https://$(operator_facts_admin_host grafana)"
   if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
     grafana_url="${grafana_url}:${GATEWAY_HTTPS_HOST_PORT}"
   fi
@@ -1563,7 +1547,7 @@ else
       if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
         gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
       fi
-      check_http_surface "Hubble admin gateway URL" "https://$(admin_host hubble)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Hubble admin gateway URL" "https://$(operator_facts_admin_host hubble)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
   else
     if [[ "${EXPECT_HUBBLE}" == "true" ]]; then
@@ -1594,7 +1578,7 @@ elif kubectl get ns "${ARGOCD_NS}" >/dev/null 2>&1; then
     if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
       gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
     fi
-    check_http_surface "Argo CD admin gateway URL" "https://$(admin_host argocd)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+    check_http_surface "Argo CD admin gateway URL" "https://$(operator_facts_admin_host argocd)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
   fi
 
   argocd_settle_timeout=60
@@ -1802,7 +1786,7 @@ elif kubectl get ns gitea >/dev/null 2>&1; then
     if [[ "${EXPECT_GATEWAY_TLS}" == "true" ]]; then
       gateway_port_suffix=""
       [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]] && gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
-      check_http_surface "Gitea HTTPS gateway" "https://$(admin_host gitea)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Gitea HTTPS gateway" "https://$(operator_facts_admin_host gitea)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
 
     if [[ "${EXPOSE_ADMIN_NODEPORTS}" == "true" ]]; then
@@ -1952,7 +1936,7 @@ elif kubectl get ns observability >/dev/null 2>&1; then
       if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
         gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
       fi
-      check_http_surface "Grafana admin gateway URL" "https://$(admin_host grafana)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Grafana admin gateway URL" "https://$(operator_facts_admin_host grafana)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
   else
     if [[ "${EXPECT_GRAFANA}" == "true" ]]; then
@@ -2103,7 +2087,7 @@ elif kubectl get ns headlamp >/dev/null 2>&1; then
       if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
         gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
       fi
-      check_http_surface "Headlamp admin gateway URL" "https://$(admin_host headlamp)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+      check_http_surface "Headlamp admin gateway URL" "https://$(operator_facts_admin_host headlamp)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
     fi
   fi
   if [[ "${EXPECT_GATEWAY_TLS}" == "true" && "${EXPECT_POLICIES}" == "true" ]]; then
@@ -2111,7 +2095,7 @@ elif kubectl get ns headlamp >/dev/null 2>&1; then
     if [[ "${GATEWAY_HTTPS_HOST_PORT}" != "443" ]]; then
       gateway_port_suffix=":${GATEWAY_HTTPS_HOST_PORT}"
     fi
-    check_http_surface "Kyverno admin gateway URL" "https://$(admin_host kyverno)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
+    check_http_surface "Kyverno admin gateway URL" "https://$(operator_facts_admin_host kyverno)${gateway_port_suffix}/" "${ADMIN_GATEWAY_EXPECTED_CODES}" true 30 5
   fi
 else
   if [[ "${EXPECT_HEADLAMP}" == "true" ]]; then

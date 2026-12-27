@@ -196,6 +196,56 @@ operator_facts_list() {
   fi
 }
 
+# Admin hosts.
+#
+# platform_admin_host APP BASE_DOMAIN [ADMIN_DOMAIN] prints the public host of an
+# admin app (argocd, gitea, grafana, ...). It mirrors locals.tf: an admin domain
+# that is *configured* moves the app onto it, even when it holds the same string
+# as the base domain; with none, the app sits under admin.BASE_DOMAIN. Case and
+# surrounding spaces are dropped, as lower(trimspace()) does there.
+platform_domain_normalise() {
+  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+
+platform_admin_host() {
+  local app="$1" base admin
+  base="$(platform_domain_normalise "${2:-}")"
+  admin="$(platform_domain_normalise "${3:-}")"
+  if [[ -n "${admin}" ]]; then
+    printf '%s.%s\n' "${app}" "${admin}"
+  else
+    printf '%s.admin.%s\n' "${app}" "${base:-127.0.0.1.sslip.io}"
+  fi
+}
+
+# operator_facts_load_domains sets, from the loaded facts:
+#   PLATFORM_BASE_DOMAIN        the public domain, defaulted
+#   PLATFORM_ADMIN_BASE_DOMAIN  the admin domain, or the public one when none is configured
+#   SEPARATE_ADMIN_DOMAIN       1 when an admin domain is configured, else 0
+operator_facts_load_domains() {
+  local admin
+  PLATFORM_BASE_DOMAIN="$(platform_domain_normalise "$(operator_facts_get platform_base_domain)")"
+  PLATFORM_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN:-127.0.0.1.sslip.io}"
+  admin="$(platform_domain_normalise "$(operator_facts_get platform_admin_base_domain)")"
+  if [[ -n "${admin}" ]]; then
+    SEPARATE_ADMIN_DOMAIN=1
+    PLATFORM_ADMIN_BASE_DOMAIN="${admin}"
+  else
+    SEPARATE_ADMIN_DOMAIN=0
+    PLATFORM_ADMIN_BASE_DOMAIN="${PLATFORM_BASE_DOMAIN}"
+  fi
+}
+
+# operator_facts_admin_host APP: the admin host for the loaded facts. Call
+# operator_facts_load_domains first.
+operator_facts_admin_host() {
+  if [[ "${SEPARATE_ADMIN_DOMAIN:-0}" == "1" ]]; then
+    platform_admin_host "$1" "${PLATFORM_BASE_DOMAIN}" "${PLATFORM_ADMIN_BASE_DOMAIN}"
+  else
+    platform_admin_host "$1" "${PLATFORM_BASE_DOMAIN}"
+  fi
+}
+
 # Compatibility wrappers used while callers migrate.
 tfvar_get() {
   if [[ $# -ge 2 && ( -z "${1}" || -f "${1}" ) ]]; then
