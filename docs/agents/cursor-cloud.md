@@ -48,5 +48,5 @@ cluster (the repo is runtime-agnostic and also accepts podman/nerdctl via
   `kind`/`make -C kubernetes/kind <stage> apply`; otherwise the node's containerd
   fails with `overlay ... invalid argument` (nested overlayfs is unsupported).
   Also raise `fs.inotify.max_user_instances` and `kernel.keys.maxkeys` for kubeadm.
-- Stages >= 600 additionally require `docker login dhi.io` (Docker Hardened Images)
+- Stages >= 400 additionally require `docker login dhi.io` (Docker Hardened Images)
   credentials.

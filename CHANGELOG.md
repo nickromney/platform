@@ -32,6 +32,12 @@ that it writes.
 - `apply` stops when a locked image digest cannot be pulled or copied. This holds
   for the preload and for the registry mirror that kind uses by default.
 - Images that the configuration does not use are skipped, and listed as skipped.
+  Pass `--tfvars FILE` to `preload-images.sh` to say what the configuration is, or
+  set `PRELOAD_<VARIABLE>` for one Terraform variable, such as
+  `PRELOAD_ENABLE_GRAFANA=false`. The variable wins over the file.
+- `prereqs` for kind and Lima needs Go from stage `700`, where the sample app
+  images are built. For kind it needs the `dhi.io` login from stage `400`, not `600`:
+  Argo CD already runs a hardened image.
 - When a kind node fetches an image itself, it fetches the locked digest.
 - `make clean-local-state` lists what it will remove and asks first. Without a
   terminal it needs `AUTO_APPROVE=1` and otherwise removes nothing.
@@ -45,8 +51,15 @@ that it writes.
 - Install hints give a pinned version or one at least seven days old, and a
   checksum for each direct download. A tool with neither gets no hint.
 
+### Removed
+
+- Four images that nothing on a cluster runs are gone from the preload lists and
+  the lock: `ghcr.io/astral-sh/uv`, `python` (slim), and both `dhi.io/python` tags.
+
 ### Fixed
 
+- `make -C apps/sentiment certs` and `up-tls` renew an expired certificate without a
+  terminal.
 - A component stays while another one still needs it. cert-manager stays with
   gateway TLS, and the observability namespace with the node agent.
 - The health check expects the telemetry collector's applications when Prometheus,

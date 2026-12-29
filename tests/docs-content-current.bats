@@ -174,6 +174,51 @@ PAGE
     "KIND_WORKER_COUNT is read by"
 }
 
+# Nothing here has the make -C form, which is found in any line of a page. Each
+# mistake is seen only if the page is parsed the way the reader sees it.
+@test "the docs reference check reads every kind of code, link and menu entry" {
+  local site
+  site="$(docs_check_copy)"
+  local script="scripts/audit-docker-builds.sh --execute"
+  cat >>"${site}/sites/docs/content/operations/footguns.mdx" <<PAGE
+
+Indented:
+
+    ${script} --gone-indented
+
+<pre>${script} --gone-pre</pre>
+
+Read <code>${script} --gone-code</code> here.
+
+<Callout type="warning">
+Never run \`${script} --gone-callout\`.
+</Callout>
+
+\`\`\`bash
+GONE_VARIABLE=1 ${script}
+source "\${REPO_ROOT}/scripts/lib/gone-library.sh"
+\`\`\`
+
+See [a page](./gone-page), [a heading](#gone-heading), and
+[a heading elsewhere](../concepts/minimal#gone-elsewhere).
+PAGE
+  cp "${site}/sites/docs/content/index.mdx" "${site}/sites/docs/content/operations/gone-from-menu.mdx"
+  rm "${site}/sites/docs/content/operations/daily-loop.mdx"
+
+  expect_reports \
+    "scripts/audit-docker-builds.sh has no --gone-indented" \
+    "scripts/audit-docker-builds.sh has no --gone-pre" \
+    "scripts/audit-docker-builds.sh has no --gone-code" \
+    "scripts/audit-docker-builds.sh has no --gone-callout" \
+    "scripts/audit-docker-builds.sh does not read GONE_VARIABLE" \
+    'path is not in the repo: ${REPO_ROOT}/scripts/lib/gone-library.sh' \
+    "no page at ./gone-page" \
+    "no heading for #gone-heading" \
+    "no heading for ../concepts/minimal#gone-elsewhere" \
+    "/operations/gone-from-menu is not in the navigation" \
+    "/operations/daily-loop has no page"
+}
+
 @test "docs site passes its reference rule tests and TypeScript version guard" {
   cd "${REPO_ROOT}/sites/docs"
   run node --test tests/repo-references.test.mjs tests/toolchain.test.mjs

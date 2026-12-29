@@ -560,8 +560,18 @@ EOF
 }
 
 @test "kind prereqs only enforces dhi.io auth from the first hardened-image stage" {
-  run grep -Fn 'KIND_DHI_REQUIRED_FROM_STAGE ?= 600' "${REPO_ROOT}/kubernetes/kind/Makefile"
-  [ "${status}" -eq 0 ]
+  # The first stage whose own image list holds a dhi.io image.
+  local tfvars stage images first=""
+  for tfvars in "${REPO_ROOT}"/kubernetes/kind/stages/*.tfvars; do
+    images="$("${REPO_ROOT}/terraform/kubernetes/scripts/preload-images.sh" --execute --print-images \
+      --image-list "${REPO_ROOT}/kubernetes/kind/preload-images.txt" \
+      --tfvars "${tfvars}" --tfvars "${REPO_ROOT}/kubernetes/kind/targets/kind.tfvars" 2>/dev/null)"
+    stage="$(basename "${tfvars}")"
+    if grep -q '^dhi\.io/' <<<"${images}"; then first="${stage%%-*}"; break; fi
+  done
+  [ -n "${first}" ]
+  run grep -Fxn "KIND_DHI_REQUIRED_FROM_STAGE ?= ${first}" "${REPO_ROOT}/kubernetes/kind/Makefile"
+  [ "${status}" -eq 0 ] || { echo "the first stage with a dhi.io image is ${first}"; return 1; }
 
   # Stages below the threshold must warn rather than exit non-zero.
   run grep -Fn 'WARN Docker Hardened Images (dhi.io) credentials are missing, but stage $$dhi_stage does not pull hardened images' "${REPO_ROOT}/kubernetes/kind/Makefile"
@@ -605,6 +615,29 @@ EOF
   [[ "${output}" == *"Tool installation verification:"* ]]
   [[ "${output}" == *"Install hints:"* ]]
   [[ "${output}" != *"Shell audit:"* ]]
+}
+
+@test "kind and Lima prereqs need Go from the stage that builds the sample apps" {
+  # Stand-ins for every tool but Go, and a container runtime that is not there, so
+  # the run ends soon after the tool check.
+  local bin="${BATS_TEST_TMPDIR}/no-go" tool variant
+  mkdir -p "${bin}"
+  for tool in $(sed -nE 's/^\t\t--(required|optional) ([a-z0-9-]+) .*/\2/p' "${REPO_ROOT}"/kubernetes/{kind,lima}/Makefile | sort -u); do
+    printf '#!/bin/sh\nexit 1\n' >"${bin}/${tool}"
+    chmod +x "${bin}/${tool}"
+  done
+  rm -f "${bin}/git" "${bin}/jq"
+  ln -s "$(command -v git)" "${bin}/git"
+  ln -s "$(command -v jq)" "${bin}/jq"
+  if PATH="${bin}:/usr/bin:/bin" command -v go >/dev/null; then skip "Go is in /usr/bin"; fi
+
+  for variant in kind lima; do
+    run env PATH="${bin}:/usr/bin:/bin" "${MAKE_BIN:-make}" -C "${REPO_ROOT}/kubernetes/${variant}" prereqs STAGE=600
+    [[ "${output}" == *"WARN go (missing, optional)"* ]] || { echo "${variant} 600: ${output}"; return 1; }
+    run env PATH="${bin}:/usr/bin:/bin" "${MAKE_BIN:-make}" -C "${REPO_ROOT}/kubernetes/${variant}" prereqs STAGE=700
+    [ "${status}" -ne 0 ]
+    [[ "${output}" == *"Missing required tools: go"* ]] || { echo "${variant} 700: ${output}"; return 1; }
+  done
 }
 
 @test "kind prereqs keeps kyverno in the optional host tool inventory" {

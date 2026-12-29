@@ -11,12 +11,14 @@ browser entry, API separation, identity, routing, and local verification.
 
 This tutorial uses the two main sample apps: Subnetcalc and Sentiment.
 
-## Prepare Shared Secrets
+## Before You Start
 
-Both authenticated compose paths read values from the repo root `.env`.
+Both authenticated compose paths read values from the repo root `.env`. Every
+compose path builds on Docker Hardened Images, which need a Docker Hub account.
 
 ```bash
 make init-env
+docker login dhi.io
 ```
 
 ## Subnetcalc Fast Loop

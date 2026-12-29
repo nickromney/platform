@@ -42,9 +42,11 @@ API gateway simulation and policy behaviour.
 
 ## Local Workflows
 
-Use the app-local compose paths when you are changing simulator behaviour:
+Use the app-local compose paths when you are changing simulator behaviour. The
+image builds on Docker Hardened Images, so sign in once with a Docker Hub account:
 
 ```bash
+docker login dhi.io
 make -C apps/apim-simulator help
 make -C apps/apim-simulator up-direct
 make -C apps/apim-simulator compose-smoke

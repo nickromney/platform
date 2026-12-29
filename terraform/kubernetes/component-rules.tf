@@ -52,4 +52,5 @@ locals {
       for alternative in app.any_of : alltrue([for name in alternative : local.argocd_app_inputs[name]])
     ])
   ]
+  argocd_app_names_needed = [for app in local.argocd_apps_needed : app.name]
 }

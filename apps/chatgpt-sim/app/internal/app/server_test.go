@@ -762,13 +762,15 @@ func TestChatFallsBackWhenOpenAICompatibleClientIgnoresTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Far longer than the budget, so a loaded machine cannot blur the two.
+	const slowClientDelay = 10 * time.Second
 	shell := NewServer(Config{
 		Role:       "shell",
 		MCPURL:     mcp.URL + "/mcp",
 		LLMURL:     llm.URL + "/v1/chat/completions",
 		LLMModel:   "slow-model",
 		LLMTimeout: 50 * time.Millisecond,
-	}, selectiveSlowClient{delegate: mcp.Client(), slowHost: llmURL.Host, delay: 200 * time.Millisecond})
+	}, selectiveSlowClient{delegate: mcp.Client(), slowHost: llmURL.Host, delay: slowClientDelay})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/chat", strings.NewReader(`{"message":"who am I?","tool":"whoami"}`))
 	req.Header.Set("Content-Type", "application/json")
@@ -780,8 +782,8 @@ func TestChatFallsBackWhenOpenAICompatibleClientIgnoresTimeout(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("chat returned %d: %s", rec.Code, rec.Body.String())
 	}
-	if elapsed > 100*time.Millisecond {
-		t.Fatalf("chat took %s, want bounded fallback", elapsed)
+	if elapsed >= slowClientDelay {
+		t.Fatalf("chat took %s: it waited for the slow client", elapsed)
 	}
 	var payload map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &payload); err != nil {

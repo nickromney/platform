@@ -11,7 +11,8 @@ setup() {
     app="$(dirname "${compose}")"
     while IFS= read -r profile; do
       [ -n "${profile}" ] || continue
-      run make -n -C "${app}" down
+      # Named here, so the answer does not depend on a compose plugin being found.
+      run make -n -C "${app}" down COMPOSE_CMD="docker compose"
       [ "${status}" -eq 0 ]
       grep -Eq -- "--profile ${profile} .*down --remove-orphans|--profile ${profile} down --remove-orphans" <<<"${output}" ||
         { echo "${app}: down leaves the ${profile} profile running"; return 1; }
@@ -53,4 +54,35 @@ sentiment_certs() {
   [ -e "${BATS_TEST_TMPDIR}/generated" ]
 
   grep -Eq '^up-tls: prereqs certs ' "${REPO_ROOT}/apps/sentiment/Makefile"
+}
+
+@test "the sentiment certificate is renewed without a terminal, under the same CA" {
+  local copy="${BATS_TEST_TMPDIR}/renewal" stubs="${BATS_TEST_TMPDIR}/stubs"
+  local pki="${copy}/apps/sentiment/pki"
+  mkdir -p "${pki}" "${copy}/scripts" "${stubs}"
+  cp -R "${REPO_ROOT}/scripts/lib" "${copy}/scripts/"
+  cp "${REPO_ROOT}/apps/sentiment/pki/gen-certs.sh" "${pki}/"
+  # step certificate create SUBJECT CRT KEY: like the real one, it asks on
+  # /dev/tty before it replaces a file, unless it is given --force.
+  cat >"${stubs}/step" <<'EOF'
+#!/usr/bin/env bash
+subject="$3" crt="$4" key="$5"
+if [ -e "${crt}" ] && [[ " $* " != *" --force "* ]]; then
+  echo "error allocating terminal: open /dev/tty" >&2
+  exit 1
+fi
+echo "${subject} ${RANDOM}${RANDOM}" | tee "${crt}" >"${key}"
+EOF
+  chmod +x "${stubs}/step"
+
+  PATH="${stubs}:${PATH}" "${pki}/gen-certs.sh" --execute </dev/null
+  local ca server
+  ca="$(cat "${pki}/root-ca.crt")"
+  server="$(cat "${pki}/server.crt")"
+
+  PATH="${stubs}:${PATH}" run "${pki}/gen-certs.sh" --execute </dev/null
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  [ "$(cat "${pki}/root-ca.crt")" = "${ca}" ]
+  [ "$(cat "${pki}/server.crt")" != "${server}" ]
+  [ "$(cat "${pki}/server-fullchain.crt")" = "$(cat "${pki}/server.crt" "${pki}/root-ca.crt")" ]
 }
