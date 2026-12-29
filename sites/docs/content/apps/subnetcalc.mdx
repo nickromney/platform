@@ -26,6 +26,15 @@ also the only sample app in the [minimal cluster](../concepts/minimal).
 
 ## Local Compose Loop
 
+The images build on Docker Hardened Images, so sign in once with a Docker Hub
+account:
+
+```bash
+docker login dhi.io
+```
+
+Then start the app:
+
 ```bash
 make -C apps/subnetcalc up-direct
 ```

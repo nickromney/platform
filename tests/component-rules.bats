@@ -4,8 +4,8 @@
 # apps a set of toggles calls for. Terraform and the shell scripts each read it
 # with their own evaluator, so both are run here over every combination of the
 # twelve toggles the components depend on, and compared with each other and with
-# a truth table written out by hand. The truth table is what notices an edit to
-# the data itself.
+# truth tables written out by hand, one for the components and one for the apps.
+# The truth tables are what notice an edit to the data itself.
 
 load_paths() {
   source "$(git -C "$(dirname "${BATS_TEST_FILENAME}")" rev-parse --show-toplevel)/tests/test_helper.bash"
@@ -23,7 +23,7 @@ all_toggles() {
 }
 
 # One JSON object per line: all 4,096 combinations of the twelve, with every
-# other toggle on, then each toggle on its own, then none.
+# other toggle on, then each toggle on its own, each pair of toggles, then none.
 write_cases() {
   jq -nc --arg twelve "${RULE_TOGGLES}" --arg all "$(all_toggles)" '
     ($twelve | split(" ")) as $twelve | ($all | split("\n")) as $all
@@ -31,6 +31,7 @@ write_cases() {
     | (reduce $all[] as $t ({}; .[$t] = false)) as $off
     | (range(4096) as $i | reduce range(12) as $bit ($on; .[$twelve[$bit]] = ((($i / pow(2; $bit)) | floor) % 2 == 1))),
       ($all[] as $t | $off | .[$t] = true),
+      (range($all | length) as $i | range($i) as $j | $off | .[$all[$i]] = true | .[$all[$j]] = true),
       $off'
 }
 
@@ -44,6 +45,61 @@ write_truth() {
     apim_simulator: (.enable_apim_simulator or (.enable_app_repo_subnetcalc and .enable_subnetcalc_apim_gateway)),
     mcp: (.enable_sso and (.enable_agentgateway_ai_gateway or .enable_apim_simulator or (.enable_app_repo_subnetcalc and .enable_subnetcalc_apim_gateway)))
   }'
+}
+
+# The same for the Argo CD apps: one line per app, with when it is installed.
+write_app_truth() {
+  jq -c '
+    (.enable_app_repo_subnetcalc and .enable_subnetcalc_apim_gateway) as $subnetcalc_apim
+    | (.enable_apim_simulator or $subnetcalc_apim) as $apim
+    | (.enable_sso and (.enable_agentgateway_ai_gateway or $apim)) as $mcp
+    | {
+        "app-of-apps": .enable_app_of_apps,
+        "gitea": .enable_gitea,
+        "kyverno": .enable_policies,
+        "kyverno-policies": .enable_policies,
+        "cilium-policies": (.enable_policies and .enable_cilium_policies),
+        "policy-reporter": .enable_policies,
+        "cert-manager": (.enable_cert_manager or .enable_gateway_tls),
+        "cert-manager-config": .enable_gateway_tls,
+        "platform-gateway": .enable_gateway_tls,
+        "platform-gateway-routes": .enable_gateway_tls,
+        "gitea-actions-runner": (.enable_gitea and .enable_actions_runner),
+        "prometheus": .enable_prometheus,
+        "grafana": .enable_grafana,
+        "victoria-logs": .enable_victoria_logs,
+        "otel-collector-prometheus": (.enable_otel_gateway or .enable_prometheus or .enable_grafana or .enable_victoria_logs),
+        "otel-collector-agent": .enable_observability_agent,
+        "metrics-server": .enable_metrics_server,
+        "external-secrets": .enable_external_secrets,
+        "eso-demo": .enable_external_secrets,
+        "argo-rollouts": .enable_progressive_delivery,
+        "apim": $apim,
+        "agentgateway-crds": .enable_agentgateway_ai_gateway,
+        "agentgateway": .enable_agentgateway_ai_gateway,
+        "agentgateway-ai-gateway": .enable_agentgateway_ai_gateway,
+        "dev": (.enable_app_repo_sentiment or .enable_app_repo_subnetcalc),
+        "uat": (.enable_uat_apps and (.enable_app_repo_sentiment or .enable_app_repo_subnetcalc)),
+        "idp": .enable_sso,
+        "mcp": $mcp,
+        "auth-chat": $mcp,
+        "chatgpt-sim": $mcp,
+        "headlamp": .enable_headlamp,
+        "oauth2-proxy-argocd": .enable_sso,
+        "oauth2-proxy-gitea": .enable_sso,
+        "oauth2-proxy-hubble": (.enable_sso and .enable_hubble),
+        "oauth2-proxy-grafana": (.enable_sso and .enable_grafana),
+        "oauth2-proxy-sentiment-dev": (.enable_sso and .enable_app_repo_sentiment),
+        "oauth2-proxy-sentiment-uat": (.enable_sso and .enable_app_repo_sentiment),
+        "oauth2-proxy-subnetcalc-dev": (.enable_sso and .enable_app_repo_subnetcalc),
+        "oauth2-proxy-subnetcalc-uat": (.enable_sso and .enable_app_repo_subnetcalc),
+        "oauth2-proxy-apim": (.enable_sso and $apim),
+        "oauth2-proxy-idp-core": .enable_sso,
+        "oauth2-proxy-mcp-console": $mcp,
+        "oauth2-proxy-auth-chat": $mcp,
+        "oauth2-proxy-chatgpt-sim": $mcp
+      }
+    | [to_entries[] | select(.value) | .key] | sort'
 }
 
 # Evaluate component-rules.tf itself, once per case, in one run. The file reads
@@ -139,6 +195,23 @@ setup() {
   [ -f "${BATS_FILE_TMPDIR}/hcl.jsonl" ] || skip "tofu not installed; component-rules.tf cannot be vouched for on this host"
   jq -r '.apps' "${BATS_FILE_TMPDIR}/hcl.jsonl" >"${BATS_TEST_TMPDIR}/hcl"
   diff "${BATS_TEST_TMPDIR}/hcl" "${BATS_FILE_TMPDIR}/shell.apps"
+}
+
+@test "the app list answers every case as its truth table does" {
+  write_app_truth <"${BATS_FILE_TMPDIR}/cases.jsonl" >"${BATS_TEST_TMPDIR}/truth"
+  jq -c 'sort' "${BATS_FILE_TMPDIR}/shell.apps" >"${BATS_TEST_TMPDIR}/apps"
+  diff "${BATS_TEST_TMPDIR}/truth" "${BATS_TEST_TMPDIR}/apps" >"${BATS_TEST_TMPDIR}/diff" || {
+    echo "$(grep -c '^<' "${BATS_TEST_TMPDIR}/diff") cases differ"
+    jq -n --slurpfile truth "${BATS_TEST_TMPDIR}/truth" --slurpfile apps "${BATS_TEST_TMPDIR}/apps" -c '
+      [range($truth | length) as $i | {missing: ($truth[$i] - $apps[$i])[]}, {unexpected: ($apps[$i] - $truth[$i])[]}] | unique[]'
+    return 1
+  }
+}
+
+@test "every app but four is refreshed after a policies push" {
+  # Gitea serves the repository, and the other three have nothing in it.
+  [ "$(jq -r '.argocd_apps[] | select(.refresh | not) | .name' "${RULES}" | sort | xargs)" = "agentgateway agentgateway-crds gitea otel-collector-agent" ]
+  jq -e 'all(.argocd_apps[]; keys == ["any_of", "name", "refresh"] and (.refresh | type) == "boolean")' "${RULES}"
 }
 
 @test "component_needed agrees with the truth table through a reader" {
@@ -280,7 +353,7 @@ setup() {
 @test "nothing else keeps its own copy of the rules" {
   # Each rule names a component and what needs it on one line; written out
   # again, it drifts.
-  run git -C "${REPO_ROOT}" grep -niE 'CERT_MANAGER.*(\|\||any).*GATEWAY_TLS|(OTEL_GATEWAY|PROMETHEUS).*\|\|.*VICTORIA_LOGS|SUBNET_?CALC.*&&.*APIM_GATEWAY|enable_sso.*&&.*(apim_simulator|agentgateway).*\|\|' \
+  run git -C "${REPO_ROOT}" grep -niE 'CERT_MANAGER.*(\|\||any).*GATEWAY_TLS|(OTEL_GATEWAY|PROMETHEUS).*\|\|.*VICTORIA_LOGS|SUBNET_?CALC.*&&.*APIM_GATEWAY|enable_sso.*&&.*(apim_simulator|agentgateway).*\|\||CILIUM_POLICIES.*&&.*ENABLE_ARGOCD|UAT_APPS.*&&.*ENABLE_ARGOCD' \
     -- '*.sh' '*.tf' '*.mk' '*Makefile'
   echo "${output}"
   [ "${status}" -eq 1 ]

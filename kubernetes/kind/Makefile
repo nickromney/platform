@@ -45,11 +45,11 @@ STOP_PLATFORM_RUNTIMES := $(K8S_SCRIPTS_DIR)/stop-platform-runtimes.sh
 BUILD_LOCAL_PLATFORM_IMAGES := $(abspath $(K8S_SCRIPTS_DIR)/build-local-platform-images.sh)
 BUILD_LOCAL_WORKLOAD_IMAGES := $(abspath $(K8S_SCRIPTS_DIR)/build-local-workload-images.sh)
 CHECK_DOCKER_REGISTRY_AUTH := $(SCRIPTS_DIR)/check-docker-registry-auth.sh
-# Hardened dhi.io images are consumed only by policies (600), observability
-# (800), and sso (900). Stages below this pull nothing from dhi.io, so missing
-# credentials warn instead of blocking the cluster bootstrap. A bare
-# `make prereqs` (no STAGE) still fails, since it reports whole-path readiness.
-KIND_DHI_REQUIRED_FROM_STAGE ?= 600
+# Argo CD (400) is the first component that runs a hardened dhi.io image; stages
+# below it pull nothing from dhi.io, so missing credentials warn instead of
+# blocking the cluster bootstrap. A bare `make prereqs` (no STAGE) still fails,
+# since it reports whole-path readiness.
+KIND_DHI_REQUIRED_FROM_STAGE ?= 400
 CHECK_MEMORY_PREFLIGHT := $(SCRIPTS_DIR)/check-memory-preflight.sh
 DHI_CREDS_OFFLINE := $(SCRIPTS_DIR)/dhi-creds-offline.sh
 DOCKER_PRUNE_ESTIMATE := $(SCRIPTS_DIR)/docker-prune-estimate.sh
@@ -1146,6 +1146,8 @@ playwright-install:
 prereqs:
 	@set -euo pipefail; \
 	stage_num=$$((10#$(STAGE))); \
+	go_need=--optional; \
+	if [ "$$stage_num" -ge 700 ]; then go_need=--required; fi; \
 	"$(CHECK_STACK_PREREQS)" --execute --stage "$(STAGE)" \
 		--required curl \
 		--required docker \
@@ -1160,6 +1162,7 @@ prereqs:
 		--optional bats \
 		--optional bun \
 		--optional cilium \
+		"$$go_need" go \
 		--optional helm \
 		--optional hubble \
 		--optional kubectx \
@@ -1228,7 +1231,7 @@ prereqs:
 			exit 1; \
 		fi; \
 		echo "WARN Docker Hardened Images (dhi.io) credentials are missing, but stage $$dhi_stage does not pull hardened images"; \
-		echo "     stages >= $(KIND_DHI_REQUIRED_FROM_STAGE) do (policies, observability, sso); run: docker login dhi.io before then"; \
+		echo "     stages >= $(KIND_DHI_REQUIRED_FROM_STAGE) do (Argo CD, policies, observability, sso); run: docker login dhi.io before then"; \
 	fi; \
 	echo ""; \
 	playwright_mode="$${PLATFORM_PLAYWRIGHT_MODE:-docker}"; \

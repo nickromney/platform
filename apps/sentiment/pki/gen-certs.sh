@@ -53,7 +53,8 @@ else
     echo "Root CA already exists, reusing (delete root-ca.crt to regenerate)"
 fi
 
-# Server cert — 90 days (Mozilla Modern recommendation)
+# Server cert — 90 days (Mozilla Modern recommendation). --force replaces the old
+# one: without it step asks on the terminal, and fails where there is none.
 echo "Generating server certificate (90 days)..."
 "$STEP_BIN" certificate create "localhost" \
     "$SCRIPT_DIR/server.crt" "$SCRIPT_DIR/server.key" \
@@ -62,6 +63,7 @@ echo "Generating server certificate (90 days)..."
     --ca-key "$SCRIPT_DIR/root-ca.key" \
     --no-password --insecure \
     --not-after 2160h \
+    --force \
     --san localhost \
     --san 127.0.0.1
 

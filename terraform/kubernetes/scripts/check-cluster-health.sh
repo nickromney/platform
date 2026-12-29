@@ -1559,6 +1559,8 @@ elif kubectl get ns "${ARGOCD_NS}" >/dev/null 2>&1; then
 
   check_all_argocd_apps "${ARGOCD_NS}"
 
+  expected_apps="$(expected_argocd_apps)" || fail "cannot work out the expected Argo CD applications"
+
   if argocd_app_exists "${ARGOCD_NS}" gitea; then
     ok "Argo CD app gitea exists"
   fi
@@ -1663,24 +1665,14 @@ elif kubectl get ns "${ARGOCD_NS}" >/dev/null 2>&1; then
   fi
 
   if [[ "${EXPECT_SSO}" == "true" ]]; then
-    sso_apps=(oauth2-proxy-argocd oauth2-proxy-gitea)
     if ! kubectl -n sso get deploy keycloak >/dev/null 2>&1; then
       fail_soft "Keycloak deployment missing (sso_provider=keycloak${tfvars_hint})"
     fi
     if ! kubectl -n sso get statefulset keycloak-postgres >/dev/null 2>&1; then
       fail_soft "Keycloak Postgres statefulset missing (sso_provider=keycloak${tfvars_hint})"
     fi
-    if [[ "${EXPECT_HUBBLE}" == "true" ]]; then
-      sso_apps+=(oauth2-proxy-hubble)
-    fi
-    if [[ "${EXPECT_GRAFANA}" == "true" ]]; then
-      sso_apps+=(oauth2-proxy-grafana)
-    fi
-    if [[ "${EXPECT_APIM_EFFECTIVE}" == "true" ]]; then
-      sso_apps+=(oauth2-proxy-apim)
-    fi
 
-    for app in "${sso_apps[@]}"; do
+    while IFS= read -r app; do
       if argocd_app_exists "${ARGOCD_NS}" "${app}"; then
         msg=$(argocd_app_query "${ARGOCD_NS}" "${app}" '[.status.conditions[]? | select(.type == "ComparisonError") | .message // ""] | join("")')
         if [[ -n "${msg}" ]]; then
@@ -1689,7 +1681,7 @@ elif kubectl get ns "${ARGOCD_NS}" >/dev/null 2>&1; then
       else
         fail_soft "Argo CD app ${app} missing (enable_sso=true${tfvars_hint})"
       fi
-    done
+    done < <(grep -xE 'oauth2-proxy-(argocd|gitea|hubble|grafana|apim)' <<<"${expected_apps}")
   fi
 
   # The subnetcalc repository can be enabled with its gateway lesson switched
@@ -1703,22 +1695,13 @@ elif kubectl get ns "${ARGOCD_NS}" >/dev/null 2>&1; then
     fi
   fi
 
-  if [[ "${EXPECT_APP_REPO_SENTIMENT}" == "true" || "${EXPECT_APP_REPO_SUBNET_CALC}" == "true" ]]; then
-    workload_env_apps=(dev)
-    # enable_uat_apps defaults to true, and the resolver reports an unset key as
-    # empty, so only an explicit false drops the uat workload sync. The uat
-    # workspace itself stays and is asserted elsewhere.
-    if [[ "${EXPECT_UAT_APPS}" != "false" ]]; then
-      workload_env_apps+=(uat)
+  while IFS= read -r app; do
+    if argocd_app_exists "${ARGOCD_NS}" "${app}"; then
+      ok "Argo CD app ${app} exists"
+    else
+      fail_soft "Argo CD app ${app} missing (workload repos enabled${tfvars_hint})"
     fi
-    for app in "${workload_env_apps[@]}"; do
-      if argocd_app_exists "${ARGOCD_NS}" "${app}"; then
-        ok "Argo CD app ${app} exists"
-      else
-        fail_soft "Argo CD app ${app} missing (workload repos enabled${tfvars_hint})"
-      fi
-    done
-  fi
+  done < <(grep -xE 'dev|uat' <<<"${expected_apps}")
 
   if [[ "${EXPECT_MCP_EFFECTIVE}" == "true" ]]; then
     for app in mcp auth-chat chatgpt-sim oauth2-proxy-mcp-console oauth2-proxy-auth-chat oauth2-proxy-chatgpt-sim; do

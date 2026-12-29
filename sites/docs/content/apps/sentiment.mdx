@@ -41,6 +41,15 @@ holds the examples it is checked against.
 
 ## Local Compose Loop
 
+The images build on Docker Hardened Images, so sign in once with a Docker Hub
+account:
+
+```bash
+docker login dhi.io
+```
+
+Then start the app:
+
 ```bash
 make init-env
 make -C apps/sentiment up

@@ -321,7 +321,8 @@ expected_apps_with() {
 
   [ "$(expected_apps_with EXPECT_APIM_SIMULATOR=true)" = "apim" ]
   expected_apps_with EXPECT_APIM_SIMULATOR=true EXPECT_SSO=true | grep -Fxq oauth2-proxy-apim
-  grep -Fq 'sso_apps+=(oauth2-proxy-apim)' "${script}"
+  # The report asks the rules for the proxies it checks, and names this one.
+  grep -Eq "grep -xE .oauth2-proxy-\([a-z|]*apim[a-z|]*\).*expected_apps" "${script}"
 }
 
 @test "Cilium policies allow APIM admin oauth2 proxy to reach APIM upstream" {

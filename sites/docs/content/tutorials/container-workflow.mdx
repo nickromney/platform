@@ -16,6 +16,7 @@ Dex, APIM simulator, and dev/uat Subnetcalc slices.
 
 ```bash
 make init-env
+docker login dhi.io
 make -C docker/compose prereqs
 make -C docker/compose up-all
 make -C docker/compose urls

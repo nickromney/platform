@@ -45,6 +45,25 @@ bun run build
 page names a repo path, Make target, or internal link that does not exist, or a
 minimal version pin that no longer matches `minimal/`.
 
+It reads the forms the pages use: fenced and indented blocks, inline code, `<code>`
+and `<pre>`, and shell text with quotes, subshells, `bash -c`, `eval`, and `find
+-exec`. No page uses the forms below, and it does not read them. Write a command
+another way, or teach the check first:
+
+- commands in the body of a here-document
+- `make -C "${REPO_ROOT}/..."`, and flags of a script called as `"${REPO_ROOT}/..."`
+  (the path itself is checked)
+- commands behind `mise exec --`, `op run --`, `docker exec`, or `noglob`, and
+  `npm --prefix DIR run`
+- scripts in a YAML `run:` line or a component's attribute (`make -C DIR TARGET` is
+  found anywhere)
+- PowerShell
+- the value of `APP=`
+
+It can also report something correct: `bun run --cwd DIR`, a date written
+`2026.12.27`, a Kubernetes name such as `pods/web-0`, a version of the reader's own
+Docker or macOS, or a comment that names a removed target. Reword the line.
+
 ## Visual Assets
 
 D2 source lives under `diagrams/d2/`. Rendered SVGs live under

@@ -348,6 +348,8 @@ assert-lima-active:
 prereqs:
 	@set -euo pipefail; \
 	stage_num=$$((10#$(STAGE))); \
+	go_need=--optional; \
+	if [ "$$stage_num" -ge 700 ]; then go_need=--required; fi; \
 	"$(CHECK_STACK_PREREQS)" --execute --stage "$(STAGE)" \
 		--required curl \
 		--required docker \
@@ -362,6 +364,7 @@ prereqs:
 		--optional bats \
 		--optional bun \
 		--optional cilium \
+		"$$go_need" go \
 		--optional helm \
 		--optional k3sup-pro \
 		--optional kubectx \

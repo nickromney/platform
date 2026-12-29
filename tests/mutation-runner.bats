@@ -87,7 +87,7 @@ setup() {
   if ! cmp -s "${TARGET}" "${PRISTINE}"; then
     [ -z "${SLOW_STARTED:-}" ] || touch "${SLOW_STARTED}"
     if [ -n "${TIMEOUT_CHILD_MARKER:-}" ]; then
-      bash -c 'trap "" TERM; bash -c "trap \"\" TERM; sleep 6; touch \"\$1\"" _ "$2" & wait; touch "$1"' _ \
+      bash -c 'trap "" TERM; bash -c "trap \"\" TERM; sleep 14; touch \"\$1\"" _ "$2" & wait; touch "$1"' _ \
         "${TIMEOUT_CHILD_MARKER}" "${TIMEOUT_GRANDCHILD_MARKER}"
     else
       sleep "${MUTANT_PACE_SECONDS:-${PACE_SECONDS:-0.3}}"
@@ -195,8 +195,10 @@ wait_for_exit() {
 
 @test "suite timeouts still count as killed mutants" {
   export TIMEOUT_CHILD_MARKER="${BATS_TEST_TMPDIR}/timeout-child" TIMEOUT_GRANDCHILD_MARKER="${BATS_TEST_TMPDIR}/timeout-grandchild"
+  # The unmutated suite has to finish inside the timeout too, on a loaded machine.
+  # The mutated one takes 14 seconds.
   run "${RUNNER}" --script "${TARGET}" --bats "${SUITE}" \
-    --report-dir "${BATS_TEST_TMPDIR}/timeout-report" --timeout 3 --max-mutants 1 --execute --no-fail
+    --report-dir "${BATS_TEST_TMPDIR}/timeout-report" --timeout 10 --max-mutants 1 --execute --no-fail
   if [ "${status}" -ne 0 ]; then printf "%s\n" "${output}" >&2; fi
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"killed (timeout)"* ]]
