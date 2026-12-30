@@ -9,7 +9,8 @@ ssh_tunnel_clear_pid_file() {
   fi
 
   pid="$(cat "${pid_file}" 2>/dev/null || true)"
-  if [[ -n "${pid}" ]] && kill -0 "${pid}" >/dev/null 2>&1; then
+  # The file outlives a restart, after which its number may be anybody's.
+  if [[ "$(ps -p "${pid:-0}" -o command= 2>/dev/null)" == *"ssh -F "*" -N "* ]]; then
     kill "${pid}" >/dev/null 2>&1 || true
     wait "${pid}" >/dev/null 2>&1 || true
   fi

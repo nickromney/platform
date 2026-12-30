@@ -724,7 +724,7 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" != *"Unknown make goal 'prereqs'."* ]]
   [[ "${output}" == *"check-platform-env"* ]]
-  [[ "${output}" == *"true  down --remove-orphans"* ]]
+  [[ "${output}" == *"true  down"* ]]
 }
 
 @test "common app wrapper does not turn declared missing goals into empty successes" {

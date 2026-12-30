@@ -12,7 +12,10 @@
 #    precisely how kubernetes/tests/*.bats came to be invisible, and how the
 #    Go suites came to be unenforced.
 #
-# 2. The fast tier actually passes. If tofu is absent this SKIPS rather than
+# 2. The fast tier actually passes. It takes the providers from a local copy and
+#    never downloads them, about 260 MB, inside a gate: without such a copy it
+#    SKIPS. Some plans also read a Helm chart from its repository, so the tier
+#    still needs the network. If tofu is absent this SKIPS too rather than
 #    fails, because tofu is a heavyweight infra binary a contributor may
 #    reasonably not have. The skip is visible in TAP output as
 #    `ok N # skip ...`, which is deliberately not the same as a silent pass --
@@ -81,12 +84,66 @@ tier_members() {
   [ -z "${stale}" ]
 }
 
+# local_providers: the first folder that holds every provider of the lock file for
+# this kind of computer. A plugin cache, the module's own .terraform/providers and
+# an implied mirror are all laid out alike.
+local_providers() {
+  local module="${REPO_ROOT}/terraform/kubernetes" config folder provider missing os
+  local folders=("${TF_PLUGIN_CACHE_DIR:-}")
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  for config in "${TF_CLI_CONFIG_FILE:-}" "${HOME}/.tofurc" "${HOME}/.terraformrc"; do
+    [[ -f "${config}" ]] || continue
+    folder="$(sed -n 's/^[[:space:]]*plugin_cache_dir[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p' "${config}")"
+    folders+=("${folder/#\$HOME/${HOME}}")
+  done
+  folders+=("${HOME}/.terraform.d/plugin-cache" "${HOME}/.terraform.d/plugins" "${module}/.terraform/providers")
+  for folder in "${folders[@]}"; do
+    [[ -n "${folder}" && -d "${folder}" ]] || continue
+    missing=0
+    while IFS= read -r provider; do
+      compgen -G "${folder}/${provider}/${os}_*" >/dev/null || missing=1
+    done < <(awk -F '"' '/^provider /{p=$2} /^  version /{print p "/" $2}' "${module}/.terraform.lock.hcl")
+    [[ "${missing}" -eq 1 ]] || { printf '%s\n' "${folder}"; return 0; }
+  done
+  return 1
+}
+
+@test "the fast tier's providers count as local only when every one is there" {
+  local provider
+  export HOME="${BATS_TEST_TMPDIR}/home" TF_PLUGIN_CACHE_DIR="${BATS_TEST_TMPDIR}/cache"
+  mkdir -p "${HOME}" "${TF_PLUGIN_CACHE_DIR}"
+  [ ! -d "${REPO_ROOT}/terraform/kubernetes/.terraform/providers" ] || skip "this checkout has its providers already"
+
+  run local_providers
+  [ "${status}" -eq 1 ]
+  while IFS= read -r provider; do
+    run local_providers
+    [ "${status}" -eq 1 ]
+    mkdir -p "${TF_PLUGIN_CACHE_DIR}/${provider}/$(uname -s | tr '[:upper:]' '[:lower:]')_any"
+  done < <(awk -F '"' '/^provider /{p=$2} /^  version /{print p "/" $2}' "${REPO_ROOT}/terraform/kubernetes/.terraform.lock.hcl")
+  run local_providers
+  [ "${output}" = "${TF_PLUGIN_CACHE_DIR}" ]
+
+  # The same folder, named by the configuration file.
+  printf 'plugin_cache_dir = "$HOME/../cache"\n' >"${HOME}/.tofurc"
+  unset TF_PLUGIN_CACHE_DIR
+  run local_providers
+  [ "${output}" = "${HOME}/../cache" ]
+}
+
 @test "the fast OpenTofu tier passes" {
+  local providers
   if ! command -v tofu >/dev/null 2>&1; then
     skip "tofu not installed; the fast OpenTofu tier cannot be vouched for on this host"
   fi
+  providers="$(local_providers)" ||
+    skip "no local copy of the OpenTofu providers; terraform/kubernetes/scripts/run-opentofu-tests.sh --execute --tier fast downloads them and runs this tier"
 
-  run "${RUNNER}" --execute --tier fast --timeout-seconds 600
+  # Only the local copy: a provider that is not in it is an error, not a download.
+  printf 'provider_installation {\n  filesystem_mirror {\n    path = "%s"\n  }\n}\n' "$(cd "${providers}" && pwd -P)" \
+    >"${BATS_TEST_TMPDIR}/tofurc"
+  run env -u TF_PLUGIN_CACHE_DIR TF_CLI_CONFIG_FILE="${BATS_TEST_TMPDIR}/tofurc" TF_CLI_ARGS_init="-lockfile=readonly" \
+    TF_DATA_DIR="${BATS_TEST_TMPDIR}/terraform-data" "${RUNNER}" --execute --tier fast --timeout-seconds 600
   if [ "${status}" -eq 127 ]; then
     skip "tofu not runnable; the fast OpenTofu tier cannot be vouched for on this host"
   fi

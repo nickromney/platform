@@ -77,6 +77,10 @@ docker_read() {
   local rc=0
 
   run_with_timeout "${DOCKER_READ_TIMEOUT}" docker "$@" || rc=$?
+  if [[ "${rc}" -eq 124 && "${STRICT_READS:-0}" -eq 1 ]]; then
+    echo "  docker $1 timed out after ${DOCKER_READ_TIMEOUT}s" >&2
+    return 124
+  fi
   if [[ "${rc}" -eq 124 ]]; then
     echo "  docker $1 timed out after ${DOCKER_READ_TIMEOUT}s; plan may be incomplete" >&2
     return 0
@@ -118,13 +122,34 @@ stopped_container_ids_to_remove() {
     '
 }
 
+# used_image_id REF: the ID behind the image of a container. A reference that no
+# longer resolves is no image to protect. Every other failure, and an answer
+# without an ID, means that what is in use is not known.
+used_image_id() {
+  local image_ref="$1" id="" rc=0 error_file=""
+
+  error_file="$(mktemp "${TMPDIR:-/tmp}/docker-safe-clean-inspect.XXXXXX")"
+  id="$(docker_read image inspect --format '{{.Id}}' "${image_ref}" 2>"${error_file}")" || rc=$?
+  if [[ "${rc}" -ne 0 ]] && grep -qi 'no such image' "${error_file}"; then
+    rm -f "${error_file}"
+    return 0
+  fi
+  rm -f "${error_file}"
+  if [[ "${rc}" -ne 0 || -z "${id}" ]]; then
+    echo "  docker image inspect did not say which image ${image_ref} is" >&2
+    [[ "${STRICT_READS:-0}" -eq 1 ]] && return 1
+    return 0
+  fi
+  printf '%s\n' "${id}"
+}
+
 used_image_ids() {
   local image_ref=""
 
   docker_read ps -a --format '{{.Image}}' |
     while IFS= read -r image_ref; do
       [[ -z "${image_ref}" ]] && continue
-      docker_read image inspect --format '{{.Id}}' "${image_ref}" 2>/dev/null || true
+      used_image_id "${image_ref}" || exit 1
     done |
     sed 's/^sha256://' |
     LC_ALL=C sort -u
@@ -146,8 +171,8 @@ unused_image_rows() {
   protected_file="$(mktemp "${TMPDIR:-/tmp}/docker-safe-clean-protected.XXXXXX")"
   trap 'rm -f "${used_file}" "${protected_file}"' RETURN
 
-  used_image_ids >"${used_file}"
-  protected_image_ids >"${protected_file}"
+  used_image_ids >"${used_file}" || return 1
+  protected_image_ids >"${protected_file}" || return 1
 
   docker_read image ls --format '{{.ID}}	{{.Repository}}:{{.Tag}}	{{.Size}}' |
     awk -F '\t' -v used_file="${used_file}" -v protected_file="${protected_file}" '
@@ -271,6 +296,7 @@ preview() {
 run_execute() {
   local ids=()
   local image_ids=()
+  local unused="" stopped=""
 
   require_docker
   print_plan
@@ -284,10 +310,16 @@ run_execute() {
     docker image prune -f
   fi
 
+  # What is removed follows from what is in use, so an incomplete answer about
+  # that stops the cleanup; it does not make everything look unused.
+  STRICT_READS=1
+
   if [[ "${INCLUDE_UNUSED_IMAGES}" -eq 1 ]]; then
+    unused="$(unused_image_ids_to_remove)" ||
+      fail "could not read which images are in use; no tagged image or container was removed. DOCKER_READ_TIMEOUT=60 waits longer"
     while IFS= read -r id; do
       [[ -n "${id}" ]] && image_ids+=("${id}")
-    done < <(unused_image_ids_to_remove)
+    done <<<"${unused}"
 
     if [[ "${#image_ids[@]}" -gt 0 ]]; then
       docker rmi -f "${image_ids[@]}"
@@ -297,9 +329,11 @@ run_execute() {
   fi
 
   if [[ "${INCLUDE_STOPPED_CONTAINERS}" -eq 1 ]]; then
+    stopped="$(stopped_container_ids_to_remove)" ||
+      fail "could not read which containers are stopped; no container was removed"
     while IFS= read -r id; do
       [[ -n "${id}" ]] && ids+=("${id}")
-    done < <(stopped_container_ids_to_remove)
+    done <<<"${stopped}"
 
     if [[ "${#ids[@]}" -gt 0 ]]; then
       docker rm "${ids[@]}"

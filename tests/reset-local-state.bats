@@ -561,3 +561,58 @@ on_terminal() {
   [[ "${output}" == *"removed ${state}"* ]]
   [ ! -e "${state}" ]
 }
+
+@test "reset-local-state keeps tracked folders in a linked worktree" {
+  make_fake_workspace
+  make_fake_home
+  git -C "${TEST_WORKSPACE}" worktree add -q "${BATS_TEST_TMPDIR}/linked"
+  export TEST_WORKSPACE="${BATS_TEST_TMPDIR}/linked"
+  mkdir -p "${TEST_WORKSPACE}/.run"
+
+  reset_local_state "${SCRIPT}" --execute --auto-approve
+
+  [ "${status}" -eq 0 ]
+  [ ! -e "${TEST_WORKSPACE}/.run" ]
+  [ -f "${TEST_WORKSPACE}/dist/keep.txt" ]
+}
+
+@test "reset-local-state finishes under the system bash when one group is empty" {
+  make_fake_workspace
+  make_fake_home
+  install_docker_stub reachable
+
+  reset_local_state /bin/bash "${SCRIPT}" --execute --auto-approve --include-docker
+
+  [ "${status}" -eq 0 ]
+  [ ! -e "${TEST_WORKSPACE}/.run" ]
+  grep -Fxq 'builder prune -af' "${DOCKER_LOG}"
+}
+
+@test "reset-local-state stays out of other checkouts inside the workspace" {
+  make_fake_workspace
+  make_fake_home
+  git -C "${TEST_WORKSPACE}" worktree add -q "${TEST_WORKSPACE}/.claude/worktrees/other"
+  git init -q "${TEST_WORKSPACE}/build"
+  mkdir -p "${TEST_WORKSPACE}/.claude/worktrees/other/.run" "${TEST_WORKSPACE}/build/.venv"
+
+  reset_local_state "${SCRIPT}" --execute --auto-approve
+
+  [ "${status}" -eq 0 ]
+  [ ! -e "${TEST_WORKSPACE}/.run" ]
+  [ ! -e "${TEST_WORKSPACE}/apps/example/node_modules" ]
+  [ -d "${TEST_WORKSPACE}/.claude/worktrees/other/.run" ]
+  [ -d "${TEST_WORKSPACE}/build/.venv" ]
+}
+
+@test "reset-local-state removes nothing when git cannot say what is tracked" {
+  make_fake_workspace
+  make_fake_home
+  printf 'not an index' >"${TEST_WORKSPACE}/.git/index"
+
+  reset_local_state "${SCRIPT}" --execute --auto-approve
+
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"git cannot say whether"* ]]
+  [ -f "${TEST_WORKSPACE}/dist/keep.txt" ]
+  [ -d "${TEST_WORKSPACE}/.run" ]
+}

@@ -120,8 +120,9 @@ while :; do
     cat "${stdout_file}"
     cat "${stderr_file}" >&2
     exit 0
+  else
+    status=$?
   fi
-  status=$?
 
   if [ "${attempt}" -ge "${MAX_ATTEMPTS}" ] || ! is_retryable_error; then
     cat "${stdout_file}"

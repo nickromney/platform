@@ -1,3 +1,25 @@
+# What the last apply of this variant reached; see guard-lower-stage.sh.
+APPLIED_STAGE_FILE = $(STACK_RUNTIME_DIR)/applied-stage
+GUARD_LOWER_STAGE := $(abspath $(K8S_SCRIPTS_DIR)/guard-lower-stage.sh)
+CHECK_LOWER_STAGE = "$(GUARD_LOWER_STAGE)" --execute --action check --record-file "$(APPLIED_STAGE_FILE)" --facts-file "$(OPERATOR_FACTS_FILE)" --state-file "$(TG_STATE_PATH)" --stage "$(STAGE)" --auto-approve "$(AUTO_APPROVE)"
+RECORD_STAGE = "$(GUARD_LOWER_STAGE)" --execute --action record --record-file "$(APPLIED_STAGE_FILE)" --stage "$(STAGE)"
+
+# Remove the state of one variant. Its folder goes only when it is one of this
+# repo's own; a STATE_FILE kept elsewhere loses that file and its companions,
+# never the folder it happens to be in.
+define remove_local_state
+state_file="$(STATE_FILE)"; \
+	state_dir="$$(cd "$$(dirname "$$state_file")" 2>/dev/null && pwd -P || true)"; \
+	run_root="$$(cd "$(STACK_DIR)/../.run" 2>/dev/null && pwd -P || true)"; \
+	if [ -n "$$run_root" ] && [ "$${state_dir#"$$run_root"/}" != "$$state_dir" ]; then \
+		rm -rf "$$state_dir"; \
+	else \
+		rm -f "$$state_file" "$$state_file.backup" "$(STATE_LOCK_FILE)"; \
+	fi; \
+	rm -rf "$(STACK_DIR)/.terraform" "$(STACK_DIR)/.terragrunt-cache"; \
+	rm -rf "$(STACK_RUNTIME_DIR)"
+endef
+
 .PHONY: state-reset
 state-reset:
 	@set -euo pipefail; \

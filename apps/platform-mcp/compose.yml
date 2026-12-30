@@ -1,3 +1,5 @@
+name: platform-apps-platform-mcp
+
 services:
   platform-mcp:
     build:

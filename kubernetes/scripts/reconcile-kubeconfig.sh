@@ -107,7 +107,10 @@ fallback_merge_with_kubectl() {
     return 0
   fi
 
-  tmp_file="$(mktemp)"
+  # It holds credentials, so it goes however this ends.
+  tmp_file="$(mktemp "${TMPDIR:-/tmp}/kubeconfig.XXXXXX")"
+  # shellcheck disable=SC2064 # tmp_file is local, so it is expanded now
+  trap "rm -f '${tmp_file}'" EXIT
   if KUBECONFIG="${target_kubeconfig}:${source_kubeconfig}" kubectl config view --flatten >"${tmp_file}"; then
     mv "${tmp_file}" "${target_kubeconfig}"
     chmod 600 "${target_kubeconfig}"

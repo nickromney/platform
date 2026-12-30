@@ -297,3 +297,15 @@ EOF
   run grep -F -- '--kubeconfig '"${BATS_TEST_TMPDIR}"'/config config use-context kind-kind-local' "${kubectl_log}"
   [ "${status}" -eq 0 ]
 }
+
+@test "fails when kind cannot export the kubeconfig" {
+  printf '#!/usr/bin/env bash\n[[ "$1" != get ]] || { echo kind-local; exit 0; }\necho "ERROR: no control plane" >&2\nexit 3\n' >"${TEST_BIN}/kind"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"${TEST_BIN}/kubectl"
+  printf '#!/usr/bin/env bash\necho kind-local-control-plane\n' >"${TEST_BIN}/docker"
+  chmod +x "${TEST_BIN}/kind" "${TEST_BIN}/kubectl" "${TEST_BIN}/docker"
+
+  run env KUBECONFIG_PATH="${BATS_TEST_TMPDIR}/config" KIND_KUBECONFIG_LOCK_WAIT_SECONDS=1 "${SCRIPT}" --execute
+
+  [ "${status}" -eq 3 ]
+  [[ "${output}" == *"no control plane"* ]]
+}

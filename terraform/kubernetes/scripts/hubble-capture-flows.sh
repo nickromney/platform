@@ -486,7 +486,8 @@ kubectl_can_i() {
     args+=(-n "${namespace}")
   fi
 
-  if ! output="$("${KUBECTL_BASE[@]}" "${args[@]}" 2>/dev/null)"; then
+  # can-i exits 1 with its "no", so only another answer means the query failed.
+  if ! output="$("${KUBECTL_BASE[@]}" "${args[@]}" 2>/dev/null)" && [[ "${output}" != *no ]]; then
     CAN_I_ERROR_MSG="failed to query Kubernetes access with: kubectl ${args[*]}"
     return 2
   fi
@@ -524,8 +525,9 @@ require_kubectl_permission() {
 
   if kubectl_can_i "${verb}" "${resource}" "${namespace}"; then
     return 0
+  else
+    status=$?
   fi
-  status=$?
 
   if [[ "${status}" -eq 2 ]]; then
     fail "${CAN_I_ERROR_MSG}"

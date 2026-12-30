@@ -51,11 +51,13 @@ assert_url_contains() {
 }
 
 cleanup() {
-  compose_cmd down --remove-orphans >/dev/null 2>&1 || true
+  compose_cmd down >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
 
 shell_cli_handle_standard_no_args usage "would run the Go-only subnetcalc compose smoke test" "$@"
+
+# After the line above: a preview or --help must not stop a running stack.
+trap cleanup EXIT
 
 if [ -z "${SUBNETCALC_LOCAL_PLATFORM:-}" ]; then
   case "$(uname -m)" in
@@ -74,7 +76,7 @@ if [ "${SUBNETCALC_COMPOSE_SKIP_BUILD:-0}" != "1" ]; then
   (cd "${APP_DIR}/app" && make build-linux)
 fi
 
-compose_cmd down --remove-orphans >/dev/null 2>&1 || true
+compose_cmd down >/dev/null 2>&1 || true
 compose_cmd up -d --build subnetcalc-backend subnetcalc-frontend
 
 wait_for_url "http://localhost:8090/api/v1/health" "backend health"

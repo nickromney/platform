@@ -1603,12 +1603,13 @@ EOF
 }
 
 @test "kind reset cleans only the kind runtime artifact scope" {
-  run grep -Fn 'rm -rf "$(STACK_RUNTIME_DIR)" 2>/dev/null || true; \' \
-    "${REPO_ROOT}/kubernetes/kind/Makefile"
+  run grep -Fn 'rm -rf "$(STACK_RUNTIME_DIR)"' \
+    "${REPO_ROOT}/mk/k8s-variant-lifecycle.mk"
 
   [ "${status}" -eq 0 ]
 
-  run grep -Fn 'rm -rf "$(STACK_DIR)/.run" 2>/dev/null || true; \' \
+  run grep -Fn 'rm -rf "$(STACK_DIR)/.run"' \
+    "${REPO_ROOT}/mk/k8s-variant-lifecycle.mk" \
     "${REPO_ROOT}/kubernetes/kind/Makefile"
 
   [ "${status}" -ne 0 ]

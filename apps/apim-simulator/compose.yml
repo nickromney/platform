@@ -1,3 +1,5 @@
+name: platform-apps-apim-simulator
+
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.3

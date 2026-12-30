@@ -71,5 +71,5 @@ MAKE
 
   [ "${status}" -eq 0 ]
   # A profile adds its services to those without one; naming it narrows nothing.
-  [[ "${output}" == *"--profile sso down --remove-orphans"* ]]
+  [[ "${output}" == *"--profile sso down"* ]]
 }

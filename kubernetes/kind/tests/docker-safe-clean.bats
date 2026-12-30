@@ -169,3 +169,68 @@ EOF
   [ "${status}" -eq 0 ]
   [ "${output}" = "builder prune -f --filter until=168h" ]
 }
+
+@test "docker-safe-clean removes nothing by name when Docker does not say what is in use" {
+  local slow
+  # Each is one question whose answer protects an image or a container.
+  for slow in 'ps -a --format {{.Image}}' 'image inspect --format {{.Id}} example:latest'; do
+    install_fake_docker
+    mv "${TEST_BIN}/docker" "${TEST_BIN}/docker-answers"
+    cat >"${TEST_BIN}/docker" <<EOF
+#!/usr/bin/env bash
+[[ "\$*" != "${slow}" ]] || exec sleep 20
+exec "${TEST_BIN}/docker-answers" "\$@"
+EOF
+    chmod +x "${TEST_BIN}/docker"
+    : >"${DOCKER_LOG}"
+
+    run env DOCKER_READ_TIMEOUT=1 "${SCRIPT}" --execute
+
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"could not read which images are in use"* ]]
+    run grep -E '^(rmi|rm) ' "${DOCKER_LOG}"
+    [ -z "${output}" ]
+  done
+}
+
+@test "docker-safe-clean keeps every image when one in use cannot be looked up" {
+  local answer
+  for answer in 'echo "Cannot connect to the Docker daemon" >&2; exit 1' 'exit 0'; do
+    install_fake_docker
+    mv "${TEST_BIN}/docker" "${TEST_BIN}/docker-answers"
+    cat >"${TEST_BIN}/docker" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == "image inspect --format {{.Id}} example:latest" ]]; then ${answer}; fi
+exec "${TEST_BIN}/docker-answers" "\$@"
+EOF
+    chmod +x "${TEST_BIN}/docker"
+    : >"${DOCKER_LOG}"
+
+    run "${SCRIPT}" --dry-run
+    [ "${status}" -eq 0 ]
+
+    run "${SCRIPT}" --execute
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"could not read which images are in use"* ]]
+    run grep -E '^(rmi|rm) ' "${DOCKER_LOG}"
+    [ -z "${output}" ]
+  done
+}
+
+@test "docker-safe-clean goes on past a container whose image is gone" {
+  install_fake_docker
+  mv "${TEST_BIN}/docker" "${TEST_BIN}/docker-answers"
+  cat >"${TEST_BIN}/docker" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == "image inspect --format {{.Id}} example:latest" ]]; then
+  echo "Error response from daemon: No such image: example:latest" >&2; exit 1
+fi
+exec "${TEST_BIN}/docker-answers" "\$@"
+EOF
+  chmod +x "${TEST_BIN}/docker"
+
+  run "${SCRIPT}" --execute
+
+  [ "${status}" -eq 0 ]
+  grep -q '^rmi -f .*oldimg' "${DOCKER_LOG}"
+}

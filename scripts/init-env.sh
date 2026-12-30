@@ -44,16 +44,25 @@ fail() {
 generate_secret() {
   if command -v "${OPENSSL_BIN}" >/dev/null 2>&1; then
     "${OPENSSL_BIN}" rand -base64 32 | tr '+/' '-_'
-    return 0
+    return
   fi
 
   if command -v uv >/dev/null 2>&1; then
     uv run --locked --project "${REPO_ROOT}" python -c \
       'import os,base64; print(base64.urlsafe_b64encode(os.urandom(32)).decode())'
-    return 0
+    return
   fi
 
   fail "neither ${OPENSSL_BIN} nor uv is available to generate a secret"
+}
+
+new_secret() {
+  local secret=""
+
+  if ! secret="$(generate_secret)" || [[ -z "${secret}" ]]; then
+    fail "could not generate a secret; ${ENV_FILE} still lacks one"
+  fi
+  printf '%s\n' "${secret}"
 }
 
 key_value_in_file() {
@@ -107,17 +116,22 @@ main() {
     printf 'Keeping existing %s\n' "${ENV_FILE}"
   fi
 
-  local key current filled=0 kept=0
+  local key current secret filled=0 kept=0
   for key in "${GENERATED_KEYS[@]}"; do
     if ! current="$(key_value_in_file "${key}" "${ENV_FILE}")"; then
-      printf '%s=%s\n' "${key}" "$(generate_secret)" >>"${ENV_FILE}"
+      secret="$(new_secret)" || exit 1
+      # A last line without a newline would swallow the added key.
+      [[ -z "$(tail -c 1 "${ENV_FILE}")" ]] || printf '\n' >>"${ENV_FILE}"
+      printf '%s=%s\n' "${key}" "${secret}" >>"${ENV_FILE}"
+      chmod 600 "${ENV_FILE}"
       printf 'Added %s with a generated value\n' "${key}"
       filled=$((filled + 1))
       continue
     fi
 
     if [[ -z "${current}" ]]; then
-      set_key_value "${key}" "$(generate_secret)" "${ENV_FILE}"
+      secret="$(new_secret)" || exit 1
+      set_key_value "${key}" "${secret}" "${ENV_FILE}"
       printf 'Generated %s\n' "${key}"
       filled=$((filled + 1))
     else

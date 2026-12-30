@@ -736,13 +736,22 @@ apply: workflow-validate-stage
 		if ! command -v kind >/dev/null 2>&1; then \
 			echo "kind not found in PATH (required for STAGE>200 checks)"; exit 1; \
 		fi; \
-		if ! kind get clusters 2>/dev/null | grep -qx "kind-local"; then \
-			echo "kind-local not found; bootstrapping cluster via STAGE=100 (auto-approve)"; \
+		if ! kind_clusters="$$(kind get clusters 2>/dev/null)"; then \
+			echo "FAIL 'kind get clusters' does not work, so apply cannot tell whether $$cluster_name exists" >&2; exit 1; \
+		fi; \
+		if ! grep -qx "$$cluster_name" <<< "$$kind_clusters"; then \
+			echo "$$cluster_name not found; bootstrapping cluster via STAGE=100 (auto-approve)"; \
 			$(MAKE) apply STAGE=100 AUTO_APPROVE=1; \
 		fi; \
 	fi; \
-	if ! docker ps -a --format '{{.Names}}' | grep -qx "$$cluster_name-control-plane"; then \
+	if ! containers="$$(docker ps -a --format '{{.Names}}')"; then \
+		echo "FAIL 'docker ps' does not work, so apply cannot tell whether $$cluster_name exists" >&2; exit 1; \
+	fi; \
+	if ! grep -qx "$$cluster_name-control-plane" <<< "$$containers"; then \
 		$(MAKE) check-kind-host-ports STAGE="$(STAGE)"; \
+		$(RECORD_STAGE); \
+	else \
+		$(CHECK_LOWER_STAGE); \
 	fi; \
 	tfvar_files=(); \
 	while IFS= read -r tfvar_file; do \
@@ -835,6 +844,7 @@ apply: workflow-validate-stage
 		fi; \
 	fi; \
 	if [ $$rc -eq 0 ]; then \
+		$(RECORD_STAGE); \
 		run_step "refresh-kind-kubeconfig" "$(REFRESH_KIND_KUBECONFIG)" --execute; \
 		post_apply_args=(); \
 		for tfvar_file in "$${tfvar_files[@]}"; do post_apply_args+=(--var-file "$$tfvar_file"); done; \
@@ -859,7 +869,13 @@ check-health: workflow-validate-stage
 	@$(MAKE) ensure-kind-kubeconfig >/dev/null
 	@$(MAKE) assert-kind-active >/dev/null
 	@$(MAKE) check-node-host-alias
-	@$(MAKE) check-policy-drift
+# The policies arrive with stage 600; before that there is nothing to compare.
+	@if jq -e 'has("enable_policies") and has("enable_cilium_policies") and ((.enable_policies and .enable_cilium_policies) | not)' \
+		"$(OPERATOR_FACTS_FILE)" >/dev/null 2>&1; then \
+		echo "OK   Cilium policies are not enabled at this stage"; \
+	else \
+		$(MAKE) check-policy-drift; \
+	fi
 	@$(MAKE) render-operator-overrides >/dev/null
 	@vf="$$( "$(BUILD_TFVAR_ARGS)" --execute --format repeated --flag --var-file \
 		$(stack_tfvar_args) \
@@ -1304,20 +1320,12 @@ reset:
 	@set -euo pipefail; \
 	CLUSTER_NAME="$${TARGET_CLUSTER_NAME:-kind-local}"; \
 	KUBECONFIG_PATH="$${KUBECONFIG_PATH:-$(KUBECONFIG_PATH)}"; \
-	CTX="$${KUBECONFIG_CONTEXT:-}"; \
+	CTX="kind-$$CLUSTER_NAME"; \
 	CLUSTER_EXISTS=0; \
-	if [ -z "$$CTX" ]; then \
-		CTX="kind-$$CLUSTER_NAME"; \
-	fi; \
-	STATE_DIR="$(dir $(STATE_FILE))"; \
 	echo "This will:"; \
 	echo "  - Delete kind cluster: $$CLUSTER_NAME"; \
-	if [ -n "$$CTX" ]; then \
-		echo "  - Remove kubeconfig context/cluster/user: $$CTX"; \
-	else \
-		echo "  - Kubeconfig context cleanup: skipped (set KUBECONFIG_CONTEXT to enable)"; \
-	fi; \
-	echo "  - Remove local terragrunt state: $$STATE_DIR"; \
+	echo "  - Remove kubeconfig context/cluster/user: $$CTX"; \
+	echo "  - Remove local terragrunt state: $(STATE_FILE)"; \
 	echo "  - Clean stack caches (.terraform/.terragrunt-cache)"; \
 	echo ""; \
 	echo "Preflight:"; \
@@ -1334,7 +1342,13 @@ reset:
 		exit 1; \
 	fi; \
 	echo "  - Docker daemon reachable"; \
-	if command -v kind >/dev/null 2>&1 && kind get clusters 2>/dev/null | grep -qx "$$CLUSTER_NAME"; then \
+	if ! command -v kind >/dev/null 2>&1 || ! kind_clusters="$$(kind get clusters 2>/dev/null)"; then \
+		echo ""; \
+		echo "FAIL reset cannot tell whether kind cluster '$$CLUSTER_NAME' exists, because 'kind get clusters' does not work."; \
+		echo "Nothing was changed. Make kind available in PATH and rerun: make reset"; \
+		exit 1; \
+	fi; \
+	if grep -qx "$$CLUSTER_NAME" <<< "$$kind_clusters"; then \
 		CLUSTER_EXISTS=1; \
 		echo "  - kind cluster '$$CLUSTER_NAME' exists and will be deleted"; \
 	else \
@@ -1352,43 +1366,37 @@ reset:
 		fi; \
 	fi; \
 	echo ""; \
-	echo "Cleaning kubeconfig (best-effort)..."; \
-	if [ -n "$$CTX" ]; then \
-		if [ -e "$$KUBECONFIG_PATH" ]; then \
-			if "$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$$KUBECONFIG_PATH" --context "$$CTX" --cluster "$$CTX" --user "$$CTX" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)" --delete-file-if-empty; then \
-				echo "OK   Removed $$CTX from $$KUBECONFIG_PATH"; \
-			else \
-				reset_rc=$$?; \
-				if [ "$$reset_rc" = "10" ]; then \
-					echo "OK   No $$CTX entry found in $$KUBECONFIG_PATH"; \
-				else \
-					exit "$$reset_rc"; \
-				fi; \
-			fi; \
+	echo "Cleaning kubeconfig..."; \
+	if [ -e "$$KUBECONFIG_PATH" ]; then \
+		if "$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$$KUBECONFIG_PATH" --context "$$CTX" --cluster "$$CTX" --user "$$CTX" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)" --delete-file-if-empty; then \
+			echo "OK   Removed $$CTX from $$KUBECONFIG_PATH"; \
 		else \
-			echo "OK   No kubeconfig file at $$KUBECONFIG_PATH"; \
-		fi; \
-		if [ -e "$(DEFAULT_KUBECONFIG_PATH)" ]; then \
-			if "$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$(DEFAULT_KUBECONFIG_PATH)" --context "$$CTX" --cluster "$$CTX" --user "$$CTX" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)"; then \
-				echo "OK   Removed $$CTX from $(DEFAULT_KUBECONFIG_PATH)"; \
+			reset_rc=$$?; \
+			if [ "$$reset_rc" = "10" ]; then \
+				echo "OK   No $$CTX entry found in $$KUBECONFIG_PATH"; \
 			else \
-				reset_rc=$$?; \
-				if [ "$$reset_rc" = "10" ]; then \
-					echo "OK   No $$CTX entry found in $(DEFAULT_KUBECONFIG_PATH)"; \
-				else \
-					exit "$$reset_rc"; \
-				fi; \
+				exit "$$reset_rc"; \
 			fi; \
-		else \
-			echo "OK   No kubeconfig file at $(DEFAULT_KUBECONFIG_PATH)"; \
 		fi; \
-	elif [ -z "$$CTX" ]; then \
-		echo "(skipping kubeconfig cleanup; no KUBECONFIG_CONTEXT set)"; \
 	else \
-		echo "(no kubeconfig at $$KUBECONFIG_PATH)"; \
+		echo "OK   No kubeconfig file at $$KUBECONFIG_PATH"; \
+	fi; \
+	if [ -e "$(DEFAULT_KUBECONFIG_PATH)" ]; then \
+		if "$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$(DEFAULT_KUBECONFIG_PATH)" --context "$$CTX" --cluster "$$CTX" --user "$$CTX" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)"; then \
+			echo "OK   Removed $$CTX from $(DEFAULT_KUBECONFIG_PATH)"; \
+		else \
+			reset_rc=$$?; \
+			if [ "$$reset_rc" = "10" ]; then \
+				echo "OK   No $$CTX entry found in $(DEFAULT_KUBECONFIG_PATH)"; \
+			else \
+				exit "$$reset_rc"; \
+			fi; \
+		fi; \
+	else \
+		echo "OK   No kubeconfig file at $(DEFAULT_KUBECONFIG_PATH)"; \
 	fi; \
 	echo ""; \
-	echo "Deleting kind cluster (best-effort)..."; \
+	echo "Deleting kind cluster..."; \
 	if [ "$$CLUSTER_EXISTS" = "1" ]; then \
 		"$(DELETE_KIND_CLUSTER)" --execute --name "$$CLUSTER_NAME"; \
 		echo "OK   Deleted $$CLUSTER_NAME"; \
@@ -1397,10 +1405,8 @@ reset:
 	fi; \
 	echo ""; \
 	echo "Cleaning local state/caches..."; \
-	rm -rf "$$STATE_DIR" 2>/dev/null || true; \
-	rm -rf "$(STACK_DIR)/.terraform" "$(STACK_DIR)/.terragrunt-cache" 2>/dev/null || true; \
-	rm -rf "$(STACK_RUNTIME_DIR)" 2>/dev/null || true; \
-	rm -f "$(STACK_DIR)/kind-config.yaml" "$(STACK_DIR)/backend.tf" 2>/dev/null || true; \
+	$(remove_local_state); \
+	rm -f "$(STACK_DIR)/kind-config.yaml" "$(STACK_DIR)/backend.tf"; \
 	echo "OK   Done"
 
 .PHONY: env
@@ -1483,7 +1489,7 @@ check-version:
 		cat "$$assert_output" >&2; \
 		exit "$$assert_status"; \
 	fi
-	@if [ "$(CHECK_VERSION_FORMAT)" = "json" ]; then \
+	@set -e; if [ "$(CHECK_VERSION_FORMAT)" = "json" ]; then \
 		component_report="$$(mktemp)"; \
 		provider_report="$$(mktemp)"; \
 		trap 'rm -f "$$component_report" "$$provider_report"' EXIT; \

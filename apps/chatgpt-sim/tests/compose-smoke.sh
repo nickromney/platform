@@ -40,15 +40,17 @@ wait_for_url() {
 }
 
 cleanup() {
-  compose_cmd down --remove-orphans >/dev/null 2>&1 || true
+  compose_cmd down >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
 
 shell_cli_handle_standard_no_args usage "would run the ChatGPT Sim compose smoke test" "$@"
 
+# After the line above: a preview or --help must not stop a running stack.
+trap cleanup EXIT
+
 (cd "${APP_DIR}/app" && make build-linux)
 
-compose_cmd down --remove-orphans >/dev/null 2>&1 || true
+compose_cmd down >/dev/null 2>&1 || true
 compose_cmd up -d --build
 
 wait_for_url "http://localhost:18084/health" "chatgpt-sim health"

@@ -177,9 +177,9 @@ run_diagnostic() {
   printf '\n[%s]\n' "${label}" >&2
   if run_with_timeout "${DEVCONTAINER_DIAGNOSTIC_TIMEOUT_SECONDS}" "diagnostic: ${label}" "$@"; then
     return 0
+  else
+    exit_code=$?
   fi
-
-  exit_code=$?
   printf 'WARN diagnostic did not complete cleanly: %s (exit %s)\n' "${label}" "${exit_code}" >&2
   return 0
 }
@@ -269,9 +269,9 @@ remove_existing_workspace_containers() {
 
   if run_with_timeout "${DEVCONTAINER_DOCKER_RM_TIMEOUT_SECONDS}" "docker rm -f ${existing_ids}" "${DOCKER_BIN}" rm -f "${existing_id_args[@]}"; then
     return 0
+  else
+    exit_code=$?
   fi
-
-  exit_code=$?
   return "${exit_code}"
 }
 

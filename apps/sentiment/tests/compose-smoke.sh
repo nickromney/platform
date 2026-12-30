@@ -59,18 +59,20 @@ wait_for_sentiment_post() {
 }
 
 cleanup() {
-  compose_cmd down --remove-orphans >/dev/null 2>&1 || true
+  compose_cmd down >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
 
 shell_cli_handle_standard_no_args usage "would run the sentiment compose smoke workflow" "$@"
+
+# After the line above: a preview or --help must not stop a running stack.
+trap cleanup EXIT
 
 export PLATFORM_DEMO_PASSWORD="${PLATFORM_DEMO_PASSWORD:-local-dev-password}"
 export OAUTH2_PROXY_COOKIE_SECRET="${OAUTH2_PROXY_COOKIE_SECRET:-0123456789abcdef0123456789abcdef}"
 
 (cd "${APP_DIR}/app" && make build-linux)
 
-compose_cmd down --remove-orphans >/dev/null 2>&1 || true
+compose_cmd down >/dev/null 2>&1 || true
 compose_cmd up -d --build --no-deps sentiment-api sentiment-auth-frontend edge
 
 wait_for_url "http://localhost:8305/" "sentiment edge frontend"

@@ -17,6 +17,7 @@ APP_TLS_URL := $(APP_TLS_BASE_URL)/oauth2/sign_in
 KEYCLOAK_URL := http://localhost:8300
 COMPOSE = $(COMPOSE_CMD) -f compose.yml
 COMPOSE_TLS = $(COMPOSE_CMD) -f compose.yml -f compose.tls.yml
+APP_COMPOSE_DOWN_ARGS := -f compose.yml -f compose.tls.yml
 
 ##@ Setup
 check-prerequisites: prereqs ## Compatibility alias for prereqs

@@ -150,7 +150,8 @@ exit 0
 EOF
   chmod +x "${TEST_BIN}/kubeconfig-helper"
 
-  run env \
+  mkdir -p "${BATS_TEST_TMPDIR}/tmp"
+  run env TMPDIR="${BATS_TEST_TMPDIR}/tmp" \
     LIMA_INSTANCE_PREFIX="k3s-node" \
     DESIRED_NODES="1" \
     K3SUP_BIN="${TEST_BIN}/k3sup" \
@@ -169,6 +170,17 @@ EOF
   run cat "${K3SUP_LOG}"
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"sock=<> args=install --ip 127.0.0.1 --ssh-port 60022"* ]]
+
+  # Stopped halfway, it leaves no copy of the kubeconfig it was writing.
+  printf '#!/usr/bin/env bash\nls -l "$2"\nkill -TERM "$PPID"\nsleep 1\n' >"${TEST_BIN}/chmod"
+  /bin/chmod +x "${TEST_BIN}/chmod"
+  run env TMPDIR="${BATS_TEST_TMPDIR}/tmp" LIMA_INSTANCE_PREFIX="k3s-node" DESIRED_NODES="1" \
+    K3SUP_BIN="${TEST_BIN}/k3sup" KUBECONFIG_HELPER="${TEST_BIN}/kubeconfig-helper" \
+    KUBECONFIG_PATH="${BATS_TEST_TMPDIR}/limavm-k3s.yaml" DEFAULT_KUBECONFIG_PATH="${BATS_TEST_TMPDIR}/config" \
+    "${REPO_ROOT}/kubernetes/lima/scripts/bootstrap-k3s-lima.sh" --execute
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"-rw-------"*"${BATS_TEST_TMPDIR}/tmp/"* ]]
+  [ -z "$(ls -A "${BATS_TEST_TMPDIR}/tmp")" ]
 }
 
 @test "ensure-k3s-api-tunnel starts an SSH tunnel on the managed API port" {

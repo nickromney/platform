@@ -5,21 +5,44 @@ setup() {
   setup_repo_root
 }
 
-@test "every app's down stops the services of every compose profile" {
-  local compose app profile checked=0
-  for compose in "${REPO_ROOT}"/apps/*/compose.yml; do
-    app="$(dirname "${compose}")"
-    while IFS= read -r profile; do
-      [ -n "${profile}" ] || continue
-      # Named here, so the answer does not depend on a compose plugin being found.
-      run make -n -C "${app}" down COMPOSE_CMD="docker compose"
-      [ "${status}" -eq 0 ]
-      grep -Eq -- "--profile ${profile} .*down --remove-orphans|--profile ${profile} down --remove-orphans" <<<"${output}" ||
-        { echo "${app}: down leaves the ${profile} profile running"; return 1; }
+# compose_args DIR TARGET WORD: the -f files and --profile names that target
+# hands to compose, one per line.
+compose_args() {
+  # Named here, so the answer does not depend on a compose plugin being found.
+  make -n -C "$1" "$2" COMPOSE_CMD="docker compose" | grep -E "^[^#]*docker compose .*\\b$3\\b" |
+    grep -Eo -- '(-f|--profile) [^ ]+' | sort -u
+}
+
+@test "down stops everything that any up target of the same folder starts" {
+  local dir target started stopped checked=0
+  for dir in "${REPO_ROOT}"/apps/*/ "${REPO_ROOT}/docker/compose/"; do
+    [ -f "${dir}compose.yml" ] || continue
+    stopped="$(compose_args "${dir}" down down || true)"
+    while IFS= read -r target; do
+      started="$(compose_args "${dir}" "${target}" up || true)"
+      run comm -23 <(printf '%s\n' "${started}") <(printf '%s\n' "${stopped:--f compose.yml}")
+      [ -z "${output}" ] || { echo "${dir} ${target}: down leaves out ${output}"; return 1; }
       checked=$((checked + 1))
-    done < <(yq '[.services[].profiles // [] | .[]] | unique | .[]' "${compose}")
+    done < <(grep -Eo '^up[a-z-]*:' "${dir}Makefile" | tr -d : | sort -u)
   done
-  [ "${checked}" -ge 3 ]
+  [ "${checked}" -ge 12 ]
+}
+
+@test "every compose file but an overlay has a project name of its own" {
+  local compose names="" name
+  while IFS= read -r compose; do
+    name="$(yq '.name // ""' "${REPO_ROOT}/${compose}")"
+    [[ "${name}" == platform-?* || "${name}" == kind-aks-ai-foundry ]] || { echo "${compose}: '${name}'"; return 1; }
+    names+="${name}"$'\n'
+  done < <(git -C "${REPO_ROOT}" ls-files | grep -E '(^|/)compose\.ya?ml$')
+  [ -n "${names}" ]
+  [ -z "$(printf '%s' "${names}" | sort | uniq -d)" ]
+
+  # What looks for the containers of docker/compose goes by the same name.
+  name="$(yq .name "${REPO_ROOT}/docker/compose/compose.yml")"
+  grep -Fq "COMPOSE_PROJECT_NAME:-${name}}" "${REPO_ROOT}/docker/compose/scripts/check-host-ports.sh"
+  [ "$(grep -c "COMPOSE_PROJECT_NAME=${name} " "${REPO_ROOT}/docker/compose/Makefile")" -eq 2 ]
+  grep -Fq "docker compose -p ${name} ps" "${REPO_ROOT}/skills/verify-platform/scripts/control.sh"
 }
 
 # sentiment_certs: runs the certs target on a copy of the app whose generator
@@ -85,4 +108,25 @@ EOF
   [ "$(cat "${pki}/root-ca.crt")" = "${ca}" ]
   [ "$(cat "${pki}/server.crt")" != "${server}" ]
   [ "$(cat "${pki}/server-fullchain.crt")" = "$(cat "${pki}/server.crt" "${pki}/root-ca.crt")" ]
+}
+
+@test "a preview of a compose smoke test does not touch the running stack" {
+  local script flag checked=0
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  printf '#!/bin/sh\necho "$*" >>"%s"\n' "${BATS_TEST_TMPDIR}/docker.log" >"${BATS_TEST_TMPDIR}/bin/docker"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/docker"
+  : >"${BATS_TEST_TMPDIR}/docker.log"
+  for script in "${REPO_ROOT}"/apps/*/tests/compose-smoke*.sh; do
+    for flag in --dry-run --help; do
+      run env PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" bash "${script}" "${flag}"
+      [ ! -s "${BATS_TEST_TMPDIR}/docker.log" ] || { echo "${script} ${flag}: $(cat "${BATS_TEST_TMPDIR}/docker.log")"; return 1; }
+    done
+    checked=$((checked + 1))
+  done
+  [ "${checked}" -ge 7 ]
+}
+
+@test "no compose command removes orphans" {
+  run git -C "${REPO_ROOT}" grep -n -e --remove-orphans -- apps docker experiments mk scripts skills
+  [ "${status}" -eq 1 ]
 }

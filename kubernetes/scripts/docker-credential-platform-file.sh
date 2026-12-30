@@ -106,9 +106,11 @@ cmd_store() {
     jq -e '.Username != null and .Secret != null' >/dev/null ||
     fail "store payload missing Username or Secret"
 
-  jq --arg server "${server}" --argjson credential "${payload}" \
-    '.[$server] = {Username: $credential.Username, Secret: $credential.Secret}' \
-    "${CREDS_FILE}" | write_store
+  # The credential arrives on stdin, because arguments show in process lists.
+  printf '%s' "${payload}" |
+    jq --arg server "${server}" --slurpfile store "${CREDS_FILE}" \
+      '. as $credential | $store[0] | .[$server] = {Username: $credential.Username, Secret: $credential.Secret}' |
+    write_store
 }
 
 cmd_erase() {

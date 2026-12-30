@@ -58,28 +58,27 @@ shell_cli_maybe_execute_or_preview_summary usage \
   "would compare live Cilium policies in ${POLICY_DIR} against the rendered source"
 
 for tool in kubectl jq yq; do
-  command -v "${tool}" >/dev/null 2>&1 || { warn "${tool} not found in PATH; skipping policy drift check"; exit 0; }
+  command -v "${tool}" >/dev/null 2>&1 || { fail "${tool} not found in PATH, so nothing was compared"; exit 1; }
 done
 
 if ! kubectl cluster-info >/dev/null 2>&1; then
-  warn "cluster unreachable; skipping policy drift check"
-  exit 0
+  fail "the cluster does not answer, so nothing was compared"
+  exit 1
 fi
 
-rendered="$(kubectl kustomize "${POLICY_DIR}" 2>/dev/null || true)"
-if [[ -z "${rendered}" ]]; then
-  warn "rendered no policies from ${POLICY_DIR}; skipping policy drift check"
-  exit 0
+if ! rendered="$(kubectl kustomize "${POLICY_DIR}")" || [[ -z "${rendered}" ]]; then
+  fail "rendered no policies from ${POLICY_DIR}, so nothing was compared"
+  exit 1
 fi
 
 # One compact JSON document per line, so each policy can be handled without a
 # temp file per policy.
 policies="$(printf '%s\n' "${rendered}" |
-  yq eval -o=json -I=0 'select(.kind == "CiliumClusterwideNetworkPolicy")' - 2>/dev/null || true)"
+  yq eval -o=json -I=0 'select(.kind == "CiliumClusterwideNetworkPolicy")' - || true)"
 
 if [[ -z "${policies}" ]]; then
-  warn "no CiliumClusterwideNetworkPolicy documents in ${POLICY_DIR}; skipping"
-  exit 0
+  fail "no CiliumClusterwideNetworkPolicy documents in ${POLICY_DIR}, so nothing was compared"
+  exit 1
 fi
 
 # The cilium-gateway-ingress-* policies describe Cilium's own Envoy. They used to

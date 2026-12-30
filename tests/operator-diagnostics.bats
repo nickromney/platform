@@ -66,3 +66,35 @@ setup() {
 
   [ "${status}" -eq 0 ]
 }
+
+@test "check-cluster does not end on a tick after warnings" {
+  mkdir -p "${BATS_TEST_TMPDIR}/cluster-bin"
+  cat >"${BATS_TEST_TMPDIR}/cluster-bin/curl" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  */repos) echo '[{"name":"policies"},{"name":"sentiment"},{"name":"subnetcalc"}]' ;;
+  *) echo '{"tags":["1"]}' ;;
+esac
+EOF
+  cat >"${BATS_TEST_TMPDIR}/cluster-bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  *applications*) printf 'web\tSynced\t%s\n' "${STUB_HEALTH}" ;;
+  *"get pods"*) printf 'web-1\tRunning\t\n' ;;
+esac
+EOF
+  chmod +x "${BATS_TEST_TMPDIR}/cluster-bin/"*
+
+  local health
+  for health in Healthy Degraded; do
+    run env STUB_HEALTH="${health}" GITEA_PWD=x PLATFORM_ADMIN_PASSWORD=x PATH="${BATS_TEST_TMPDIR}/cluster-bin:${PATH}" \
+      "${REPO_ROOT}/terraform/kubernetes/scripts/check-cluster.sh" --execute
+    [ "${status}" -eq 0 ]
+    if [ "${health}" = Healthy ]; then
+      [[ "${output}" == *"Debug check complete"* ]]
+    else
+      [[ "${output}" != *"Debug check complete"* ]]
+      [[ "${output}" == *"finished with 1 warning(s)"* ]]
+    fi
+  done
+}

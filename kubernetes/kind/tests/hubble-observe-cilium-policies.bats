@@ -262,6 +262,7 @@ printf '%s\n' "$*" >> "${KUBECTL_LOG}"
 case "$*" in
   *"auth can-i list namespaces")
     printf '%s\n' "no"
+    exit 1
     ;;
   *"config current-context")
     printf '%s\n' "kind-kind-local"

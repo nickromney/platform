@@ -23,6 +23,8 @@ x-nginx-runtime-hardening: &nginx-runtime-hardening
     - /var/cache/nginx:rw,noexec,nosuid,nodev,uid=65532,gid=65532
     - /var/run/nginx:rw,noexec,nosuid,nodev,uid=65532,gid=65532
 
+name: platform-apps-sentiment
+
 services:
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.3

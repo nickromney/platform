@@ -71,11 +71,13 @@ wait_for_protected_url() {
 }
 
 cleanup() {
-  compose_cmd --profile sso down --remove-orphans >/dev/null 2>&1 || true
+  compose_cmd --profile sso down >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
 
 shell_cli_handle_standard_no_args usage "would run the ChatGPT Sim SSO compose smoke test" "$@"
+
+# After the line above: a preview or --help must not stop a running stack.
+trap cleanup EXIT
 
 export PLATFORM_DEMO_PASSWORD="${PLATFORM_DEMO_PASSWORD:-local-dev-password}"
 export OAUTH2_PROXY_COOKIE_SECRET="${OAUTH2_PROXY_COOKIE_SECRET:-0123456789abcdef0123456789abcdef}"
@@ -85,7 +87,7 @@ export CHATGPT_SIM_KEYCLOAK_PORT=8500
 
 (cd "${APP_DIR}/app" && make build-linux)
 
-compose_cmd --profile sso down --remove-orphans >/dev/null 2>&1 || true
+compose_cmd --profile sso down >/dev/null 2>&1 || true
 compose_cmd --profile sso up -d --build
 
 wait_for_url_status "http://localhost:8500/realms/platform/.well-known/openid-configuration" "200" "Keycloak platform realm"

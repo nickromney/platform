@@ -322,8 +322,9 @@ if [[ -n "${KUBECTL_LOG:-}" ]]; then
 fi
 
 case "$*" in
-  *"auth can-i get deployments -n observability")
+  *"auth can-i get deployments -n "*)
     printf '%s\n' "no"
+    exit 1
     ;;
   *)
     echo "unexpected kubectl invocation: $*" >&2

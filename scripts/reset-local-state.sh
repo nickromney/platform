@@ -76,8 +76,10 @@ path_kib() {
 path_is_tracked() {
   local path="${1}"
   local rel=""
+  local tracked=""
 
-  if [[ ! -d "${GIT_ROOT}/.git" ]]; then
+  # A linked worktree has a .git file, not a folder.
+  if [[ ! -e "${GIT_ROOT}/.git" ]]; then
     return 1
   fi
 
@@ -86,7 +88,11 @@ path_is_tracked() {
     return 1
   fi
 
-  [[ -n "$(git -C "${GIT_ROOT}" ls-files -- "${rel}" 2>/dev/null || true)" ]]
+  tracked="$(git -C "${GIT_ROOT}" ls-files -- "${rel}")" || {
+    echo "FAIL git cannot say whether ${rel} is tracked; nothing was removed" >&2
+    exit 1
+  }
+  [[ -n "${tracked}" ]]
 }
 
 append_unique_path() {
@@ -141,6 +147,7 @@ collect_repo_paths() {
     fi
     append_unique_path repo_paths "${path}"
   done < <(
+    # A folder with a .git of its own is another checkout, not generated state.
     find "${WORKSPACE_ROOT}" \
       \( -path "${WORKSPACE_ROOT}/.git" -o -path '*/.git' \) -prune -o \
       -type d \
@@ -161,7 +168,9 @@ collect_repo_paths() {
         -name dist -o \
         -name build \
       \) \
-      -prune -print0
+      ! -exec test -e '{}/.git' \; \
+      -prune -print0 -o \
+      -type d ! -path "${WORKSPACE_ROOT}" -exec test -e '{}/.git' \; -prune
   )
 }
 
@@ -360,7 +369,8 @@ remove_paths() {
   local array_name="${1}"
   local path=""
 
-  eval "for path in \"\${${array_name}[@]}\"; do
+  # Bash 3.2 calls an empty array unbound; one group is often empty.
+  eval "for path in \${${array_name}[@]+\"\${${array_name}[@]}\"}; do
     rm -rf \"\${path}\"
     printf 'removed %s\n' \"\${path}\"
   done"

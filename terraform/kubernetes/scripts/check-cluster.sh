@@ -32,7 +32,11 @@ YELLOW=$'\033[1;33m'
 NC=$'\033[0m'
 
 ok() { echo "${GREEN}✔${NC} $*"; }
-warn() { echo "${YELLOW}⚠${NC} $*"; }
+WARNINGS=0
+warn() {
+	WARNINGS=$((WARNINGS + 1))
+	echo "${YELLOW}⚠${NC} $*"
+}
 fail() {
 	echo "${RED}✖${NC} $*" >&2
 	exit 1
@@ -180,6 +184,7 @@ check_pods() {
 
 		if [ -z "$pods" ]; then
 			warn "No pods in $ns"
+			issues=1
 			continue
 		fi
 
@@ -254,7 +259,11 @@ main() {
 
 	echo "=== Summary ==="
 	echo ""
-	ok "Debug check complete"
+	if [ "${WARNINGS}" -eq 0 ]; then
+		ok "Debug check complete"
+	else
+		warn "Debug check finished with ${WARNINGS} warning(s) above"
+	fi
 	echo ""
 	echo "If issues found:"
 	echo "  - Check Gitea Actions runs at: http://${GITEA_HOST}/platform"
