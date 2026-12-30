@@ -62,3 +62,19 @@ setup() {
   run bash -c "printf '%s' 'dhi.io' | '${SCRIPT}' get"
   [ "${status}" -eq 1 ]
 }
+
+@test "store keeps the secret out of every command line" {
+  local real_jq
+  real_jq="$(command -v jq)"
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\nexec "%s" "$@"\n' \
+    "${BATS_TEST_TMPDIR}/args" "${real_jq}" >"${BATS_TEST_TMPDIR}/bin/jq"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/jq"
+
+  run bash -c "printf '%s' '{\"ServerURL\":\"dhi.io\",\"Username\":\"u\",\"Secret\":\"mirror-token\"}' | PATH='${BATS_TEST_TMPDIR}/bin:${PATH}' '${SCRIPT}' store"
+
+  [ "${status}" -eq 0 ]
+  [ -s "${BATS_TEST_TMPDIR}/args" ]
+  run grep -c mirror-token "${BATS_TEST_TMPDIR}/args"
+  [ "${output}" = 0 ]
+}

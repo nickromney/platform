@@ -76,9 +76,9 @@ run_with_lock_retry() {
       rm -f "${stderr_file}"
       trap - RETURN
       return 0
+    else
+      rc=$?
     fi
-
-    rc=$?
     if grep -qi "failed to lock config file" "${stderr_file}" || [[ -e "${KUBECONFIG_PATH}.lock" ]]; then
       if (( attempt == WAIT_SECONDS )); then
         echo "Timed out waiting for kubeconfig lock to clear while ${description}: ${KUBECONFIG_PATH}.lock" >&2

@@ -56,10 +56,10 @@ check-mkcert-prerequisites: ## Check that mkcert is installed and its local CA e
 	fi
 
 check-host-ports: check-docker-prerequisites ## Check that the compose host ports are free before startup
-	@COMPOSE_PROJECT_NAME=compose $(CHECK_HOST_PORTS) --execute --mode current
+	@COMPOSE_PROJECT_NAME=platform-compose $(CHECK_HOST_PORTS) --execute --mode current
 
 check-https-443-available: check-docker-prerequisites ## Check whether host port 443 is free for direct HTTPS binding
-	@COMPOSE_PROJECT_NAME=compose $(CHECK_HOST_PORTS) --execute --mode https-443
+	@COMPOSE_PROJECT_NAME=platform-compose $(CHECK_HOST_PORTS) --execute --mode https-443
 
 certs: check-mkcert-prerequisites ## Generate or refresh the mkcert TLS certs for the compose edge
 	@./pki/gen-certs.sh --execute
@@ -89,8 +89,8 @@ up-all: check-docker-prerequisites check-host-ports certs binaries ## Start the 
 	@$(COMPOSE_TEST_ENV) $(COMPOSE) --profile dev --profile uat up -d --build
 	@$(MAKE) --no-print-directory urls
 
-down: check-docker-prerequisites ## Stop the compose platform and remove orphaned containers
-	@$(COMPOSE_TEST_ENV) $(COMPOSE) --profile dev --profile uat down --remove-orphans
+down: check-docker-prerequisites ## Stop the compose platform
+	@$(COMPOSE_TEST_ENV) $(COMPOSE) --profile dev --profile uat down
 
 logs: check-docker-prerequisites ## Tail compose logs; optionally pass SERVICE=<name>
 	@$(COMPOSE_TEST_ENV) $(COMPOSE) --profile dev --profile uat logs -f --tail=200 $(SERVICE)

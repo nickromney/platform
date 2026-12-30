@@ -288,7 +288,8 @@ done
 
 If your live cluster is already at stage `900`, lower-stage plans will naturally
 show planned destroys. That is not a failed plan by itself. Treat the plan exit
-status and the specific resources as the signal.
+status and the specific resources as the signal. An `apply` there removes those
+resources, and [asks first](./reset-and-cleanup#going-to-a-lower-stage).
 
 ## Related Pages
 

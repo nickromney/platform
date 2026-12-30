@@ -171,17 +171,18 @@ write_kubeconfig_from_server() {
   local api_host="$2"
   local tmp_file rendered
 
-  tmp_file="$(mktemp)"
   rendered="$(lima_exec "$node_name" sudo cat /etc/rancher/k3s/k3s.yaml 2>/dev/null || true)"
-  if [ -z "${rendered}" ]; then
-    rm -f "$tmp_file"
-    return 1
-  fi
+  [ -n "${rendered}" ] || return 1
 
   rendered="$(printf '%s\n' "${rendered}" | sed -E "s#https://127\\.0\\.0\\.1:6443#https://${api_host}:${k3s_api_host_port}#g")"
+  # It holds credentials, so it goes however this ends.
+  tmp_file="$(mktemp "${TMPDIR:-/tmp}/kubeconfig.XXXXXX")"
+  # shellcheck disable=SC2064 # tmp_file is local, so it is expanded now
+  trap "rm -f '${tmp_file}'" EXIT
   printf '%s\n' "${rendered}" >"${tmp_file}"
   chmod 600 "${tmp_file}"
   mv "${tmp_file}" "${kubeconfig_path}"
+  trap - EXIT
   kubectl config rename-context default "${k3sup_context}" --kubeconfig "${kubeconfig_path}" >/dev/null 2>&1 || true
   kubectl config use-context "${k3sup_context}" --kubeconfig "${kubeconfig_path}" >/dev/null 2>&1 || true
 }

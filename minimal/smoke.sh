@@ -22,7 +22,8 @@ token() { # client-id client-secret user
     -d 'scope=openid email groups' --data-urlencode "username=$3" --data-urlencode "password=$(password "$3")" | jq -r '.id_token'
 }
 
-unsettled=$(kubectl -n argocd get applications --no-headers | grep -vc 'Synced *Healthy')
+applications=$(kubectl -n argocd get applications --no-headers)
+unsettled=$(grep -vc 'Synced *Healthy' <<<"${applications:-no application was listed}")
 expect "every Argo CD application is Synced and Healthy" 0 "$unsettled"
 
 # A browser-style login: follow redirects to Dex, post the form, follow back.
@@ -116,6 +117,8 @@ expect "the viewer cannot read the vault" no "$(as demo@viewer.test auth can-i g
 kubectl -n gitea delete pod smoke-probe --ignore-not-found --wait >/dev/null
 kubectl -n gitea run smoke-probe --image=alpine:3.22 --restart=Never --command -- sleep 300 >/dev/null
 kubectl -n gitea wait --for=condition=Ready pod/smoke-probe --timeout=90s >/dev/null
+# A probe that never started is blocked from everything and proves nothing.
+expect "the stray pod runs" up "$(kubectl -n gitea exec smoke-probe -- true 2>&1 && echo up)"
 reach() { kubectl -n gitea exec smoke-probe -- wget -q -T 5 -O /dev/null "$1" >/dev/null 2>&1 && echo reached || echo blocked; }
 expect "a stray pod cannot read Prometheus" blocked "$(reach http://prometheus-server.observability.svc.cluster.local/-/ready)"
 expect "a stray pod cannot call Argo CD" blocked "$(reach http://argocd-server.argocd.svc.cluster.local/healthz)"

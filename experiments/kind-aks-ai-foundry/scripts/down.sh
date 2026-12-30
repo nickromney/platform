@@ -54,6 +54,5 @@ else
   printf 'warning: skipping Kubernetes cleanup; kubeconfig not found: %s\n' "${kubeconfig_path}" >&2
 fi
 
-docker compose --project-directory "${experiment_root}" -f "${experiment_root}/compose.yml" \
-  down --remove-orphans
+docker compose --project-directory "${experiment_root}" -f "${experiment_root}/compose.yml" down
 printf 'experiment-owned state removed\n'

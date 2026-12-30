@@ -79,10 +79,7 @@ docker_push_local_registry() {
   local target_ref="$1"
   local push_ref="${target_ref}"
   local registry_host=""
-  local docker_config_dir=""
-  local docker_config_file=""
-  local docker_config_tmp=""
-  local rc=0
+  local docker_config_dir="" docker_config_file="" docker_config_tmp=""
 
   if [ "${PLATFORM_DEVCONTAINER:-0}" = "1" ]; then
     local devcontainer_host_alias="${PLATFORM_DEVCONTAINER_HOST_ALIAS:-host.docker.internal}"
@@ -105,30 +102,28 @@ docker_push_local_registry() {
 
   registry_host="${push_ref%%/*}"
 
-  docker_config_dir="$(mktemp -d)"
-  if [[ -d "${HOME}/.docker" ]]; then
-    cp -R "${HOME}/.docker/." "${docker_config_dir}/" 2>/dev/null || true
-  fi
-  docker_config_file="${docker_config_dir}/config.json"
+  # A subshell, so that this copy of the caller's registry credentials goes
+  # however the push ends, without touching the caller's own traps.
+  (
+    docker_config_dir="$(mktemp -d "${TMPDIR:-/tmp}/docker-config.XXXXXX")" || exit 1
+    trap 'rm -rf "${docker_config_dir}"' EXIT
+    if [[ -d "${HOME}/.docker" ]]; then
+      cp -R "${HOME}/.docker/." "${docker_config_dir}/" 2>/dev/null || true
+    fi
+    docker_config_file="${docker_config_dir}/config.json"
 
-  if command -v jq >/dev/null 2>&1 && [[ -f "${docker_config_file}" ]]; then
-    docker_config_tmp="${docker_config_file}.tmp"
-    jq --arg registry_host "${registry_host}" '
-      del(.credsStore, .credHelpers) |
-      .auths = (.auths // {}) |
-      .auths[$registry_host] = (.auths[$registry_host] // {})
-    ' "${docker_config_file}" > "${docker_config_tmp}"
-    mv "${docker_config_tmp}" "${docker_config_file}"
-  else
-    printf '{ "auths": { "%s": {} } }\n' "${registry_host}" > "${docker_config_file}"
-  fi
+    if command -v jq >/dev/null 2>&1 && [[ -f "${docker_config_file}" ]]; then
+      docker_config_tmp="${docker_config_file}.tmp"
+      jq --arg registry_host "${registry_host}" '
+        del(.credsStore, .credHelpers) |
+        .auths = (.auths // {}) |
+        .auths[$registry_host] = (.auths[$registry_host] // {})
+      ' "${docker_config_file}" >"${docker_config_tmp}" || exit 1
+      mv "${docker_config_tmp}" "${docker_config_file}" || exit 1
+    else
+      printf '{ "auths": { "%s": {} } }\n' "${registry_host}" >"${docker_config_file}" || exit 1
+    fi
 
-  if docker --config "${docker_config_dir}" push "${push_ref}" >/dev/null; then
-    rc=0
-  else
-    rc=$?
-  fi
-
-  rm -rf "${docker_config_dir}"
-  return "${rc}"
+    docker --config "${docker_config_dir}" push "${push_ref}" >/dev/null
+  )
 }

@@ -114,7 +114,7 @@ EOF
   [[ "${output}" != *"unknown flag"* ]]
 }
 
-@test "skips cleanly when the cluster is unreachable" {
+@test "fails when the cluster is unreachable, because nothing was compared" {
   write_kubectl_stub
   seed_rendered
   seed_live '{"description":"demo","egress":[{"toFQDNs":[{"matchName":"allowed.example.com"}]}]}'
@@ -122,6 +122,35 @@ EOF
 
   run "${SCRIPT}" --execute
 
-  [ "${status}" -eq 0 ]
-  [[ "${output}" == *"skip"* ]] || [[ "${output}" == *"unreachable"* ]]
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"does not answer, so nothing was compared"* ]]
+}
+
+@test "fails when a tool it needs is missing" {
+  local bin="${BATS_TEST_TMPDIR}/few" tool
+  mkdir -p "${bin}"
+  for tool in bash dirname basename cat sed env git; do
+    ln -s "$(command -v "${tool}")" "${bin}/${tool}"
+  done
+
+  run env PATH="${bin}" bash "${SCRIPT}" --execute
+
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"not found in PATH, so nothing was compared"* ]]
+}
+
+@test "fails when the source renders no policy to compare" {
+  write_kubectl_stub
+  export RENDERED_FILE="${STUB_DIR}/rendered.yaml"
+  local rendered
+  for rendered in '' 'kind: ConfigMap'; do
+    printf '%s' "${rendered}" >"${RENDERED_FILE}"
+    run "${SCRIPT}" --execute
+    [ "${status}" -eq 1 ]
+    [[ "${output}" == *"nothing was compared"* ]]
+  done
+
+  rm -f "${RENDERED_FILE}"
+  run "${SCRIPT}" --execute
+  [ "${status}" -eq 1 ]
 }

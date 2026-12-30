@@ -28,6 +28,38 @@ make -C minimal down
 Its image caches survive that; see
 [Run and maintain minimal](./minimal#stop-and-reset).
 
+## Going to a Lower Stage
+
+`apply` at a lower stage than the last one removes what the higher stages added,
+with its data. It says so and asks first. `AUTO_APPROVE=1` does not answer this
+question; without a terminal, say it with `ALLOW_LOWER_STAGE=1`:
+
+```bash
+make -C kubernetes/kind 500 apply AUTO_APPROVE=1 ALLOW_LOWER_STAGE=1
+```
+
+It asks the same when it cannot tell which stage the cluster is at, for example
+because `terraform/kubernetes/.run` was removed. Apply the stage the cluster is at,
+and set `ALLOW_LOWER_STAGE=1` for that one run.
+
+## Compose Stacks
+
+```bash
+make -C docker/compose down
+make -C apps/sentiment down
+```
+
+`down` stops everything that the `up` targets of the same folder start. The project
+names are `platform-compose` and `platform-apps-<name>`. Older versions named each
+project after its folder, and `down` does not find a stack that such a version
+started. List the projects with the files they come from, and stop the one that
+comes from this repository by its old name:
+
+```bash
+docker compose ls --all
+docker compose -p sentiment down
+```
+
 ## Root Cleanup
 
 ```bash

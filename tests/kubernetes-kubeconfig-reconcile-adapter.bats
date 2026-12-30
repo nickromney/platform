@@ -64,3 +64,20 @@ EOF
   run grep -F -- "--execute --action delete-context --kubeconfig ${target} --context lima-k3s --cluster lima-k3s --user lima-k3s" "${log}"
   [ "${status}" -eq 0 ]
 }
+
+@test "the fallback merge leaves no copy of the credentials when it is stopped" {
+  mkdir -p "${BATS_TEST_TMPDIR}/tmp" "${BATS_TEST_TMPDIR}/bin"
+  touch "${BATS_TEST_TMPDIR}/source" "${BATS_TEST_TMPDIR}/target"
+  printf '#!/usr/bin/env bash\necho "token: x"\nls -l "%s"/tmp/* >"%s/seen"\nkill -TERM "$PPID"\nsleep 1\n' \
+    "${BATS_TEST_TMPDIR}" "${BATS_TEST_TMPDIR}" >"${BATS_TEST_TMPDIR}/bin/kubectl"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/kubectl"
+
+  run env TMPDIR="${BATS_TEST_TMPDIR}/tmp" PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" "${SCRIPT}" \
+    --execute --source-kubeconfig "${BATS_TEST_TMPDIR}/source" --target-kubeconfig "${BATS_TEST_TMPDIR}/target" \
+    --context kind-kind-local --merge 1 --helper "${BATS_TEST_TMPDIR}/none" --fallback-merge
+
+  [ "${status}" -ne 0 ]
+  [[ "$(cat "${BATS_TEST_TMPDIR}/seen")" == "-rw-------"* ]]
+  run ls -A "${BATS_TEST_TMPDIR}/tmp"
+  [ -z "${output}" ]
+}

@@ -98,7 +98,7 @@ check:
 	yamllint --strict --config-data '{extends: default, rules: {document-start: disable, truthy: disable, line-length: disable, comments: disable, braces: disable, brackets: disable, indentation: {indent-sequences: whatever}}}' \
 	  kind.yaml apps bootstrap values manifests workloads
 	mkdir -p .state && : > .state/rendered.yaml
-	bash charts.sh | while IFS=$$'\t' read -r name namespace repo chart version _; do \
+	set -o pipefail; bash charts.sh | while IFS=$$'\t' read -r name namespace repo chart version _; do \
 	  files=(); for f in values/$$chart.yaml values/$$name.yaml; do [ ! -f $$f ] || files+=(--values $$f); done; \
 	  bash charts.sh --template "$$name" "$$namespace" "$$repo" "$$chart" "$$version" "$${files[@]}" >> .state/rendered.yaml \
 	    && echo "ok    $$name" || { echo "FAIL  $$name"; exit 1; }; \
@@ -111,11 +111,12 @@ check:
 	  && echo "ok    images/hardened.txt"
 	set -e; for d in manifests/*/; do \
 	  if [ -f $$d/kustomization.yaml ]; then kubectl kustomize $$d >/dev/null; \
-	  else ! yq 'select((has("apiVersion") and has("kind")) | not) | filename' $$d*.yaml | grep .; fi; \
+	  else bad=$$(yq 'select((has("apiVersion") and has("kind")) | not) | filename' $$d*.yaml); \
+	    [ -z "$$bad" ] || { echo "FAIL  $$bad"; exit 1; }; fi; \
 	  echo "ok    $$d"; \
 	done
 
-	kyverno test manifests/kyverno-policies | grep 'Test Summary'
+	set -o pipefail; kyverno test manifests/kyverno-policies | grep 'Test Summary'
 
 smoke:
 	bash smoke.sh
@@ -131,6 +132,15 @@ versions:
 down:
 	kind delete cluster --name $(CLUSTER)
 
+# Other projects also call their registry kind-registry: it is the name in kind's
+# own guide. Ours is the one that keeps its images in the volume of that name.
 cache-down:
-	for r in $(REGISTRIES); do docker rm --force --volumes kind-cache-$$r; docker volume rm kind-cache-$$r; done
-	docker rm --force --volumes kind-registry; docker volume rm kind-registry
+	@docker info >/dev/null || { echo "FAIL Docker does not answer; nothing was removed"; exit 1; }
+	rc=0; for r in $(addprefix kind-cache-,$(REGISTRIES)) kind-registry; do \
+	  if docker inspect $$r >/dev/null 2>&1; then \
+	    docker inspect --format '{{range .Mounts}}{{println .Name}}{{end}}' $$r | grep -qx $$r \
+	      || { echo "SKIP  container $$r is not from here"; continue; }; \
+	    docker rm --force --volumes $$r || rc=1; \
+	  fi; \
+	  ! docker volume inspect $$r >/dev/null 2>&1 || docker volume rm $$r || rc=1; \
+	done; exit $$rc

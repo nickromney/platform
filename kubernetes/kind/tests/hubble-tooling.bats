@@ -210,6 +210,7 @@ case "$*" in
     ;;
   *"auth can-i create pods/portforward -n kube-system")
     printf '%s\n' "no"
+    exit 1
     ;;
   *)
     echo "unexpected kubectl invocation: $*" >&2
@@ -271,6 +272,7 @@ case "$*" in
     ;;
   *"auth can-i get pods -n kube-system")
     printf '%s\n' "no"
+    exit 1
     ;;
   *)
     echo "unexpected kubectl invocation: $*" >&2
@@ -419,4 +421,30 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" == *$'count,direction,verdict,protocol,world_side,peer_ns,peer,world_names,world_ip,port'* ]]
   [[ "${output}" == *$'\n1,EGRESS,FORWARDED,tcp,destination,sandbox,datadog-agent,"api.datadoghq.com,trace.agent.datadoghq.com",104.16.0.1,443'* ]]
+}
+
+@test "the Hubble scripts tell a refused permission from a cluster that does not answer" {
+  local script answer checked=0
+  for script in capture-flows check-connection generate-cilium-policy observe-cilium-policies; do
+    # Only the two functions that ask, so that each script's options do not matter.
+    sed -n '/^kubectl_can_i() {/,/^}/p; /^require_kubectl_permission() {/,/^}/p' \
+      "${REPO_ROOT}/terraform/kubernetes/scripts/hubble-${script}.sh" >"${BATS_TEST_TMPDIR}/ask.sh"
+    for answer in no ""; do
+      run env ANSWER="${answer}" bash -c '
+        set -euo pipefail
+        fail() { echo "$*"; exit 1; }
+        ask() { echo "${ANSWER}"; return 1; }
+        KUBECTL_BASE=(ask)
+        source "$1"
+        require_kubectl_permission get pods dev "look"' _ "${BATS_TEST_TMPDIR}/ask.sh"
+      [ "${status}" -eq 1 ]
+      if [ -n "${answer}" ]; then
+        [[ "${output}" == "missing required Kubernetes permission"* ]]
+      else
+        [[ "${output}" == "failed to query Kubernetes access"* ]]
+      fi
+      checked=$((checked + 1))
+    done
+  done
+  [ "${checked}" -eq 8 ]
 }

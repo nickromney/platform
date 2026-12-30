@@ -64,7 +64,8 @@ to `minimal/.state/e2e-results`.
 | `make -C minimal down` | The cluster and everything stored in it | Image caches, the local registry, `minimal/.state/` |
 | `make -C minimal cache-down` | The image caches and the local registry | The cluster |
 
-Neither asks for confirmation. Metrics, logs, and Gitea repositories live in the
+Neither asks for confirmation. `cache-down` skips a `kind-registry` container that
+another project started. Metrics, logs, and Gitea repositories live in the
 cluster, so `down` removes them.
 
 To start again from nothing, run `down`, then `cache-down`. The next `up` copies

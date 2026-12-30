@@ -546,8 +546,8 @@ stop-lima:
 	done; \
 	echo ""; \
 	echo "Stopping host gateway proxy containers (best-effort)..."; \
-	$(MAKE) stop-host-gateway-proxy >/dev/null 2>&1 || true; \
-	echo "OK   proxies stopped"; \
+	if $(MAKE) stop-host-gateway-proxy >/dev/null 2>&1; then echo "OK   proxies stopped"; \
+	else echo "WARN could not stop the host gateway proxy; run: make stop-host-gateway-proxy"; fi; \
 	if [ -z "$$vm_names" ]; then \
 		echo "No Lima VMs matching $(LIMA_INSTANCE_PREFIX)-* found."; \
 		exit 0; \
@@ -747,6 +747,10 @@ apply: workflow-validate-stage
 	if [ "$$stage_num" -eq 100 ]; then \
 		$(MAKE) prereqs; \
 		$(MAKE) check-conflicting-clusters-stopped; \
+		if ! vm_names="$$(limactl list -q 2>/dev/null)"; then \
+			echo "FAIL 'limactl list' does not work, so apply cannot tell whether the VMs exist" >&2; exit 1; \
+		fi; \
+		if ! grep -qx "$(LIMA_INSTANCE_PREFIX)-1" <<< "$$vm_names"; then $(RECORD_STAGE); fi; \
 		run_step "lima-vms-up" $(MAKE) lima-vms-up; \
 		run_step "bootstrap-k3s" $(MAKE) bootstrap-k3s; \
 		run_step "ensure-k3s-api-tunnel" $(MAKE) ensure-k3s-api-tunnel; \
@@ -760,6 +764,7 @@ apply: workflow-validate-stage
 		echo "$(KUBECONFIG_CONTEXT) not reachable; bootstrapping via STAGE=100"; \
 		$(MAKE) apply STAGE=100 AUTO_APPROVE=1; \
 	fi; \
+	$(CHECK_LOWER_STAGE); \
 	case "$(LIMA_HOST_GATEWAY_PROXY_MODE)" in \
 		on) run_step "ensure-host-gateway-proxy" $(MAKE) ensure-host-gateway-proxy >/dev/null ;; \
 		auto) if [ "$$stage_num" -ge 500 ]; then run_step "ensure-host-gateway-proxy" $(MAKE) ensure-host-gateway-proxy >/dev/null; fi ;; \
@@ -810,6 +815,7 @@ apply: workflow-validate-stage
 	}; \
 	run_step "terragrunt-init" tg_init; \
 	run_step "terragrunt-apply" tg_apply; \
+	$(RECORD_STAGE); \
 	post_apply_args=(); \
 	for tfvar_file in "$${tfvar_files[@]}"; do post_apply_args+=(--var-file "$$tfvar_file"); done; \
 	post_apply_plan="$$( "$(PLAN_POST_APPLY_VERIFICATION)" --execute --variant-json "$(VARIANT_JSON)" --stage "$(STAGE)" "$${post_apply_args[@]}" )"; \
@@ -973,14 +979,18 @@ show-urls: workflow-validate-stage
 .PHONY: reset
 reset:
 	@set -euo pipefail; \
-	ctx="$${KUBECONFIG_CONTEXT:-$(KUBECONFIG_CONTEXT)}"; \
-	state_dir="$(dir $(STATE_FILE))"; \
-	vm_names="$$(limactl list -q 2>/dev/null | grep -E '^$(LIMA_INSTANCE_PREFIX)-[0-9]+$$' || true)"; \
+	ctx="$(K3SUP_CONTEXT)"; \
+	if ! command -v limactl >/dev/null 2>&1 || ! all_vms="$$(limactl list -q 2>/dev/null)"; then \
+		echo "FAIL reset cannot tell which Lima VMs exist, because 'limactl list' does not work." >&2; \
+		echo "Nothing was changed. Make limactl available in PATH and rerun: make reset" >&2; \
+		exit 1; \
+	fi; \
+	vm_names="$$(grep -E '^$(LIMA_INSTANCE_PREFIX)-[0-9]+$$' <<< "$$all_vms" || true)"; \
 	echo "This will:"; \
 	echo "  - Delete Lima VMs matching $(LIMA_INSTANCE_PREFIX)-*"; \
 	echo "  - Remove kubeconfig context/cluster/user: $$ctx"; \
 	echo "  - Stop host gateway proxy containers"; \
-	echo "  - Remove local terragrunt state: $$state_dir"; \
+	echo "  - Remove local terragrunt state: $(STATE_FILE)"; \
 	echo "  - Clean stack caches (.terraform/.terragrunt-cache)"; \
 	echo ""; \
 	if [ "$(AUTO_APPROVE)" != "1" ]; then \
@@ -992,16 +1002,14 @@ reset:
 	fi; \
 	echo ""; \
 	echo "Stopping host gateway proxy containers (best-effort)..."; \
-	$(MAKE) stop-host-gateway-proxy >/dev/null 2>&1 || true; \
-	echo "OK   proxies stopped"; \
+	if $(MAKE) stop-host-gateway-proxy >/dev/null 2>&1; then echo "OK   proxies stopped"; \
+	else echo "WARN could not stop the host gateway proxy; run: make stop-host-gateway-proxy"; fi; \
 	echo ""; \
-	echo "Cleaning kubeconfig (best-effort)..."; \
+	echo "Cleaning kubeconfig..."; \
 	if [ -n "$$ctx" ]; then \
 		if [ -e "$(KUBECONFIG_PATH)" ]; then \
 			reset_rc=0; \
-			if ! "$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$(KUBECONFIG_PATH)" --context "$$ctx" --cluster "$$ctx" --user "$$ctx" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)" --delete-file-if-empty; then \
-				reset_rc=$$?; \
-			fi; \
+			"$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$(KUBECONFIG_PATH)" --context "$$ctx" --cluster "$$ctx" --user "$$ctx" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)" --delete-file-if-empty || reset_rc=$$?; \
 			if [ "$$reset_rc" != "0" ] && [ "$$reset_rc" != "10" ]; then exit "$$reset_rc"; fi; \
 			echo "OK   cleaned $$ctx from $(KUBECONFIG_PATH)"; \
 		else \
@@ -1009,9 +1017,7 @@ reset:
 		fi; \
 		if [ -e "$(DEFAULT_KUBECONFIG_PATH)" ]; then \
 			reset_rc=0; \
-			if ! "$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$(DEFAULT_KUBECONFIG_PATH)" --context "$$ctx" --cluster "$$ctx" --user "$$ctx" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)"; then \
-				reset_rc=$$?; \
-			fi; \
+			"$(RESET_KUBECONFIG_CONTEXT)" --execute --kubeconfig "$(DEFAULT_KUBECONFIG_PATH)" --context "$$ctx" --cluster "$$ctx" --user "$$ctx" --kubeconfig-helper "$(KUBECONFIG_HELPER)" --auto-approve "$(AUTO_APPROVE)" || reset_rc=$$?; \
 			if [ "$$reset_rc" != "0" ] && [ "$$reset_rc" != "10" ]; then exit "$$reset_rc"; fi; \
 			echo "OK   cleaned $$ctx from $(DEFAULT_KUBECONFIG_PATH)"; \
 		else \
@@ -1019,7 +1025,7 @@ reset:
 		fi; \
 	fi; \
 	echo ""; \
-	echo "Deleting Lima VMs (best-effort)..."; \
+	echo "Deleting Lima VMs..."; \
 	if [ -n "$$vm_names" ]; then \
 		limactl delete --yes --force $$vm_names; \
 		echo "OK   deleted: $$vm_names"; \
@@ -1028,10 +1034,8 @@ reset:
 	fi; \
 	echo ""; \
 	echo "Cleaning local state/caches..."; \
-	rm -rf "$$state_dir" 2>/dev/null || true; \
-	rm -rf "$(STACK_DIR)/.terraform" "$(STACK_DIR)/.terragrunt-cache" 2>/dev/null || true; \
-	rm -rf "$(STACK_RUNTIME_DIR)" 2>/dev/null || true; \
-	rm -f "$(STACK_DIR)/backend.tf" 2>/dev/null || true; \
+	$(remove_local_state); \
+	rm -f "$(STACK_DIR)/backend.tf"; \
 	echo "OK   done"
 
 .PHONY: env

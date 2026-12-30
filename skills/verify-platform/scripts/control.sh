@@ -26,7 +26,7 @@ APIM_HEALTH="http://localhost:8302/apim/health"
 DRIVE_OUT=""
 LOGS_OUT=""
 
-stack_running() { docker compose ls --format json 2>/dev/null | grep -q '"Name":"compose"'; }
+stack_running() { docker compose ls --format json 2>/dev/null | grep -q '"Name":"platform-compose"'; }
 redirect_to_dex() {
   case "$(curl -sS -o /dev/null -w '%{redirect_url}' "$APP_URL" 2>/dev/null)" in
     "$DEX_PREFIX"*) return 0 ;;
@@ -37,7 +37,7 @@ stack_ready() { redirect_to_dex && curl -fsS -o /dev/null "$APIM_HEALTH" 2>/dev/
 
 vk_commands_help() {
   cat <<'HELP'
-  launch                 refuse if compose project 'compose' or :8443 exists; build Go binaries, install e2e deps, make -C docker/compose up-dev
+  launch                 refuse if compose project 'platform-compose' or :8443 exists; build Go binaries, install e2e deps, make -C docker/compose up-dev
   doctor                 read-only: our stack is up, edge owns 8443, SSO redirects, APIM healthy
   drive <cmd> ...        headless $VERIFY_BROWSER (chromium|firefox|webkit) through Dex SSO: login | lookup <address>
   logs                   save apim-simulator, router, api and oauth2-proxy logs into the evidence directory
@@ -60,8 +60,8 @@ vk_plan() {
       local bs
       bs="$(vk_browsers | tr '\n' ' ')"
       vk_plan_line "launch, doctor, drive lookup 10.0.0.0/24 in each of: $bs (expect 'Usable Addresses' and 251), logs (expect path=/api/v1/ipv4/subnet-info status=200), cleanup; evidence in $EVIDENCE" ;;
-    launch) vk_plan_line "refuse if compose project 'compose' or a :8443 listener exists; bun install --frozen-lockfile in tests/kubernetes/sso; make -C docker/compose up-dev; write $STATE/launched and $EVIDENCE" ;;
-    doctor) vk_plan_line "read-only: check $STATE/launched, compose project 'compose', compose-edge-1 on :8443, Dex redirect and APIM health" ;;
+    launch) vk_plan_line "refuse if compose project 'platform-compose' or a :8443 listener exists; bun install --frozen-lockfile in tests/kubernetes/sso; make -C docker/compose up-dev; write $STATE/launched and $EVIDENCE" ;;
+    doctor) vk_plan_line "read-only: check $STATE/launched, compose project 'platform-compose', platform-compose-edge-1 on :8443, Dex redirect and APIM health" ;;
     drive) shift; vk_plan_line "node $VK_SCRIPT_DIR/drive.mjs ${*:-<command>} with headless ${VERIFY_BROWSER:-chromium}; evidence in $EVIDENCE/<stamp>-${1:-drive}-${VERIFY_BROWSER:-chromium}" ;;
     logs) vk_plan_line "docker logs for apim-simulator, subnetcalc-router-dev, subnetcalc-api-dev, oauth2-proxy-subnetcalc-dev into $EVIDENCE/<stamp>-logs" ;;
     cleanup) vk_plan_line "make -C docker/compose down only if $STATE/launched exists; remove that marker and $STATE if empty; clear current only if it names this run; keep evidence in $EVIDENCE" ;;
@@ -71,7 +71,7 @@ vk_plan() {
 
 cmd_launch() {
   if stack_running || vk_port_busy 8443; then
-    vk_fail "a compose project named 'compose' or a listener on :8443 already exists; it is not ours. Stop it yourself (make -C docker/compose down) if it is safe to."
+    vk_fail "a compose project named 'platform-compose' or a listener on :8443 already exists; it is not ours. Stop it yourself (make -C docker/compose down) if it is safe to."
     return 1
   fi
   mkdir -p "$STATE" "$EVIDENCE" || { vk_fail "cannot create $STATE or $EVIDENCE"; return 1; }
@@ -99,9 +99,9 @@ cmd_doctor() {
   local owner
   vk_say "run=$VK_RUN_ID"
   [ -f "$STATE/launched" ] || { vk_fail "this run did not launch a stack"; return 1; }
-  stack_running || { vk_fail "compose project 'compose' is not running"; return 1; }
+  stack_running || { vk_fail "compose project 'platform-compose' is not running"; return 1; }
   owner="$(docker ps --filter publish=8443 --format '{{.Names}}' | head -1)"
-  [ "$owner" = compose-edge-1 ] || { vk_fail ":8443 published by '${owner:-nothing}', not compose-edge-1"; return 1; }
+  [ "$owner" = platform-compose-edge-1 ] || { vk_fail ":8443 published by '${owner:-nothing}', not platform-compose-edge-1"; return 1; }
   redirect_to_dex || { vk_fail "$APP_URL does not redirect to Dex"; return 1; }
   curl -fsS -o /dev/null "$APIM_HEALTH" || { vk_fail "APIM health"; return 1; }
   local b
@@ -110,7 +110,7 @@ cmd_doctor() {
       || { vk_fail "Playwright $b is not installed; run: cd tests/kubernetes/sso && bunx playwright install $b"; return 1; }
   done
   vk_say "revision $(head -1 "$EVIDENCE/revision.txt") (now $(git rev-parse HEAD))"
-  vk_say "OK services=$(docker compose -p compose ps --services --status running | tr '\n' ',')"
+  vk_say "OK services=$(docker compose -p platform-compose ps --services --status running | tr '\n' ',')"
 }
 
 cmd_drive() {
@@ -127,7 +127,7 @@ cmd_logs() {
   mkdir -p "$LOGS_OUT"
   local svc
   for svc in apim-simulator subnetcalc-router-dev subnetcalc-api-dev oauth2-proxy-subnetcalc-dev; do
-    docker logs "compose-$svc-1" > "$LOGS_OUT/$svc.log" 2>&1 || true
+    docker logs "platform-compose-$svc-1" > "$LOGS_OUT/$svc.log" 2>&1 || true
   done
   vk_say "evidence: $LOGS_OUT"
 }

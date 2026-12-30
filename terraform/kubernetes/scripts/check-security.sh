@@ -70,6 +70,11 @@ done
 
 operator_facts_load
 
+# Read once, so that a namespace that is not there and a cluster that does not
+# answer stay two different things.
+NAMESPACES="$(kubectl get namespaces -o name)" || fail "The cluster does not answer, so nothing was checked"
+has_namespace() { grep -qx "namespace/$1" <<<"${NAMESPACES}"; }
+
 KIND_GATEWAY_PROBE_PORT=""
 KIND_GATEWAY_PROBE_PID=""
 KIND_GATEWAY_PROBE_LOG=""
@@ -184,8 +189,10 @@ ensure_policy_probe() {
     --image="${POLICY_PROBE_IMAGE}" \
     --restart=Never \
     --labels="${POLICY_PROBE_LABELS}" \
-    --command -- sleep 3600 >/dev/null
-  kubectl -n "${POLICY_PROBE_NAMESPACE}" wait --for=condition=Ready "pod/${POLICY_PROBE_POD}" --timeout=120s >/dev/null
+    --command -- sleep 3600 >/dev/null || return 1
+  kubectl -n "${POLICY_PROBE_NAMESPACE}" wait --for=condition=Ready "pod/${POLICY_PROBE_POD}" --timeout=120s >/dev/null || return 1
+  # Without this, a probe that can run nothing is blocked from everything.
+  kubectl -n "${POLICY_PROBE_NAMESPACE}" exec "${POLICY_PROBE_POD}" -- curl --version >/dev/null || return 1
   POLICY_PROBE_CREATED=1
 }
 
@@ -383,8 +390,9 @@ echo ""
 # 1b. Policy audit mode
 # -------------------------------------------------------------------------
 echo "--- Cilium policy audit mode ---"
-audit_mode=$(kubectl -n kube-system get configmap cilium-config -o jsonpath='{.data.policy-audit-mode}' 2>/dev/null || true)
-if [[ "${EXPECT_CILIUM_POLICY_AUDIT_MODE}" == "true" ]]; then
+if ! audit_mode="$(kubectl -n kube-system get configmap cilium-config --ignore-not-found -o jsonpath='{.data.policy-audit-mode}')"; then
+  fail_soft "Could not read the Cilium policy audit mode"
+elif [[ "${EXPECT_CILIUM_POLICY_AUDIT_MODE}" == "true" ]]; then
   if [[ "${audit_mode}" == "true" ]]; then
     ok "Cilium policy audit mode is enabled"
   else
@@ -413,7 +421,7 @@ if [[ "${EXPECT_POLICIES}" == "true" ]]; then
   done
 
   for ns in gitea gitea-runner headlamp sso observability; do
-    if kubectl get ns "${ns}" >/dev/null 2>&1; then
+    if has_namespace "${ns}"; then
       isolate_label=$(kubectl get ns "${ns}" -o jsonpath='{.metadata.labels.kyverno\.io/isolate}' 2>/dev/null || true)
       if [[ "${isolate_label}" == "true" ]]; then
         ok "Namespace ${ns} has kyverno.io/isolate=true"
@@ -437,7 +445,7 @@ echo ""
 # -------------------------------------------------------------------------
 echo "--- Cilium policy enforcement (negative tests) ---"
 if [[ "${EXPECT_CILIUM_POLICIES}" == "true" && "${EXPECT_CILIUM_POLICY_AUDIT_MODE}" != "true" ]]; then
-  if kubectl get ns "${POLICY_PROBE_NAMESPACE}" >/dev/null 2>&1; then
+  if has_namespace "${POLICY_PROBE_NAMESPACE}"; then
     probe_must_block_url \
       "Cross-project traffic from sentiment to subnetcalc in uat" \
       "http://subnetcalc-router.uat.svc.cluster.local:8080/"
@@ -460,7 +468,7 @@ echo ""
 # -------------------------------------------------------------------------
 echo "--- Namespace labels audit ---"
 for ns in uat dev sit; do
-  if kubectl get ns "${ns}" >/dev/null 2>&1; then
+  if has_namespace "${ns}"; then
     labels=$(kubectl get ns "${ns}" -o jsonpath='{.metadata.labels}' 2>/dev/null || true)
     ok "Namespace ${ns} labels: ${labels}"
   fi
@@ -478,13 +486,17 @@ echo ""
 # 6. Image registry audit (runtime check)
 # -------------------------------------------------------------------------
 echo "--- Image registry audit (uat namespace) ---"
-if kubectl get ns uat >/dev/null 2>&1; then
+if has_namespace uat; then
   load_approved_image_prefixes
   if [[ "${#APPROVED_PREFIXES[@]}" -eq 0 ]]; then
     fail_soft "Could not read approved image prefixes from ${IMAGE_REGISTRY_POLICY_FILE}"
     APPROVED_PREFIXES=()
   fi
   unapproved=0
+  if ! uat_images="$(kubectl -n uat get pods -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}')"; then
+    fail_soft "Could not list the images in uat"
+    uat_images=""
+  fi
   while IFS= read -r image; do
     [[ -z "${image}" ]] && continue
     approved=0
@@ -501,9 +513,11 @@ if kubectl get ns uat >/dev/null 2>&1; then
       warn "Unapproved image in uat: ${image}"
       unapproved=$((unapproved + 1))
     fi
-  done < <(kubectl -n uat get pods -o jsonpath='{range .items[*]}{range .spec.containers[*]}{.image}{"\n"}{end}{end}' 2>/dev/null)
+  done <<<"${uat_images}"
 
-  if [[ "${unapproved}" -eq 0 ]]; then
+  if [[ -z "${uat_images}" ]]; then
+    skip "No image in uat was checked"
+  elif [[ "${unapproved}" -eq 0 ]]; then
     ok "All images in uat are from approved registries"
   else
     fail_soft "${unapproved} unapproved image(s) found in uat"

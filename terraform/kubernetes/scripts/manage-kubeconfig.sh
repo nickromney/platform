@@ -30,6 +30,34 @@ is_empty_null_kubeconfig() {
     grep -Eq '^users: null$' <<<"${raw_config}"
 }
 
+# An unusable kubectl says nothing about the file it was asked to read, so the
+# file must not be judged, moved or deleted on its word.
+require_working_kubectl() {
+  KUBECONFIG=/dev/null kubectl config view >/dev/null 2>&1 || {
+    echo "FAIL kubectl does not run; ${1} was left as it is" >&2
+    exit 1
+  }
+}
+
+kubeconfig_parses() {
+  KUBECONFIG="$1" kubectl config view --raw >/dev/null 2>&1
+}
+
+# A current-context that names nothing is ordinary: "kubectl config
+# delete-context" leaves one behind. The other contexts are still good.
+kubeconfig_is_usable() {
+  local kubeconfig_path="$1"
+
+  kubeconfig_parses "${kubeconfig_path}" || return 1
+  [[ -z "$(get_current_context "${kubeconfig_path}")" || -n "$(list_context_refs "${kubeconfig_path}")" ]]
+}
+
+count_named_entries() {
+  local kubeconfig_path="$1" kind="$2"
+
+  KUBECONFIG="${kubeconfig_path}" kubectl config view --raw -o jsonpath="{range .${kind}[*]}{.name}{\"\\n\"}{end}" | grep -c . || true
+}
+
 list_context_refs() {
   local kubeconfig_path="$1"
 
@@ -74,6 +102,12 @@ find_repo_owned_singleton_context() {
   local current_context=""
   local candidate_context=""
   local context_name=""
+
+  # What cannot be read, or holds more than one cluster or user, may hold
+  # somebody else's credentials.
+  kubeconfig_parses "${kubeconfig_path}" || return 1
+  [[ "$(count_named_entries "${kubeconfig_path}" clusters)" -le 1 ]] || return 1
+  [[ "$(count_named_entries "${kubeconfig_path}" users)" -le 1 ]] || return 1
 
   context_refs="$(list_context_refs "${kubeconfig_path}")"
   while IFS=$'\t' read -r context_name _ _; do
@@ -120,7 +154,6 @@ ensure_valid_kubeconfig() {
   local kubeconfig_path="$1"
   local create_if_missing="${2:-1}"
   local raw_config=""
-  local current_context=""
 
   if [[ ! -e "${kubeconfig_path}" ]]; then
     if [[ "${create_if_missing}" == "1" ]]; then
@@ -140,11 +173,12 @@ ensure_valid_kubeconfig() {
     return 0
   fi
 
-  current_context="$(KUBECONFIG="${kubeconfig_path}" kubectl config view --raw -o jsonpath='{.current-context}' 2>/dev/null || true)"
-  if [[ -n "${raw_config}" ]]; then
-    if [[ -z "${current_context}" ]] || KUBECONFIG="${kubeconfig_path}" kubectl config get-contexts "${current_context}" >/dev/null 2>&1; then
-      return 0
-    fi
+  if ! kubeconfig_parses "${kubeconfig_path}"; then
+    echo "WARN kubectl cannot read kubeconfig ${kubeconfig_path}; it was left as it is" >&2
+    return 0
+  fi
+  if kubeconfig_is_usable "${kubeconfig_path}"; then
+    return 0
   fi
 
   backup_invalid_kubeconfig "${kubeconfig_path}" "${create_if_missing}"
@@ -160,7 +194,6 @@ count_contexts() {
 prepare_reset_kubeconfig() {
   local kubeconfig_path="$1"
   local raw_config=""
-  local current_context=""
   local repo_owned_context=""
   local confirm=""
 
@@ -179,11 +212,15 @@ prepare_reset_kubeconfig() {
     return 0
   fi
 
-  current_context="$(get_current_context "${kubeconfig_path}")"
-  if [[ -n "${raw_config}" ]]; then
-    if [[ -z "${current_context}" ]] || KUBECONFIG="${kubeconfig_path}" kubectl config get-contexts "${current_context}" >/dev/null 2>&1; then
-      return 0
-    fi
+  require_working_kubectl "${kubeconfig_path}"
+  if kubeconfig_is_usable "${kubeconfig_path}"; then
+    return 0
+  fi
+
+  # Whose credentials are in a file that cannot be read is not known either.
+  if ! kubeconfig_parses "${kubeconfig_path}"; then
+    echo "WARN kubectl cannot read kubeconfig ${kubeconfig_path}; it was left as it is" >&2
+    return 0
   fi
 
   repo_owned_context="$(find_repo_owned_singleton_context "${kubeconfig_path}" || true)"
@@ -252,7 +289,8 @@ normalize_repo_context_refs() {
     return 0
   fi
 
-  tmp_file="$(mktemp "${TMPDIR:-/tmp}/kubeconfig-normalized.XXXXXX")"
+  # Beside the working copy, so it goes when that does.
+  tmp_file="${kubeconfig_path}.normalized"
   awk \
     -v old_cluster="${resolved_cluster}" \
     -v new_cluster="${new_cluster}" \
@@ -286,6 +324,18 @@ normalize_repo_context_refs() {
   mv "${tmp_file}" "${kubeconfig_path}"
 }
 
+# Follow links, so that writing the result keeps a linked kubeconfig a link.
+resolve_link() {
+  local path="$1" target=""
+
+  while [[ -L "${path}" ]]; do
+    target="$(readlink "${path}")"
+    [[ "${target}" == /* ]] || target="$(dirname "${path}")/${target}"
+    path="${target}"
+  done
+  printf '%s\n' "${path}"
+}
+
 merge_kubeconfig() {
   local source_kubeconfig="$1"
   local target_kubeconfig="$2"
@@ -293,6 +343,7 @@ merge_kubeconfig() {
   local source_for_merge=""
   local target_for_merge=""
   local tmp_file=""
+  local work_dir=""
 
   ensure_valid_kubeconfig "${source_kubeconfig}" 0
   [[ -f "${source_kubeconfig}" ]] || {
@@ -309,9 +360,13 @@ merge_kubeconfig() {
     return 0
   fi
 
-  source_for_merge="$(mktemp "${TMPDIR:-/tmp}/kubeconfig-source.XXXXXX")"
-  target_for_merge="$(mktemp "${TMPDIR:-/tmp}/kubeconfig-target.XXXXXX")"
-  tmp_file="$(mktemp "${TMPDIR:-/tmp}/kubeconfig.XXXXXX")"
+  # The working copies hold credentials, so they go however this ends.
+  work_dir="$(mktemp -d "${TMPDIR:-/tmp}/kubeconfig-merge.XXXXXX")"
+  # shellcheck disable=SC2064 # work_dir is local, so it is expanded now
+  trap "rm -rf '${work_dir}'" EXIT
+  source_for_merge="${work_dir}/source"
+  target_for_merge="${work_dir}/target"
+  tmp_file="${work_dir}/merged"
 
   extract_context_kubeconfig "${source_kubeconfig}" "${target_context}" "${source_for_merge}"
   normalize_repo_context_refs "${source_for_merge}" "${target_context}"
@@ -329,8 +384,9 @@ merge_kubeconfig() {
     KUBECONFIG="${tmp_file}" kubectl config use-context "${target_context}" >/dev/null 2>&1 || true
   fi
 
-  mv "${tmp_file}" "${target_kubeconfig}"
-  rm -f "${source_for_merge}" "${target_for_merge}"
+  mv "${tmp_file}" "$(resolve_link "${target_kubeconfig}")"
+  rm -rf "${work_dir}"
+  trap - EXIT
 }
 
 # Delete the named cluster or user entries that no remaining context refers to.
@@ -358,6 +414,7 @@ delete_context() {
 
   [[ -e "${kubeconfig_path}" ]] || return 0
   ensure_valid_kubeconfig "${kubeconfig_path}" 1
+  kubeconfig_parses "${kubeconfig_path}" || return 0
 
   IFS=$'\037' read -r resolved_cluster resolved_user < <(
     list_context_refs "${kubeconfig_path}" |
@@ -375,7 +432,10 @@ delete_context() {
   delete_unreferenced "${kubeconfig_path}" cluster 2 "${resolved_cluster}" "${cluster_name}"
   delete_unreferenced "${kubeconfig_path}" user 3 "${resolved_user}" "${user_name}"
 
-  if [[ "${delete_file_if_empty}" == "1" && "$(count_contexts "${kubeconfig_path}")" == "0" ]]; then
+  # Clusters and users without a context are still somebody's.
+  if [[ "${delete_file_if_empty}" == "1" && "$(count_contexts "${kubeconfig_path}")" == "0" &&
+    "$(count_named_entries "${kubeconfig_path}" clusters)" == "0" &&
+    "$(count_named_entries "${kubeconfig_path}" users)" == "0" ]]; then
     rm -f "${kubeconfig_path}"
   fi
 }

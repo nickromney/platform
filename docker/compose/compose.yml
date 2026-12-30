@@ -1,3 +1,5 @@
+name: platform-compose
+
 x-app-runtime-hardening: &app-runtime-hardening
   read_only: true
   cap_drop:

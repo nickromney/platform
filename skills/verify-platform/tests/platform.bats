@@ -98,7 +98,7 @@ assert_no_run_artifacts() {
 @test "launch refuses when a compose project named compose already exists" {
   use_stubs
   # shellcheck disable=SC2030 # stub settings are exported per test on purpose
-  export STUB_COMPOSE_LS='[{"Name":"compose","Status":"running(7)"}]'
+  export STUB_COMPOSE_LS='[{"Name":"platform-compose","Status":"running(7)"}]'
   run_control --execute launch
   [ "$status" -eq 1 ]
   [[ "$output" == *"it is not ours"* ]]
@@ -160,8 +160,8 @@ mark_launched() {
 }
 healthy_stack() {
   # shellcheck disable=SC2031 # reads this test's own export
-  export STUB_COMPOSE_LS='[{"Name":"compose","Status":"running(7)"}]'
-  export STUB_PS_OWNER=compose-edge-1
+  export STUB_COMPOSE_LS='[{"Name":"platform-compose","Status":"running(7)"}]'
+  export STUB_PS_OWNER=platform-compose-edge-1
   export STUB_REDIRECT="https://dex.compose.127.0.0.1.sslip.io:8443/dex/auth"
   export STUB_APIM_RC=0
   export STUB_SERVICES=apim-simulator
@@ -198,7 +198,7 @@ harness_control() {
   [[ "$output" == *"FAIL: Playwright firefox is not installed; run: cd tests/kubernetes/sso && bunx playwright install firefox"* ]]
 }
 
-@test "doctor fails when :8443 is published by a container other than compose-edge-1" {
+@test "doctor fails when :8443 is published by a container other than platform-compose-edge-1" {
   use_stubs
   mark_launched
   healthy_stack
@@ -206,7 +206,7 @@ harness_control() {
   export STUB_PS_OWNER=other-edge-1
   run_control --execute doctor
   [ "$status" -eq 1 ]
-  [[ "$output" == *":8443 published by 'other-edge-1', not compose-edge-1"* ]]
+  [[ "$output" == *":8443 published by 'other-edge-1', not platform-compose-edge-1"* ]]
 }
 
 @test "doctor reports 'nothing' when no container publishes :8443" {
@@ -217,7 +217,7 @@ harness_control() {
   export STUB_PS_OWNER=
   run_control --execute doctor
   [ "$status" -eq 1 ]
-  [[ "$output" == *":8443 published by 'nothing', not compose-edge-1"* ]]
+  [[ "$output" == *":8443 published by 'nothing', not platform-compose-edge-1"* ]]
 }
 
 @test "doctor fails when the compose project is not running" {
@@ -227,7 +227,7 @@ harness_control() {
   export STUB_COMPOSE_LS=
   run_control --execute doctor
   [ "$status" -eq 1 ]
-  [[ "$output" == *"FAIL: compose project 'compose' is not running"* ]]
+  [[ "$output" == *"FAIL: compose project 'platform-compose' is not running"* ]]
 }
 
 @test "doctor fails when the app does not redirect to Dex" {
@@ -288,7 +288,7 @@ harness_control() {
   [ -f "$dir/subnetcalc-router-dev.log" ]
   [ -f "$dir/subnetcalc-api-dev.log" ]
   [ -f "$dir/oauth2-proxy-subnetcalc-dev.log" ]
-  grep -q 'log compose-apim-simulator-1' "$dir/apim-simulator.log"
+  grep -q 'log platform-compose-apim-simulator-1' "$dir/apim-simulator.log"
   [[ "$output" == *"evidence: $dir"* ]]
 }
 

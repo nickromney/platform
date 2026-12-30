@@ -221,3 +221,172 @@ EOF
   [ "${status}" -eq 0 ]
   [[ "${output}" == *"appears more than once"* ]]
 }
+
+# A kubeconfig with one good context, for work this repo knows nothing about.
+write_work_kubeconfig() {
+  cat >"$1" <<YAML
+apiVersion: v1
+kind: Config
+clusters:
+- cluster:
+    server: https://10.0.0.5:6443
+  name: work
+contexts:
+- context:
+    cluster: work
+    user: work
+  name: work
+current-context: $2
+users:
+- name: work
+  user:
+    token: work-token
+YAML
+}
+
+@test "a current-context that names nothing does not cost the other contexts" {
+  kubeconfig="${BATS_TEST_TMPDIR}/config"
+  write_work_kubeconfig "${kubeconfig}" deleted-earlier
+  cp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+
+  run "${HELPER}" ensure-valid "${kubeconfig}"
+  [ "${status}" -eq 0 ]
+  cmp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+
+  run env KUBECONFIG_RESET_AUTO_APPROVE=1 "${HELPER}" prepare-for-reset "${kubeconfig}"
+  [ "${status}" -eq 0 ]
+  cmp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+}
+
+@test "a kubeconfig that cannot be read stays where it is" {
+  kubeconfig="${BATS_TEST_TMPDIR}/config"
+  write_work_kubeconfig "${kubeconfig}" kind-kind-local
+  printf '  bad: [unclosed\n' >>"${kubeconfig}"
+  cp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+
+  run env KUBECONFIG_RESET_AUTO_APPROVE=1 "${HELPER}" prepare-for-reset "${kubeconfig}"
+  [ "${status}" -eq 0 ]
+  [[ "${output}" == *"it was left as it is"* ]]
+  cmp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+
+  run "${HELPER}" delete-context "${kubeconfig}" kind-kind-local kind-kind-local kind-kind-local 1
+  [ "${status}" -eq 0 ]
+  cmp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+}
+
+@test "delete-context keeps a file that still holds somebody's cluster or user" {
+  local kind
+  kubeconfig="${BATS_TEST_TMPDIR}/config"
+  for kind in cluster user; do
+    write_work_kubeconfig "${kubeconfig}" work
+    KUBECONFIG="${kubeconfig}" kubectl config delete-context work
+    KUBECONFIG="${kubeconfig}" kubectl config unset current-context
+    KUBECONFIG="${kubeconfig}" kubectl config "delete-${kind}" work
+
+    run "${HELPER}" delete-context "${kubeconfig}" kind-kind-local kind-kind-local kind-kind-local 1
+    [ "${status}" -eq 0 ]
+    [ -f "${kubeconfig}" ]
+  done
+
+  KUBECONFIG="${kubeconfig}" kubectl config delete-cluster work
+  run "${HELPER}" delete-context "${kubeconfig}" kind-kind-local kind-kind-local kind-kind-local 1
+  [ ! -e "${kubeconfig}" ]
+}
+
+@test "prepare-for-reset backs up a context-less kubeconfig that holds several users" {
+  kubeconfig="${BATS_TEST_TMPDIR}/config"
+  cat >"${kubeconfig}" <<'YAML'
+apiVersion: v1
+kind: Config
+clusters: []
+contexts: null
+current-context: kind-kind-local
+users:
+- name: kind-kind-local
+  user:
+    token: lab
+- name: work
+  user:
+    token: work
+YAML
+
+  run env KUBECONFIG_RESET_AUTO_APPROVE=1 "${HELPER}" prepare-for-reset "${kubeconfig}"
+
+  [ "${status}" -eq 0 ]
+  run find "${BATS_TEST_TMPDIR}" -maxdepth 1 -name 'config.broken.*'
+  [ -n "${output}" ]
+}
+
+@test "prepare-for-reset touches nothing when kubectl itself does not run" {
+  kubeconfig="${BATS_TEST_TMPDIR}/config"
+  write_work_kubeconfig "${kubeconfig}" work
+  printf '#!/usr/bin/env bash\nexit 1\n' >"${TEST_BIN}/kubectl"
+  chmod +x "${TEST_BIN}/kubectl"
+  cp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+
+  run env KUBECONFIG_RESET_AUTO_APPROVE=1 "${HELPER}" prepare-for-reset "${kubeconfig}"
+
+  [ "${status}" -eq 1 ]
+  [[ "${output}" == *"kubectl does not run"* ]]
+  cmp "${kubeconfig}" "${BATS_TEST_TMPDIR}/before"
+}
+
+@test "merge writes through a linked kubeconfig and keeps the link" {
+  write_work_kubeconfig "${BATS_TEST_TMPDIR}/real" work
+  sed 's/work/kind-kind-local/g' "${BATS_TEST_TMPDIR}/real" >"${BATS_TEST_TMPDIR}/source"
+  ln -s real "${BATS_TEST_TMPDIR}/config"
+
+  run "${HELPER}" merge "${BATS_TEST_TMPDIR}/source" "${BATS_TEST_TMPDIR}/config" kind-kind-local
+
+  [ "${status}" -eq 0 ]
+  [ -L "${BATS_TEST_TMPDIR}/config" ]
+  run env KUBECONFIG="${BATS_TEST_TMPDIR}/real" kubectl config get-contexts -o name
+  [ "${output}" = $'kind-kind-local\nwork' ]
+}
+
+@test "a merge that fails leaves the target alone and no copies of the credentials behind" {
+  mkdir -p "${BATS_TEST_TMPDIR}/tmp"
+  write_work_kubeconfig "${BATS_TEST_TMPDIR}/source" work
+  write_work_kubeconfig "${BATS_TEST_TMPDIR}/config" work
+  printf '  bad: [unclosed\n' >>"${BATS_TEST_TMPDIR}/config"
+  cp "${BATS_TEST_TMPDIR}/config" "${BATS_TEST_TMPDIR}/before"
+
+  run env TMPDIR="${BATS_TEST_TMPDIR}/tmp" "${HELPER}" merge "${BATS_TEST_TMPDIR}/source" "${BATS_TEST_TMPDIR}/config" work
+
+  [ "${status}" -ne 0 ]
+  cmp "${BATS_TEST_TMPDIR}/config" "${BATS_TEST_TMPDIR}/before"
+  run ls -A "${BATS_TEST_TMPDIR}/tmp"
+  [ -z "${output}" ]
+}
+
+@test "a merge stopped halfway leaves no copies of the credentials behind" {
+  local real_kubectl step
+  real_kubectl="$(command -v kubectl)"
+  mkdir -p "${BATS_TEST_TMPDIR}/tmp"
+  write_work_kubeconfig "${BATS_TEST_TMPDIR}/config" work
+  # A repo context with k3s's default names, so that every step runs.
+  sed -e 's/: work$/: default/' -e 's/^  name: default$/  name: kind-kind-local/' "${BATS_TEST_TMPDIR}/config" |
+    awk '/^clusters:/{c=1} /^contexts:/{c=0} c&&/name:/{sub(/kind-kind-local/,"default")} {print}' >"${BATS_TEST_TMPDIR}/source"
+
+  # Stopped at the read of the source and at the merge itself.
+  for step in --minify --flatten; do
+    printf '#!/usr/bin/env bash\n[[ "$*" != *"%s"* ]] || { ls -ld "%s"/*; kill -TERM "$PPID"; sleep 1; }\nexec "%s" "$@"\n' \
+      "${step}" "${BATS_TEST_TMPDIR}/tmp" "${real_kubectl}" >"${TEST_BIN}/kubectl"
+    chmod +x "${TEST_BIN}/kubectl"
+
+    run env TMPDIR="${BATS_TEST_TMPDIR}/tmp" "${HELPER}" merge "${BATS_TEST_TMPDIR}/source" "${BATS_TEST_TMPDIR}/config" kind-kind-local
+    [ "${status}" -ne 0 ]
+    run ls -A "${BATS_TEST_TMPDIR}/tmp"
+    [ -z "${output}" ]
+  done
+
+  # Stopped while the names are changed, which used a file of its own.
+  rm -f "${TEST_BIN}/kubectl"
+  printf '#!/usr/bin/env bash\n[[ "$*" != *old_cluster* ]] || { kill -TERM "$PPID"; sleep 1; }\nexec "%s" "$@"\n' \
+    "$(command -v awk)" >"${TEST_BIN}/awk"
+  chmod +x "${TEST_BIN}/awk"
+  run env TMPDIR="${BATS_TEST_TMPDIR}/tmp" "${HELPER}" merge "${BATS_TEST_TMPDIR}/source" "${BATS_TEST_TMPDIR}/config" kind-kind-local
+  [ "${status}" -ne 0 ]
+  run ls -A "${BATS_TEST_TMPDIR}/tmp"
+  [ -z "${output}" ]
+}

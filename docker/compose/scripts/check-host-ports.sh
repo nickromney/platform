@@ -62,7 +62,7 @@ done
 shell_cli_maybe_execute_or_preview_summary usage \
   "would check docker/compose host port availability in ${MODE} mode"
 
-COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-compose}"
+COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-platform-compose}"
 COMPOSE_EDGE_HTTP_PORT="${COMPOSE_EDGE_HTTP_PORT:-8088}"
 COMPOSE_EDGE_HTTPS_PORT="${COMPOSE_EDGE_HTTPS_PORT:-8443}"
 COMPOSE_DEX_DEBUG_PORT="${COMPOSE_DEX_DEBUG_PORT:-8300}"
