@@ -73,6 +73,9 @@ cat "$SCRIPT_DIR/server.crt" "$SCRIPT_DIR/root-ca.crt" > "$SCRIPT_DIR/server-ful
 chmod 600 "$SCRIPT_DIR"/*.key
 chmod 644 "$SCRIPT_DIR"/*.crt
 
+# Printed in full, so the command still finds this CA if the file is later replaced or lost.
+CA_SHA1="$(openssl x509 -in "$SCRIPT_DIR/root-ca.crt" -noout -fingerprint -sha1 2>/dev/null | sed 's/.*=//; s/://g')" || CA_SHA1=""
+
 echo ""
 echo "=== PKI setup complete ==="
 echo "  CA:    $SCRIPT_DIR/root-ca.crt"
@@ -80,6 +83,14 @@ echo "  Cert:  $SCRIPT_DIR/server-fullchain.crt"
 echo "  Key:   $SCRIPT_DIR/server.key"
 echo ""
 echo "To trust the CA on macOS (removes browser warnings):"
-echo "  sudo security add-trusted-cert -d -r trustRoot \\"
-echo "    -k /Library/Keychains/System.keychain \\"
-echo "    $SCRIPT_DIR/root-ca.crt"
+echo "  security add-trusted-cert -r trustRoot -p ssl \\"
+echo "    -k ~/Library/Keychains/login.keychain-db \\"
+echo "    \"$SCRIPT_DIR/root-ca.crt\""
+if [ -n "$CA_SHA1" ]; then
+    echo "That is for your account only. To remove the certificate and its trust:"
+    echo "  security delete-certificate -t \\"
+    echo "    -Z $CA_SHA1 \\"
+    echo "    ~/Library/Keychains/login.keychain-db"
+else
+    echo "That is for your account only. To remove it, delete the certificate in Keychain Access."
+fi

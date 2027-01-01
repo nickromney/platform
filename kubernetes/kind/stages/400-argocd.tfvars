@@ -24,6 +24,7 @@ enable_gateway_tls              = false
 enable_sso                      = false
 
 enable_apps_dir_mount      = true
+enable_docker_socket_mount = true
 enable_actions_runner      = false
 enable_app_repo_sentiment  = false
 enable_app_repo_subnetcalc = false

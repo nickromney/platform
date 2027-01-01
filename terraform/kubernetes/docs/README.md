@@ -161,7 +161,7 @@ Suggested values:
 
 - `gitea_registry_host = "localhost:30090"`
 - `gitea_registry_scheme = "http"`
-- `enable_docker_socket_mount = true`
+- `enable_docker_socket_mount = true` (off by default; only the Actions runner in step 2 uses it. The kind stages turn it on, but the `registry` (default) and `hybrid` values of `KIND_IMAGE_DISTRIBUTION_MODE` turn both it and the runner off; use `load` or `baked` for the runner)
 - `docker_socket_path = "/var/run/docker.sock"`
 
 Apply notes:

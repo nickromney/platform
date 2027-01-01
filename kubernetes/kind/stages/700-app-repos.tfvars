@@ -26,6 +26,7 @@ enable_cert_manager              = true
 enable_sso                       = false
 
 enable_apps_dir_mount      = true
+enable_docker_socket_mount = true
 enable_actions_runner      = true
 enable_app_repo_subnetcalc = true
 enable_app_repo_sentiment  = true

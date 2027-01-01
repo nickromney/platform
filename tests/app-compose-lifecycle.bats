@@ -96,7 +96,8 @@ if [ -e "${crt}" ] && [[ " $* " != *" --force "* ]]; then
 fi
 echo "${subject} ${RANDOM}${RANDOM}" | tee "${crt}" >"${key}"
 EOF
-  chmod +x "${stubs}/step"
+  printf '#!/bin/sh\necho "sha1 Fingerprint=AB:CD:12"\n' >"${stubs}/openssl"
+  chmod +x "${stubs}/step" "${stubs}/openssl"
 
   PATH="${stubs}:${PATH}" "${pki}/gen-certs.sh" --execute </dev/null
   local ca server
@@ -108,6 +109,17 @@ EOF
   [ "$(cat "${pki}/root-ca.crt")" = "${ca}" ]
   [ "$(cat "${pki}/server.crt")" != "${server}" ]
   [ "$(cat "${pki}/server-fullchain.crt")" = "$(cat "${pki}/server.crt" "${pki}/root-ca.crt")" ]
+  # The CA is offered to one person's keychain, for web pages only.
+  [[ "${output}" == *"security add-trusted-cert -r trustRoot -p ssl"*"login.keychain-db"* ]]
+  # The undo names this CA by its own fingerprint, so it cannot run with an empty one.
+  [[ "${output}" == *"security delete-certificate -t "*"-Z ABCD12 "*"login.keychain-db"* ]]
+  [[ "${output}" != *sudo* ]]
+
+  printf '#!/bin/sh\nexit 1\n' >"${stubs}/openssl"
+  PATH="${stubs}:${PATH}" run "${pki}/gen-certs.sh" --execute </dev/null
+  [ "${status}" -eq 0 ] || { echo "${output}"; return 1; }
+  [[ "${output}" != *delete-certificate* ]]
+  [[ "${output}" == *"Keychain Access"* ]]
 }
 
 @test "a preview of a compose smoke test does not touch the running stack" {
