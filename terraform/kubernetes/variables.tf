@@ -1309,9 +1309,9 @@ variable "subnetcalc_source_dir" {
 }
 
 variable "enable_docker_socket_mount" {
-  description = "Mount the host Docker socket into Kind nodes (required for in-cluster Actions runner builds)."
+  description = "Mount the host Docker socket into Kind nodes. Only the in-cluster Actions runner (enable_actions_runner) uses it. Changing it recreates the cluster."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "docker_socket_path" {

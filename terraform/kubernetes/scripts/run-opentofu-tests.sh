@@ -47,6 +47,7 @@ FULL_ONLY_TIER=(
   tests/gateway_port_mapping.tftest.hcl
   tests/bootstrap_app_of_apps.tftest.hcl
   tests/direct_workload_apps.tftest.hcl
+  tests/docker_socket.tftest.hcl
   tests/gitops_features.tftest.hcl
   tests/headlamp.tftest.hcl
   tests/node_topology.tftest.hcl

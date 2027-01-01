@@ -27,6 +27,11 @@ one that still runs, see
 
 ### Changed
 
+- `enable_docker_socket_mount` is off by default. It was on. The kind stages set
+  it, so clusters made with the `load` and `baked` image modes stay as they are;
+  `registry` and `hybrid` already turned it off. If you run Terraform with your own
+  variables, the next plan replaces the kind cluster unless you set it to `true`;
+  the Actions runner needs it.
 - `gitea-sync` renders with the settings of the last `apply`. It stops before it
   changes anything when that cluster's operator facts, render contract, or deploy
   key is missing, unreadable, from an older version, or for another cluster.
